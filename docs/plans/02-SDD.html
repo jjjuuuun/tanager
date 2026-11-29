@@ -765,7 +765,7 @@ function global:prompt {
 <li>NFR-09 확인(#22, Windows 11, 일반 사용자 · Medium 무결성): CI MSI(약 38MB)를 <code>msiexec /i … /qn</code> 로 관리자 권한 요청 없이 설치(로그 <code>MSI_LUA: … no elevation required</code>, 설치 폴더 약 96MB) → 시작 메뉴 바로 가기로 실행(자식 프로세스 창 "Tanager", WSL bash 프롬프트) → <code>msiexec /x … /qn</code> 로 설치 폴더 · 시작 메뉴 · 제거 항목이 남지 않음.</li>
 <li>터미널 기본 글꼴 D2Coding(SIL OFL 1.1)을 앱에 번들한다(FR-UI-06, ADR-0001).</li>
 <li>제3자 고지(#67): 번들되는 제3자 jar 마다 라이선스 전문과 NOTICE 를 저장소 루트 <code>licenses/</code> 에 두고, 빌드가 이미지 루트의 <code>licenses/</code>(D2Coding OFL 과 같은 폴더)로 넣는다. 어느 구성 요소가 어느 파일을 따르는지는 <code>THIRD-PARTY-NOTICES.md</code> 표에 있고, 이중 라이선스(JediTerm · JNA)는 Apache-2.0 을 고른다. Java 런타임은 jlink 가 넣는 <code>runtime/legal/</code> 을 가리킨다. <code>verifyAppImage</code> 가 문서에 적힌 파일 · jar 와 이미지를 양쪽으로 대조하고 <code>runtime/legal/</code> 이 있는지 검사한다 — 의존성을 바꾸면 고지도 같은 PR 에서 고친다.</li>
-<li>코드 서명이 없으면 SmartScreen 경고가 뜬다 → v1.0 전에 서명 여부 결정(리스크 R6).</li>
+<li>코드 서명: v1.0 은 <b>서명 없이 배포한다</b>(#224, ADR-0022, 리스크 R6). 첫 실행 때 SmartScreen "알 수 없는 게시자" 경고가 뜨므로 README · Release 노트에 "추가 정보 → 실행"(More info → Run anyway) 안내를 두고, Release 에 산출물별 SHA-256 체크섬을 올린다(체크섬 생성은 v1.0.0 전 후속 작업). SignPath Foundation 오픈 소스 서명 승인이나 인증서 확보 때 다시 본다.</li>
 </ul>
 </section><section id="quality"><h2><span class="no">12.</span>품질 설계</h2>
 <div class="tbl-wrap"><table>
@@ -816,7 +816,7 @@ function global:prompt {
 <tr><td>R3</td><td>셸 통합이 사용자 프롬프트 테마와 충돌</td><td>중간</td><td>감싸기 방식, 프로파일별 셸 통합 끄기 옵션</td></tr>
 <tr><td>R4</td><td>WSL automount 루트 변경, <code>\\wsl.localhost</code> 접근 지연</td><td>중간</td><td>탐지 시 wslpath 질의, 도구함 비동기·캐시</td></tr>
 <tr><td>R5</td><td>Claude Code 설정 위치·형식 변경</td><td>중간</td><td>공급자 어댑터에 격리, 픽스처 테스트, 실패 시 경고만</td></tr>
-<tr><td>R6</td><td>서명 없는 exe 의 SmartScreen 경고</td><td>낮음</td><td>v1.0 전 코드 서명 결정</td></tr>
+<tr><td>R6</td><td>서명 없는 exe 의 SmartScreen 경고</td><td>낮음</td><td><b>결정(ADR-0022, 2026-11-30)</b>: v1.0 은 서명 없이 배포(인증서 없음). README · Release 노트에 "추가 정보 → 실행" 안내 + SHA-256 체크섬 게시. SignPath Foundation 승인 · 인증서 확보 때 다시 본다</td></tr>
 <tr><td>R7</td><td>JDK 25 LTS 고정으로 26~28 의 새 기능을 못 씀</td><td>낮음</td><td>LTS 사이에는 25.0.x 보안 업데이트만. 29 LTS 출시 후 toolchain 한 줄 변경 PR</td></tr>
 <tr><td>R8</td><td><code>/mnt/c</code> 저장소를 WSL·Windows 양쪽에서 빌드</td><td>낮음</td><td><b>해소(M1)</b>: WSL 안의 Gradle 은 <code>build/wsl/</code>, Windows 는 <code>build/</code>(settings 에서 <code>WSL_DISTRO_NAME</code> 으로 판단). Gradle 데몬 JVM 도 25 로 고정</td></tr>
 <tr><td>R9</td><td>WSL 지표 수집이 VM 을 깨우거나 느림</td><td>중간</td><td>실행 중 WSL 세션이 있을 때만 · 5초 이상 간격 · 시간 초과 1초 후 '—' 표시</td></tr>
@@ -830,6 +830,7 @@ function global:prompt {
 <li><code>docs/adr/0019-toolkit-provider-spi.md</code> — 도구함 공급자 SPI · 읽기 전용 · 비밀값 마스킹 · 경고로 실패 허용 · 지문 캐시(#209)</li>
 <li><code>docs/adr/0020-claude-conversation-history-reading.md</code> — Claude 대화 기록 읽기(#208)</li>
 <li><code>docs/adr/0021-startup-aot-cache.md</code> — 시작 시간: 빌드 때 AOT 캐시 · 설치 뒤 jar 시각 되돌리기(#221)</li>
+<li><code>docs/adr/0022-v1-code-signing-unsigned.md</code> — v1.0 코드 서명: 서명 없이 배포 · SmartScreen 안내 · SHA-256 체크섬(#224)</li>
 <li>그 밖의 결정은 <code>docs/adr/</code> 목록을 본다. 예정: 저장 형식과 마이그레이션</li>
 </ul>
 </section>
