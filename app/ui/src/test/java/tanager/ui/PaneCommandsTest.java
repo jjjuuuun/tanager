@@ -26,6 +26,7 @@ import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.Workspace;
 import tanager.ui.keys.LayoutAction;
+import tanager.ui.keys.TabAction;
 
 class PaneCommandsTest {
     private static final Rect AREA = new Rect(0, 0, 800, 600);
@@ -140,5 +141,29 @@ class PaneCommandsTest {
 
         // then
         assertThat(panes.calls).containsExactly("focus p1", "split ROW powershell");
+    }
+
+    static Stream<Arguments> tabActions() {
+        return Stream.of(
+                Arguments.of(new TabAction.New(), "tab create"),
+                Arguments.of(new TabAction.Next(), "tab selectRelative 1"),
+                Arguments.of(new TabAction.Previous(), "tab selectRelative -1"),
+                Arguments.of(new TabAction.Select(1), "tab selectIndex 0"),
+                Arguments.of(new TabAction.Select(9), "tab selectIndex 8"),
+                Arguments.of(new TabAction.Select(10), "tab selectIndex 9"));
+    }
+
+    @ParameterizedTest(name = "[{index}] {0} → {1}")
+    @MethodSource("tabActions")
+    @DisplayName("탭 키(#181): 새 탭 = create, 다음 · 이전 = 옆 탭(순환), 번호 n = n − 1 번째 탭")
+    void runTabCallsUseCase(TabAction action, String expected) {
+        // given
+        FakePanes panes = new FakePanes();
+
+        // when
+        panes.commands().runTab(action);
+
+        // then
+        assertThat(panes.calls).containsExactly(expected);
     }
 }

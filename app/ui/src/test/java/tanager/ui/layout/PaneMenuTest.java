@@ -51,17 +51,18 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("메뉴 순서: 분할 ▸ · 다른 프로파일로 분할 ▸ · 교환 ▸ · 닫기(테스트 언어는 한국어)")
+    @DisplayName("메뉴 순서: 분할 ▸ · 다른 프로파일로 분할 ▸ · 교환 ▸ · 새 탭으로 옮기기 · 닫기(테스트 언어는 한국어)")
     void order() {
         // when
         List<PaneMenu.Entry> entries = PaneMenu.entries(TWO, P1, AREA, GAP, Optional.of(CMD), ALL);
 
         // then
-        assertThat(entries).hasSize(4);
+        assertThat(entries).hasSize(5);
         assertThat(entries.get(0)).isEqualTo(submenu(entries, "분할"));
         assertThat(entries.get(1)).isEqualTo(submenu(entries, "다른 프로파일로 분할"));
         assertThat(entries.get(2)).isEqualTo(submenu(entries, "교환"));
-        assertThat(entries.get(3))
+        assertThat(entries.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", true, new PaneMenu.Command.ToNewTab()));
+        assertThat(entries.get(4))
                 .isEqualTo(new PaneMenu.Item(
                         "창 닫기 (Ctrl+Shift+W)", true, new PaneMenu.Command.Act(new LayoutAction.Close())));
     }
@@ -156,5 +157,17 @@ class PaneMenuTest {
 
         // then
         assertThat(entries).isEmpty();
+    }
+
+    @Test
+    @DisplayName("새 탭으로 옮기기(#181, FR-LAY-10)는 탭의 유일한 창이면 흐리게 보인다 — 옮겨도 달라지는 게 없다")
+    void toNewTabDisabledForSolePane() {
+        // when
+        List<PaneMenu.Entry> sole = PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), ALL);
+        List<PaneMenu.Entry> two = PaneMenu.entries(TWO, P2, AREA, GAP, Optional.of(CMD), ALL);
+
+        // then
+        assertThat(sole.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", false, new PaneMenu.Command.ToNewTab()));
+        assertThat(two.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", true, new PaneMenu.Command.ToNewTab()));
     }
 }

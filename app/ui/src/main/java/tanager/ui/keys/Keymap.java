@@ -47,31 +47,39 @@ public final class Keymap {
     }
 
     // 같은 동작의 키가 여럿이면 처음 것이 툴팁에 보인다. = 와 - 는 자판 · 숫자패드에 따라 키 코드가 다르다
-    private static final Keymap DEFAULTS = new Keymap(
-            List.of(
-                    new Binding(KeyEvent.VK_EQUALS, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
-                    new Binding(KeyEvent.VK_PLUS, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
-                    new Binding(KeyEvent.VK_ADD, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
-                    new Binding(
-                            KeyEvent.VK_MINUS, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
-                    new Binding(
-                            KeyEvent.VK_SUBTRACT, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
-                    new Binding(KeyEvent.VK_LEFT, ALT, "Alt+←", new LayoutAction.Focus(Direction.LEFT)),
-                    new Binding(KeyEvent.VK_RIGHT, ALT, "Alt+→", new LayoutAction.Focus(Direction.RIGHT)),
-                    new Binding(KeyEvent.VK_UP, ALT, "Alt+↑", new LayoutAction.Focus(Direction.UP)),
-                    new Binding(KeyEvent.VK_DOWN, ALT, "Alt+↓", new LayoutAction.Focus(Direction.DOWN)),
-                    new Binding(KeyEvent.VK_LEFT, ALT_SHIFT, "Alt+Shift+←", new LayoutAction.Resize(Direction.LEFT)),
-                    new Binding(KeyEvent.VK_RIGHT, ALT_SHIFT, "Alt+Shift+→", new LayoutAction.Resize(Direction.RIGHT)),
-                    new Binding(KeyEvent.VK_UP, ALT_SHIFT, "Alt+Shift+↑", new LayoutAction.Resize(Direction.UP)),
-                    new Binding(KeyEvent.VK_DOWN, ALT_SHIFT, "Alt+Shift+↓", new LayoutAction.Resize(Direction.DOWN)),
-                    new Binding(KeyEvent.VK_Z, CTRL_SHIFT, "Ctrl+Shift+Z", new LayoutAction.Zoom()),
-                    new Binding(KeyEvent.VK_W, CTRL_SHIFT, "Ctrl+Shift+W", new LayoutAction.Close()),
-                    new Binding(KeyEvent.VK_LEFT, CTRL_SHIFT, "Ctrl+Shift+←", new LayoutAction.Swap(Direction.LEFT)),
-                    new Binding(KeyEvent.VK_RIGHT, CTRL_SHIFT, "Ctrl+Shift+→", new LayoutAction.Swap(Direction.RIGHT)),
-                    new Binding(KeyEvent.VK_E, CTRL_SHIFT, "Ctrl+Shift+E", new KeyAction.ToggleSidebar()),
-                    new Binding(KeyEvent.VK_F, CTRL_SHIFT, "Ctrl+Shift+F", new KeyAction.SearchTree()),
-                    new Binding(KeyEvent.VK_COMMA, CTRL, "Ctrl+,", new KeyAction.OpenSettings())),
-            Optional.empty());
+    private static final Keymap DEFAULTS = new Keymap(defaultBindings(), Optional.empty());
+
+    private static List<Binding> defaultBindings() {
+        List<Binding> bindings = new ArrayList<>(List.of(
+                new Binding(KeyEvent.VK_EQUALS, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
+                new Binding(KeyEvent.VK_PLUS, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
+                new Binding(KeyEvent.VK_ADD, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
+                new Binding(KeyEvent.VK_MINUS, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
+                new Binding(KeyEvent.VK_SUBTRACT, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
+                new Binding(KeyEvent.VK_LEFT, ALT, "Alt+←", new LayoutAction.Focus(Direction.LEFT)),
+                new Binding(KeyEvent.VK_RIGHT, ALT, "Alt+→", new LayoutAction.Focus(Direction.RIGHT)),
+                new Binding(KeyEvent.VK_UP, ALT, "Alt+↑", new LayoutAction.Focus(Direction.UP)),
+                new Binding(KeyEvent.VK_DOWN, ALT, "Alt+↓", new LayoutAction.Focus(Direction.DOWN)),
+                new Binding(KeyEvent.VK_LEFT, ALT_SHIFT, "Alt+Shift+←", new LayoutAction.Resize(Direction.LEFT)),
+                new Binding(KeyEvent.VK_RIGHT, ALT_SHIFT, "Alt+Shift+→", new LayoutAction.Resize(Direction.RIGHT)),
+                new Binding(KeyEvent.VK_UP, ALT_SHIFT, "Alt+Shift+↑", new LayoutAction.Resize(Direction.UP)),
+                new Binding(KeyEvent.VK_DOWN, ALT_SHIFT, "Alt+Shift+↓", new LayoutAction.Resize(Direction.DOWN)),
+                new Binding(KeyEvent.VK_Z, CTRL_SHIFT, "Ctrl+Shift+Z", new LayoutAction.Zoom()),
+                new Binding(KeyEvent.VK_W, CTRL_SHIFT, "Ctrl+Shift+W", new LayoutAction.Close()),
+                new Binding(KeyEvent.VK_LEFT, CTRL_SHIFT, "Ctrl+Shift+←", new LayoutAction.Swap(Direction.LEFT)),
+                new Binding(KeyEvent.VK_RIGHT, CTRL_SHIFT, "Ctrl+Shift+→", new LayoutAction.Swap(Direction.RIGHT)),
+                new Binding(KeyEvent.VK_E, CTRL_SHIFT, "Ctrl+Shift+E", new KeyAction.ToggleSidebar()),
+                new Binding(KeyEvent.VK_F, CTRL_SHIFT, "Ctrl+Shift+F", new KeyAction.SearchTree()),
+                new Binding(KeyEvent.VK_COMMA, CTRL, "Ctrl+,", new KeyAction.OpenSettings()),
+                // 탭(#181). Ctrl+Tab 은 AWT 의 포커스 이동 키지만 키 표가 먼저 가로챈다
+                new Binding(KeyEvent.VK_T, CTRL_SHIFT, "Ctrl+Shift+T", new TabAction.New()),
+                new Binding(KeyEvent.VK_TAB, CTRL, "Ctrl+Tab", new TabAction.Next()),
+                new Binding(KeyEvent.VK_TAB, CTRL_SHIFT, "Ctrl+Shift+Tab", new TabAction.Previous())));
+        for (int number = 1; number <= 9; number++) {
+            bindings.add(new Binding(KeyEvent.VK_0 + number, CTRL, "Ctrl+" + number, new TabAction.Select(number)));
+        }
+        return bindings;
+    }
 
     /** 설정 파일에서 prefix 키를 부르는 이름. 문제 알림에 동작 id 자리로 쓴다. */
     static final String PREFIX_ID = "keys.prefix";

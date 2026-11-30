@@ -6,6 +6,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
+import tanager.application.port.in.ManageTabUseCase;
 import tanager.application.port.in.MovePaneUseCase;
 import tanager.application.port.in.ResizePaneUseCase;
 import tanager.application.port.in.SplitPaneUseCase;
@@ -19,12 +20,14 @@ import tanager.domain.layout.Rect;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.workspace.TabError;
 import tanager.domain.workspace.Workspace;
 import tanager.ui.keys.LayoutAction;
+import tanager.ui.keys.TabAction;
 
 /**
- * 창 배치를 바꾸는 유스케이스 묶음(#148). 키보드 · 마우스가 같은 {@link #run} 으로 부른다(FR-LAY-09). 유스케이스는 상태 실행기에 넣기만 해서
- * EDT 에서 불러도 된다 — 결과는 {@code LayoutChanged} 로 화면에 온다.
+ * 창 배치 · 탭을 바꾸는 유스케이스 묶음(#148 · #181). 키보드 · 마우스가 같은 {@link #run} · {@link #runTab} 으로 부른다(FR-LAY-09). 유스케이스는
+ * 상태 실행기에 넣기만 해서 EDT 에서 불러도 된다 — 결과는 {@code LayoutChanged} 로 화면에 온다.
  */
 public record PaneCommands(
         SplitPaneUseCase split,
@@ -33,7 +36,8 @@ public record PaneCommands(
         ZoomPaneUseCase zoom,
         SwapPaneUseCase swap,
         MovePaneUseCase move,
-        ClosePaneUseCase close) {
+        ClosePaneUseCase close,
+        ManageTabUseCase tabs) {
     public PaneCommands {
         Objects.requireNonNull(split, "split");
         Objects.requireNonNull(resize, "resize");
@@ -42,15 +46,27 @@ public record PaneCommands(
         Objects.requireNonNull(swap, "swap");
         Objects.requireNonNull(move, "move");
         Objects.requireNonNull(close, "close");
+        Objects.requireNonNull(tabs, "tabs");
     }
 
-    /** 모든 창 유스케이스를 구현한 하나(조립 루트의 {@code PaneManager})로 묶는다. */
+    /** 모든 창 · 탭 유스케이스를 구현한 하나(조립 루트의 {@code PaneManager})로 묶는다. */
     public static <
                     T extends
                             SplitPaneUseCase & ResizePaneUseCase & FocusPaneUseCase & ZoomPaneUseCase & SwapPaneUseCase
-                                    & MovePaneUseCase & ClosePaneUseCase>
+                                    & MovePaneUseCase & ClosePaneUseCase & ManageTabUseCase>
             PaneCommands of(T panes) {
-        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes);
+        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes, panes);
+    }
+
+    /** 탭 키(#181): 새 탭 = 맨 뒤에 만들기, 다음 · 이전 = 옆 탭(양 끝에서 돈다), 번호 n = n − 1 번째(0 부터). 없는 번호는 결과 값으로 온다. */
+    CompletionStage<Result<Workspace, TabError>> runTab(TabAction action) {
+        Objects.requireNonNull(action, "action");
+        return switch (action) {
+            case TabAction.New() -> tabs.create();
+            case TabAction.Next() -> tabs.selectRelative(1);
+            case TabAction.Previous() -> tabs.selectRelative(-1);
+            case TabAction.Select(int number) -> tabs.selectIndex(number - 1);
+        };
     }
 
     /**

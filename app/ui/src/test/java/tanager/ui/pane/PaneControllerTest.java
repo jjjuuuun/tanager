@@ -46,6 +46,7 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
@@ -951,7 +952,7 @@ class PaneControllerTest {
         final List<String> notices = new CopyOnWriteArrayList<>();
 
         @Override
-        public void viewChanged(String tabTitle, String status) {}
+        public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
         public void notify(List<String> messages) {

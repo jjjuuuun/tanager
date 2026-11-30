@@ -111,4 +111,31 @@ class KeyHelpTest {
         // then
         assertThat(text).isEqualTo("위로 교환");
     }
+
+    @Test
+    @DisplayName("탭 키(#181)는 새 탭 · 다음 · 이전 탭 · 번호로 고르기 세 줄 — 번호 키는 Ctrl+1…9 로 묶는다")
+    void tabRows() {
+        // when
+        List<KeyHelp.Row> rows = KeyHelp.tabRows(Keymap.defaults());
+
+        // then
+        assertThat(rows)
+                .containsExactly(
+                        new KeyHelp.Row("새 탭", "Ctrl+Shift+T"),
+                        new KeyHelp.Row("다음 · 이전 탭", "Ctrl+Tab · Ctrl+Shift+Tab"),
+                        new KeyHelp.Row("번호로 탭 고르기", "Ctrl+1…9"));
+    }
+
+    @Test
+    @DisplayName("번호 키 하나를 재정의하면 묶지 않고 나열한다")
+    void tabRowsFollowOverrides() {
+        // given
+        Keymap keymap = overridden(Map.of("tab.select3", "alt 3"));
+
+        // when
+        KeyHelp.Row select = KeyHelp.tabRows(keymap).get(2);
+
+        // then
+        assertThat(select.keys()).startsWith("Ctrl+1 · Ctrl+2 · Alt+3 · Ctrl+4");
+    }
 }

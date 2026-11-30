@@ -2,7 +2,7 @@ package tanager.ui.keys;
 
 /** 키에 묶을 수 있는 동작 하나(SDD §8.2). 설정 파일에서는 {@link ActionIds} 의 문자열 id 로 부른다(FR-CFG-01). */
 public sealed interface KeyAction
-        permits LayoutAction, KeyAction.ToggleSidebar, KeyAction.SearchTree, KeyAction.OpenSettings {
+        permits LayoutAction, TabAction, KeyAction.ToggleSidebar, KeyAction.SearchTree, KeyAction.OpenSettings {
 
     /** 사이드바 보이기 · 숨기기(FR-UI-04). */
     record ToggleSidebar() implements KeyAction {}

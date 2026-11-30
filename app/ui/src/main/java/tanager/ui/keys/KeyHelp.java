@@ -50,6 +50,18 @@ public final class KeyHelp {
                 new Row(Msg.SETTINGS_OPEN.text(), key(keymap, new KeyAction.OpenSettings())));
     }
 
+    /** 탭 키(#181): 새 탭 · 다음 · 이전 탭 · 번호로 고르기. 번호 키가 모두 같은 수식키면 {@code Ctrl+1…9} 로 묶는다. */
+    public static List<Row> tabRows(Keymap keymap) {
+        Objects.requireNonNull(keymap, "keymap");
+        List<String> neighbors = new ArrayList<>();
+        keymap.keyOf(new TabAction.Next()).ifPresent(neighbors::add);
+        keymap.keyOf(new TabAction.Previous()).ifPresent(neighbors::add);
+        return List.of(
+                new Row(Msg.TAB_NEW.text(), key(keymap, new TabAction.New())),
+                new Row(Msg.KEYS_TAB_NEIGHBORS.text(), neighbors.isEmpty() ? NO_KEY : String.join(" · ", neighbors)),
+                new Row(Msg.KEYS_TAB_SELECT.text(), numbers(keymap)));
+    }
+
     /** 버튼 · 메뉴 툴팁: {@code name} 에 키를 괄호로 붙인다. 키가 없으면 이름만. */
     public static String withKey(Keymap keymap, String name, KeyAction action) {
         Objects.requireNonNull(keymap, "keymap");
@@ -81,6 +93,24 @@ public final class KeyHelp {
             text.append(each.substring(prefix.get().length()));
         }
         return text.toString();
+    }
+
+    // "Ctrl+1" … "Ctrl+9" → "Ctrl+1…9". 하나라도 다르거나 없으면 " · " 로 나열한다
+    private static String numbers(Keymap keymap) {
+        List<String> keys = new ArrayList<>();
+        for (int number = 1; number <= 9; number++) {
+            keymap.keyOf(new TabAction.Select(number)).ifPresent(keys::add);
+        }
+        if (keys.isEmpty()) {
+            return NO_KEY;
+        }
+        String first = keys.getFirst();
+        String prefix = first.substring(0, first.length() - 1);
+        boolean uniform = keys.size() == 9;
+        for (int i = 0; uniform && i < keys.size(); i++) {
+            uniform = keys.get(i).equals(prefix + (i + 1));
+        }
+        return uniform ? prefix + "1…9" : String.join(" · ", keys);
     }
 
     private static Optional<String> commonPrefix(List<String> keys) {

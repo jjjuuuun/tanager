@@ -148,4 +148,46 @@ class KeymapTest {
         assertThat(back).contains(action);
         assertThat(binding.text()).isEqualTo(label);
     }
+
+    static Stream<Arguments> tabKeys() {
+        return Stream.of(
+                Arguments.of(KeyEvent.VK_T, CTRL_SHIFT, new TabAction.New(), "Ctrl+Shift+T"),
+                Arguments.of(KeyEvent.VK_TAB, CTRL_DOWN_MASK, new TabAction.Next(), "Ctrl+Tab"),
+                Arguments.of(KeyEvent.VK_TAB, CTRL_SHIFT, new TabAction.Previous(), "Ctrl+Shift+Tab"),
+                Arguments.of(KeyEvent.VK_1, CTRL_DOWN_MASK, new TabAction.Select(1), "Ctrl+1"),
+                Arguments.of(KeyEvent.VK_5, CTRL_DOWN_MASK, new TabAction.Select(5), "Ctrl+5"),
+                Arguments.of(KeyEvent.VK_9, CTRL_DOWN_MASK, new TabAction.Select(9), "Ctrl+9"));
+    }
+
+    @ParameterizedTest(name = "[{index}] {3}")
+    @MethodSource("tabKeys")
+    @DisplayName("탭 키(#181, SDD §8.2): Ctrl+Shift+T 새 탭 · Ctrl+Tab 다음 · Ctrl+Shift+Tab 이전 · Ctrl+1…9 번호")
+    void tabKeys(int keyCode, int modifiers, TabAction action, String label) {
+        // then
+        assertThat(Keymap.defaults().actionFor(keyCode, modifiers)).contains(action);
+        assertThat(Keymap.defaults().keyOf(action)).contains(label);
+    }
+
+    @Test
+    @DisplayName("Ctrl+0 · 열 번째 탭(tab.select10)에는 기본 키가 없다 — prefix 0 으로만 간다")
+    void noDefaultForTenth() {
+        // then
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_0, CTRL_DOWN_MASK)).isEmpty();
+        assertThat(Keymap.defaults().keyOf(new TabAction.Select(10))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("탭 키도 재정의할 수 있다(config keys.bindings 의 tab.*)")
+    void tabKeysOverridable() {
+        // when
+        Keymap keymap = Keymap.resolve(
+                        Keymap.defaults(),
+                        new tanager.application.port.out.KeyConfig(
+                                Optional.empty(), java.util.Map.of("tab.new", "alt shift T")))
+                .keymap();
+
+        // then
+        assertThat(keymap.actionFor(KeyEvent.VK_T, ALT_SHIFT)).contains(new TabAction.New());
+        assertThat(keymap.actionFor(KeyEvent.VK_T, CTRL_SHIFT)).isEmpty();
+    }
 }

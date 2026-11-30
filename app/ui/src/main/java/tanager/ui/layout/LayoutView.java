@@ -87,6 +87,36 @@ public final class LayoutView {
         }
     }
 
+    /**
+     * 창 영역 밖의 놓을 곳(#181, FR-LAY-12 — 제목 표시줄의 탭). 머리줄을 문턱 넘게 끄는 동안 화면 좌표로 묻는다. 모두 EDT 에서 불린다.
+     */
+    public interface OutsideDrop {
+        /** 아무것도 받지 않는다. */
+        OutsideDrop NONE = new OutsideDrop() {
+            @Override
+            public boolean hover(PaneId pane, Point screen) {
+                return false;
+            }
+
+            @Override
+            public boolean drop(PaneId pane, Point screen) {
+                return false;
+            }
+
+            @Override
+            public void end() {}
+        };
+
+        /** {@code pane} 을 화면 좌표 {@code screen} 위로 끄는 중. 받을 곳이면 강조하고 true — 그동안 창 영역의 놓을 곳은 보이지 않는다. */
+        boolean hover(PaneId pane, Point screen);
+
+        /** {@code screen} 에 놓았다. 받았으면 true — 창 영역의 옮기기는 부르지 않는다. */
+        boolean drop(PaneId pane, Point screen);
+
+        /** 끌기가 끝났다(놓음 · 취소). 강조를 지운다. */
+        void end();
+    }
+
     private final JPanel panel = new JPanel(new TreeLayout()) {
         // 경계선 층이 창들 위에 겹친다 — 겹침이 없다고 가정한 그리기 최적화를 끄지 않으면 층의 미리보기가 창 밑에 깔린다
         @Override
@@ -108,6 +138,7 @@ public final class LayoutView {
     // 머리줄을 누른 · 끄는 창(#151)과 사이드바 폴더를 끄는 중인 놓을 곳
     private Optional<PaneDrags.Grab> grab = Optional.empty();
     private Optional<DropZone> folderZone = Optional.empty();
+    private OutsideDrop outside = OutsideDrop.NONE;
 
     /**
      * @param minimum 창 하나의 최소 크기. 누를 때마다 다시 읽는다(글꼴이 바뀔 수 있다)
@@ -196,8 +227,12 @@ public final class LayoutView {
         drag = Optional.empty();
         // 머리줄을 누르면 그 창에 포커스가 가서 같은 창들로 다시 그려진다 — 끄는 창이 남아 있으면 끌기를 잇는다. 놓을 곳은 옛 배치의
         // 것이라 지우고 다음 움직임에서 다시 구한다
+        boolean grabbing = grab.isPresent();
         grab = grab.filter(g -> zoomed.isEmpty() && components.containsKey(g.pane()))
                 .map(LayoutView::withoutZone);
+        if (grabbing && grab.isEmpty()) {
+            outside.end();
+        }
         folderZone = Optional.empty();
         panel.revalidate();
         panel.validate();
@@ -220,12 +255,18 @@ public final class LayoutView {
         handle.addMouseMotionListener(handleMouse);
     }
 
+    /** 머리줄을 창 영역 밖({@code target}, 제목 표시줄의 탭)에도 놓을 수 있게 한다(#181). 한 번 부른다. */
+    public void dropOutside(OutsideDrop target) {
+        this.outside = Objects.requireNonNull(target, "target");
+    }
+
     /** 머리줄 끌기를 취소한다(Esc, #151). 누르거나 끄는 중이었으면 true — 그때만 Esc 를 가로챈다. */
     public boolean cancelDrag() {
         if (grab.isEmpty()) {
             return false;
         }
         grab = Optional.empty();
+        outside.end();
         layer.repaint();
         return true;
     }
@@ -454,6 +495,11 @@ public final class LayoutView {
             }
             Point at = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), panel);
             grab = grab.map(g -> PaneDrags.moved(g, tree, area(), gap, at.x, at.y));
+            // 창 영역 밖(탭 줄)이 받으면 창 영역의 놓을 곳은 지운다 — 두 곳을 함께 강조하지 않게
+            if (grab.orElseThrow() instanceof PaneDrags.Grab.Dragging dragging
+                    && outside.hover(dragging.pane(), onScreen(e))) {
+                grab = Optional.of(new PaneDrags.Grab.Dragging(dragging.pane(), Optional.empty()));
+            }
             layer.repaint();
         }
 
@@ -465,7 +511,17 @@ public final class LayoutView {
             PaneDrags.Grab done = grab.get();
             grab = Optional.empty();
             layer.repaint();
-            PaneDrags.released(done).ifPresent(zone -> drops.movePane().accept(done.pane(), zone));
+            boolean taken = done instanceof PaneDrags.Grab.Dragging && outside.drop(done.pane(), onScreen(e));
+            outside.end();
+            if (!taken) {
+                PaneDrags.released(done).ifPresent(zone -> drops.movePane().accept(done.pane(), zone));
+            }
+        }
+
+        private static Point onScreen(MouseEvent e) {
+            Point screen = new Point(e.getPoint());
+            SwingUtilities.convertPointToScreen(screen, e.getComponent());
+            return screen;
         }
     }
 
