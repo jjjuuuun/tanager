@@ -606,7 +606,7 @@ final class MainWindow {
 
     // 찾기 상자의 > 뒤 글자(#275 가 명령 팔레트 목록을 연다). 지금은 폴더 트리를 거르지 않을 뿐이다
     private void commandTyped(String text) {
-        LOG.log(System.Logger.Level.DEBUG, "명령 팔레트 입력(#275 전) — 길이 {0}", text.length());
+        LOG.log(System.Logger.Level.DEBUG, "명령 팔레트 입력 — 길이 {0}(목록은 아직 없다)", text.length());
     }
 
     // 설정 창 자리(#274). 설정 창이 들어올 때까지는 설정 파일을 연다
