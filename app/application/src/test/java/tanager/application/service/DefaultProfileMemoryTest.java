@@ -15,8 +15,10 @@ import tanager.application.port.out.AnimationMode;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.AppearanceConfig;
 import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.HistoryConfig;
 import tanager.application.port.out.InMemoryConfigRepository;
+import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.MonitorConfig;
@@ -36,6 +38,11 @@ class DefaultProfileMemoryTest {
     private final InMemoryConfigRepository config = new InMemoryConfigRepository();
     private final DefaultProfileMemory memory = new DefaultProfileMemory(config);
 
+    // 기본 프로파일 키 하나만 고친다 — 나머지 글자(주석 등)는 저장소가 그대로 둔다(#272)
+    private static Map<ConfigPath, Optional<JsonValue>> rememberOnly(ProfileId profile) {
+        return Map.of(ConfigPath.DEFAULT_PROFILE, Optional.of(new JsonValue.Text(profile.value())));
+    }
+
     private void loads(Optional<ProfileId> defaultProfile) {
         config.willLoad(Result.ok(new LoadedConfig(new AppConfig(defaultProfile, PROFILES), List.of())));
     }
@@ -51,7 +58,7 @@ class DefaultProfileMemoryTest {
 
         // then
         assertThat(result.value()).contains(Remembered.SAVED);
-        assertThat(config.saves()).containsExactly(new AppConfig(Optional.of(WSL_B), PROFILES));
+        assertThat(config.updates()).containsExactly(rememberOnly(WSL_B));
     }
 
     @Test
@@ -65,7 +72,7 @@ class DefaultProfileMemoryTest {
 
         // then
         assertThat(result.value()).contains(Remembered.SAVED);
-        assertThat(config.saves()).containsExactly(new AppConfig(Optional.of(WSL_B), PROFILES));
+        assertThat(config.updates()).containsExactly(rememberOnly(WSL_B));
     }
 
     @Test
@@ -79,7 +86,7 @@ class DefaultProfileMemoryTest {
 
         // then
         assertThat(result.value()).contains(Remembered.UNCHANGED);
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     static Stream<ConfigError> loadErrors() {
@@ -98,7 +105,7 @@ class DefaultProfileMemoryTest {
 
         // then
         assertThat(result.error()).contains(error);
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     static Stream<ConfigError> saveErrors() {
@@ -122,8 +129,8 @@ class DefaultProfileMemoryTest {
     }
 
     @Test
-    @DisplayName("기억할 때 읽은 설정의 다른 항목(외관 등)을 그대로 넘긴다")
-    void savesKeepingOtherSections() {
+    @DisplayName("기억할 때 읽은 설정의 다른 항목(외관 등)은 넘기지 않고 기본 프로파일 키만 고친다(#272)")
+    void updatesOnlyDefaultProfileKey() {
         // given
         AppConfig dark = new AppConfig(
                 Optional.empty(),
@@ -140,6 +147,7 @@ class DefaultProfileMemoryTest {
         memory.remember(WSL_B);
 
         // then
-        assertThat(config.saves()).containsExactly(dark.withDefaultProfile(WSL_B));
+        assertThat(config.updates()).containsExactly(rememberOnly(WSL_B));
+        assertThat(config.saves()).isEmpty();
     }
 }

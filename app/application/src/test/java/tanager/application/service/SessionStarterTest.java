@@ -19,6 +19,7 @@ import tanager.application.port.in.StartRequest;
 import tanager.application.port.in.StartedSession;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.FakePlatformModule;
 import tanager.application.port.out.FakePlatformModule.LaunchRequest;
@@ -26,6 +27,7 @@ import tanager.application.port.out.FakeScheduler;
 import tanager.application.port.out.FakeShellIntegration;
 import tanager.application.port.out.InMemoryConfigRepository;
 import tanager.application.port.out.Integration;
+import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.LaunchError;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.OutputCollector;
@@ -226,7 +228,7 @@ class SessionStarterTest {
         // then
         assertThat(session.session().profile()).isEqualTo(WSL_A);
         assertThat(session.notices()).containsExactly(new StartNotice.ConfigUnreadable(error));
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test
@@ -528,7 +530,7 @@ class SessionStarterTest {
                         new LaunchRequest(WSL_A, new WorkingDir.Home()));
         assertThat(launcher.sizes()).containsExactly(SIZE, new TerminalSize(120, 40));
         assertThat(config.loadCalls()).isEqualTo(loadsBefore);
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test
@@ -580,7 +582,7 @@ class SessionStarterTest {
     private void assertNothingLaunchedOrSaved() {
         assertThat(launcher.commands()).isEmpty();
         assertThat(platform.launchRequests()).isEmpty();
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test
@@ -624,7 +626,7 @@ class SessionStarterTest {
         assertThat(session.session().profile()).isEqualTo(POWERSHELL);
         assertThat(platform.launchRequests()).containsExactly(new LaunchRequest(POWERSHELL, new WorkingDir.Home()));
         assertThat(session.notices()).isEmpty();
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test
@@ -654,16 +656,16 @@ class SessionStarterTest {
 
         // then
         assertThat(first.session().profile()).isEqualTo(WSL_B);
-        assertThat(config.saves())
-                .containsExactly(new AppConfig(Optional.of(new ProfileId("wsl:B")), original.profiles()));
+        assertThat(config.updates())
+                .containsExactly(Map.of(ConfigPath.DEFAULT_PROFILE, Optional.of(new JsonValue.Text("wsl:B"))));
 
-        // when: 저장한 값을 읽도록 한다
-        config.willLoad(Result.ok(new LoadedConfig(config.saves().getFirst(), List.of())));
+        // when: 저장소가 고친 값을 그대로 읽는다
         StartedSession second = started(starter.start(request()));
 
         // then
         assertThat(second.session().profile()).isEqualTo(WSL_B);
-        assertThat(config.saves()).hasSize(1);
+        assertThat(config.updates()).hasSize(1);
+        assertThat(config.load().value().orElseThrow().config().profiles()).isEqualTo(original.profiles());
     }
 
     @Test
@@ -677,7 +679,7 @@ class SessionStarterTest {
 
         // then
         assertThat(session.session().profile()).isEqualTo(CMD);
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @ParameterizedTest
@@ -716,7 +718,7 @@ class SessionStarterTest {
                 .containsExactly(
                         new StartNotice.ConfigUnreadable(error),
                         new StartNotice.DefaultNotSaved(new ProfileId("cmd"), error));
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test
@@ -730,7 +732,7 @@ class SessionStarterTest {
 
         // then
         assertThat(result.error().orElseThrow()).isInstanceOf(StartFailure.LaunchFailed.class);
-        assertThat(config.saves()).isEmpty();
+        assertThat(config.updates()).isEmpty();
     }
 
     @Test

@@ -123,6 +123,58 @@ public abstract class ConfigRepositoryContract {
     }
 
     @Test
+    @DisplayName("update 로 기본 프로파일 · 시작 경로를 쓰면 다시 읽을 때 그 값이고 돌려준 설정도 같다(#272)")
+    public void updateWritesGivenKeys() {
+        // given
+        ConfigRepository repository = repository();
+
+        // when
+        Result<LoadedConfig, ConfigError> updated = repository.update(Map.of(
+                ConfigPath.DEFAULT_PROFILE,
+                Optional.of(new JsonValue.Text("wsl:Ubuntu")),
+                ConfigPath.startDir(new ProfileId("wsl:Ubuntu")),
+                Optional.of(new JsonValue.Text("/home/me/한글"))));
+
+        // then
+        AppConfig expected = new AppConfig(
+                Optional.of(new ProfileId("wsl:Ubuntu")),
+                Map.of(new ProfileId("wsl:Ubuntu"), new ProfileSettings(Optional.of("/home/me/한글"))));
+        assertThat(updated.value()).contains(new LoadedConfig(expected, List.of()));
+        assertThat(repository.load().value()).contains(new LoadedConfig(expected, List.of()));
+    }
+
+    @Test
+    @DisplayName("update 에서 빈 값은 키를 지워 기본값으로 되돌리고, 넘기지 않은 키는 그대로다(#272)")
+    public void updateWithEmptyRemovesKey() {
+        // given
+        ConfigRepository repository = repository();
+        repository.save(sample());
+
+        // when
+        repository.update(Map.of(ConfigPath.DEFAULT_PROFILE, Optional.empty()));
+
+        // then
+        AppConfig loaded = repository.load().value().orElseThrow().config();
+        assertThat(loaded.defaultProfile()).isEmpty();
+        assertThat(loaded.profiles()).isEqualTo(sample().profiles());
+    }
+
+    @Test
+    @DisplayName("빈 묶음으로 update 하면 아무것도 바뀌지 않는다(#272)")
+    public void emptyUpdateChangesNothing() {
+        // given
+        ConfigRepository repository = repository();
+        repository.save(sample());
+
+        // when
+        Result<LoadedConfig, ConfigError> updated = repository.update(Map.of());
+
+        // then
+        assertThat(updated.value()).contains(new LoadedConfig(sample(), List.of()));
+        assertThat(repository.load().value()).contains(new LoadedConfig(sample(), List.of()));
+    }
+
+    @Test
     @DisplayName("ensureFile 은 없던 설정 파일을 만들고, 그 파일은 기본값으로 읽히며 경고가 없다")
     public void ensureFileCreatesDefaultFile() {
         // given
