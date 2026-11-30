@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import tanager.application.port.in.AppEvent;
+import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.ui.i18n.NoticeText;
 
 /**
@@ -12,6 +13,8 @@ import tanager.ui.i18n.NoticeText;
  * @param messages 처음 본 순서
  */
 record Notices(List<String> messages) {
+    private static final System.Logger LOG = System.getLogger(Notices.class.getName());
+
     Notices {
         messages = List.copyOf(messages);
     }
@@ -27,9 +30,16 @@ record Notices(List<String> messages) {
         return new Notices(next);
     }
 
-    /** 상태줄에 보일 이벤트의 문장. 저장소 알림(불러오기 복구 · 읽기 전용 · 저장 실패) · 설정 다시 읽기 알림 · 대화 가져오기 알림 · 세션이 뜬 뒤의 알림(시작 명령 건너뜀)만 보인다. */
+    /**
+     * 상태줄에 보일 이벤트의 문장. 저장소 알림(불러오기 복구 · 읽기 전용 · 저장 실패) · 설정 다시 읽기 알림 · 대화 가져오기 알림 · 세션이 뜬 뒤의 알림(시작
+     * 명령 건너뜀)만 보인다. 사용자가 할 일도 결과의 차이도 없는 자동 처리(이전 형식 변환)는 로그에만 남긴다(#269).
+     */
     static Optional<String> messageOf(AppEvent event) {
         return switch (event) {
+            case AppEvent.StoreNotice(AppEvent.StoreProblem.WorkspaceLoaded(WorkspaceLoadNotice.Migrated migrated)) -> {
+                LOG.log(System.Logger.Level.INFO, migrated.describe());
+                yield Optional.empty();
+            }
             case AppEvent.StoreNotice(var problem) -> Optional.of(NoticeText.DEFAULT.of(problem));
             case AppEvent.SettingsNotice(var problem) -> Optional.of(NoticeText.DEFAULT.of(problem));
             case AppEvent.ImportNotice(var problem) -> Optional.of(NoticeText.DEFAULT.of(problem));

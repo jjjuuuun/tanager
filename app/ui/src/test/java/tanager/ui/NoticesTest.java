@@ -40,7 +40,7 @@ class NoticesTest {
                 .add(Notices.messageOf(notice).stream().toList());
 
         // then
-        assertThat(notices.messages()).containsExactly("이력 파일이 손상돼 백업에서 복구했다");
+        assertThat(notices.messages()).containsExactly("작업 기록 파일이 손상돼 백업으로 되살렸다 — 지난번 실행의 기록은 빠졌을 수 있다");
     }
 
     @Test
@@ -62,7 +62,7 @@ class NoticesTest {
         AppEvent changed = new AppEvent.SettingsChanged(tanager.application.port.out.AppConfig.defaults());
 
         // when / then
-        assertThat(Notices.messageOf(kept)).contains("설정 파일을 읽지 못해 이전 설정을 쓴다: 설정 파일이 손상됐다: (1:2)");
+        assertThat(Notices.messageOf(kept)).contains("바뀐 설정 파일을 읽지 못해 이전 설정을 그대로 쓴다 — 설정 파일의 형식이 틀렸다: (1:2)");
         assertThat(Notices.messageOf(changed)).isEmpty();
     }
 
@@ -104,5 +104,27 @@ class NoticesTest {
         // when / then
         assertThat(Notices.messageOf(notice))
                 .hasValueSatisfying(text -> assertThat(text).contains("claude --continue"));
+    }
+
+    @Test
+    @DisplayName("저장 파일을 이전 형식에서 바꿔 읽은 알림은 자동 처리라 상태줄에 보이지 않는다(#269)")
+    void migrationIsNotStatusMessage() {
+        // given
+        AppEvent migrated = new AppEvent.StoreNotice(new AppEvent.StoreProblem.WorkspaceLoaded(
+                new tanager.application.port.out.WorkspaceLoadNotice.Migrated(1, 2)));
+
+        // when / then
+        assertThat(Notices.messageOf(migrated)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("결과가 달라지는 작업 공간 알림(창 일부를 빼고 복원)은 상태줄에 보인다(#269)")
+    void droppedPanesAreStatusMessage() {
+        // given
+        AppEvent dropped = new AppEvent.StoreNotice(new AppEvent.StoreProblem.WorkspaceLoaded(
+                new tanager.application.port.out.WorkspaceLoadNotice.PanesDropped(2)));
+
+        // when / then
+        assertThat(Notices.messageOf(dropped)).isPresent();
     }
 }

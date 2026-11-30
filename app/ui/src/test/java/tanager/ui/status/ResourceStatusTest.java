@@ -82,11 +82,11 @@ class ResourceStatusTest {
         assertThat(texts)
                 .containsExactly(
                         "CPU 23%",
-                        "메모리 9.1 / 31.8 GB", "C: 210.0 / 476.0 GB", "Ubuntu 3.2 / 16.0 GB", "/ 41.0 / 1007.0 GB");
+                        "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu · 메모리 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
         onEdt(() -> {
             JLabel cpu = label("CPU 23%");
             assertThat(cpu.getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            assertThat(cpu.getToolTipText()).startsWith("<html>").contains("CPU 23% · 코어 8개");
+            assertThat(cpu.getToolTipText()).startsWith("<html>").contains("CPU 사용률 23% · 코어 8개");
             return null;
         });
     }
@@ -104,7 +104,7 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(report);
-            JLabel memory = label("메모리 28.0 / 32.0 GB");
+            JLabel memory = label("메모리 28.0/32.0 GB");
             assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(((UsageBar) memory.getIcon()).fill()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(memory.getToolTipText()).contains("사용 가능 4.0 GB");
@@ -118,7 +118,7 @@ class ResourceStatusTest {
     void normalBar() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            UsageBar bar = (UsageBar) label("메모리 9.1 / 31.8 GB").getIcon();
+            UsageBar bar = (UsageBar) label("메모리 9.1/31.8 GB").getIcon();
             assertThat(bar.fill()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
             assertThat(bar.ratio()).isEqualTo(9.1 / 31.8, org.assertj.core.data.Offset.offset(0.001));
             return null;
@@ -146,7 +146,7 @@ class ResourceStatusTest {
             SwingUtilities.updateComponentTreeUI(status.component());
             assertThat(ThemeColors.get(ColorToken.MUTED)).isNotEqualTo(darkMuted);
             assertThat(label("CPU 23%").getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            JLabel memory = label("메모리 28.0 / 32.0 GB");
+            JLabel memory = label("메모리 28.0/32.0 GB");
             assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(((UsageBar) memory.getIcon()).fill()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             return null;
@@ -165,11 +165,11 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(windows);
-            assertThat(visibleTexts()).noneMatch(text -> text.startsWith("Ubuntu"));
+            assertThat(visibleTexts()).noneMatch(text -> text.startsWith("WSL"));
             status.show(ResourceTextTest.full());
-            assertThat(visibleTexts()).contains("Ubuntu 3.2 / 16.0 GB", "/ 41.0 / 1007.0 GB");
+            assertThat(visibleTexts()).contains("WSL Ubuntu · 메모리 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
             status.show(windows);
-            assertThat(visibleTexts()).containsExactly("CPU 23%", "메모리 9.1 / 31.8 GB");
+            assertThat(visibleTexts()).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
             return null;
         });
     }
@@ -191,15 +191,13 @@ class ResourceStatusTest {
 
         // then
         assertThat(resources.visibility).containsExactly("DISK=false");
-        assertThat(onEdt(this::visibleTexts))
-                .doesNotContain("C: 210.0 / 476.0 GB")
-                .contains("CPU 23%");
+        assertThat(onEdt(this::visibleTexts)).doesNotContain("디스크 C: 44%").contains("CPU 23%");
         // 끄기 전에 잰 보고가 늦게 와도 다시 나타나지 않는다
         assertThat(onEdt(() -> {
                     status.show(ResourceTextTest.full());
                     return visibleTexts();
                 }))
-                .doesNotContain("C: 210.0 / 476.0 GB");
+                .doesNotContain("디스크 C: 44%");
         assertThat(onEdt(() -> checkbox(status.menu(), "디스크").isSelected())).isFalse();
         assertThat(onEdt(() -> checkbox(status.menu(), "CPU").isSelected())).isTrue();
     }
@@ -230,7 +228,7 @@ class ResourceStatusTest {
                     status.show(ResourceTextTest.full());
                     return visibleTexts();
                 }))
-                .contains("C: 210.0 / 476.0 GB");
+                .contains("디스크 C: 44%");
     }
 
     @Test
@@ -251,7 +249,7 @@ class ResourceStatusTest {
         });
 
         // then
-        assertThat(texts).contains("C: 210.0 / 476.0 GB");
+        assertThat(texts).contains("디스크 C: 44%");
     }
 
     @Test
@@ -261,7 +259,7 @@ class ResourceStatusTest {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
             click(label("CPU 23%"), MouseEvent.BUTTON1);
-            click(label("C: 210.0 / 476.0 GB"), MouseEvent.BUTTON1);
+            click(label("디스크 C: 44%"), MouseEvent.BUTTON1);
             click(label("CPU 23%"), MouseEvent.BUTTON3);
             return null;
         });
@@ -322,7 +320,7 @@ class ResourceStatusTest {
         // when: 네 항목을 모두 끔
         int before = onEdt(() -> {
             JPopupMenu menu = live.menu();
-            for (String name : List.of("CPU", "메모리", "디스크", "WSL VM")) {
+            for (String name : List.of("CPU", "메모리", "디스크", "WSL")) {
                 checkbox(menu, name).doClick();
             }
             return probe.hostCalls();

@@ -832,7 +832,7 @@ class SidebarPanelTest {
 
         // then
         assertThat(gone.missing()).isTrue();
-        assertThat(gone.tooltip()).hasValueSatisfying(t -> assertThat(t).endsWith("이 경로가 더 이상 없다"));
+        assertThat(gone.tooltip()).hasValueSatisfying(t -> assertThat(t).endsWith("이 폴더가 더 이상 없다"));
         assertThat(gone.target()).containsInstanceOf(MenuTarget.Folder.class);
         assertThat(here.missing()).isFalse();
     }

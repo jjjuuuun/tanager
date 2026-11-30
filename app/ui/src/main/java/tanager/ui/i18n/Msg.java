@@ -211,6 +211,7 @@ public enum Msg {
     STATUS_UNIT_MB("status.unit.mb"),
     STATUS_TIP_CORES("status.tip.cores"),
     STATUS_TIP_AVAILABLE("status.tip.available"),
+    STATUS_TIP_USED("status.tip.used"),
     STATUS_TIP_DRIVE("status.tip.drive"),
     STATUS_TIP_WSL_MEMORY("status.tip.wslMemory"),
     STATUS_TIP_WSL_DISK("status.tip.wslDisk"),

@@ -118,7 +118,7 @@ class ToolkitDetailTest {
     }
 
     @Test
-    @DisplayName("가려졌는데 가린 항목이 없으면(관리형 설정이 막음) 그 이유를 보인다")
+    @DisplayName("가려졌는데 가린 항목이 없으면(조직 배포 설정이 막음) 그 이유를 보인다")
     void shadowedByPolicy() {
         // given
         ToolkitItem shadowed =
@@ -128,7 +128,7 @@ class ToolkitDetailTest {
         ToolkitDetail detail = detail(shadowed, Optional.empty());
 
         // then
-        assertThat(detail.shadowedBy()).contains("관리형 설정이 다른 범위를 막는다");
+        assertThat(detail.shadowedBy()).contains("조직이 배포한 설정이 다른 설정보다 앞선다");
     }
 
     @Test
