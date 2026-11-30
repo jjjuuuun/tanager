@@ -19,6 +19,7 @@ app/bootstrap        ← 조립 루트(composition root). 유일하게 모든 �
 - UI 의 화면 글자는 `tanager.ui.i18n.Msg` 키와 번들(`i18n/messages.properties` 영어 · `messages_ko.properties` 한국어)로만 쓴다. 코드에 화면용 문자열 리터럴 금지 — `UiTextSourceTest` · `MessageBundlesTest` 가 검사(ADR-0017). 로그 · 예외 메시지는 한국어 그대로. 하위 계층은 화면 문장을 만들지 않고 구조화된 값을 넘긴다(#137).
 - 새 OS 지원 = `app/platform/<os>` 모듈 추가 + `META-INF/services` 등록. 다른 모듈은 바꾸지 않는다.
 - 새 AI 도구 지원(Codex 등) = `app/adapter/toolkit/<도구>` 모듈 추가 + `ToolkitProvider` 등록. 같은 원칙.
+- 도구의 OS 별 위치(관리형 폴더 · 사용자 폴더 등)는 공급자 리소스의 위치 표(`claude-locations.properties`, OS 계열 = `ShellEnvironment.family()`)에 데이터로 두고 변수 값(홈 · 환경 변수)은 `PlatformModule.hostFiles()` 가 준다 — toolkit 어댑터는 환경 종류로 분기하지 않는다(ArchUnit · 소스 검사, ADR-0019 개정 #251).
 - toolkit 어댑터는 사용자 설정 파일을 **절대 쓰지 않는다**. 비밀값(MCP `env`, 헤더, 토큰)은 읽는 즉시 마스킹하고 도메인으로 넘기지 않는다.
 - 네트워크 통신 금지(NFR-06): 제품 코드는 `java.net.http` · `javax.net` · 소켓 · `URLConnection` · 소켓 채널과 `URL.openConnection`/`openStream` 을 쓰지 않는다. `java.net.URI` 는 허용(ArchUnit `noNetworkAccess`).
 - toolkit 어댑터 쓰기 금지(FR-TK-07): `tanager.adapter.toolkit..` 은 `Files` 의 쓰기 · 생성 · 삭제 · 이동 · 복사 · 속성 변경, `FileOutputStream` · `FileWriter` · `RandomAccessFile` · `FileChannel` 을 쓰지 않는다(ArchUnit `toolkitAdaptersDoNotWriteFiles`).
