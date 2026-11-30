@@ -809,13 +809,7 @@ public final class SidebarPanel {
                                     claude
                                             ? new SidebarItem.Decoration.ClaudeUse(folder.conversations())
                                             : new SidebarItem.Decoration.None()));
-                    List<TreeNode> sessionsFirst = new java.util.ArrayList<>();
-                    for (TreeNode grandchild : folder.children()) {
-                        if (grandchild instanceof TreeNode.Session) {
-                            sessionsFirst.add(grandchild);
-                        }
-                    }
-                    addAll(node, sessionsFirst, searching);
+                    addAll(node, Nodes.sessions(folder), searching);
                     ConversationGroup.of(folder, searching)
                             .ifPresent(group -> addGroup(node, group, claude, searching));
                     addAll(node, Nodes.folders(folder), searching);

@@ -3,7 +3,6 @@ package tanager.ui.sidebar;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryTree;
@@ -71,13 +70,8 @@ final class Nodes {
             switch (node) {
                 case TreeNode.Folder folder -> {
                     keys.add(keyOf(folder));
-                    Optional<ConversationGroup> group = ConversationGroup.of(folder, searching);
-                    for (TreeNode child : folder.children()) {
-                        if (child instanceof TreeNode.Session session) {
-                            keys.add(keyOf(session));
-                        }
-                    }
-                    group.ifPresent(g -> keys.addAll(keysOf(g)));
+                    collect(sessions(folder), searching, keys);
+                    ConversationGroup.of(folder, searching).ifPresent(g -> keys.addAll(keysOf(g)));
                     collect(folders(folder), searching, keys);
                 }
                 case TreeNode.Session session -> keys.add(keyOf(session));
@@ -86,11 +80,20 @@ final class Nodes {
         }
     }
 
+    /** {@code folder} 의 세션(순서 그대로). */
+    static List<TreeNode> sessions(TreeNode.Folder folder) {
+        return childrenOf(folder, TreeNode.Session.class);
+    }
+
     /** {@code folder} 의 하위 폴더(순서 그대로). */
     static List<TreeNode> folders(TreeNode.Folder folder) {
+        return childrenOf(folder, TreeNode.Folder.class);
+    }
+
+    private static List<TreeNode> childrenOf(TreeNode.Folder folder, Class<? extends TreeNode> kind) {
         List<TreeNode> out = new ArrayList<>();
         for (TreeNode child : folder.children()) {
-            if (child instanceof TreeNode.Folder) {
+            if (kind.isInstance(child)) {
                 out.add(child);
             }
         }
