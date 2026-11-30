@@ -108,7 +108,7 @@ public final class WindowsPlatformModule implements PlatformModule {
         this.appData = nonBlank(env, "APPDATA")
                 .map(dir -> Path.of(dir, APP_FOLDER))
                 .orElseGet(() -> Path.of(fallbackHome, "AppData", "Roaming", APP_FOLDER));
-        this.hostFiles = new WindowsHostFiles(mounts, new ProcessCommandRunner(), userProfile);
+        this.hostFiles = new WindowsHostFiles(mounts, new ProcessCommandRunner(), userProfile, env);
     }
 
     private static Optional<String> nonBlank(Function<String, Optional<String>> env, String name) {

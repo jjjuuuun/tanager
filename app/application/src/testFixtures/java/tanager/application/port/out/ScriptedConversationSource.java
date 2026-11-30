@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
@@ -14,14 +15,16 @@ import tanager.domain.shared.Result;
 
 /**
  * {@link ConversationSource} 의 수작업 Fake(#215). 스레드 안전. 환경마다 {@link #answer} 로 정한 결과를 돌려주고, 정하지 않은 환경은
- * {@link ConversationError.NoHistory} 다. 받은 호출을 {@link #scans()} 에 기록한다.
+ * {@link ConversationError.NoHistory} 다. 받은 호출을 {@link #scans()} · {@link #queries()} 에 기록한다.
  */
 public final class ScriptedConversationSource implements ConversationSource {
     private final VisitSource source;
     private final Map<ShellEnvironment, Result<ConversationScan, ConversationError>> answers = new HashMap<>();
     private final List<Scan> scans = new ArrayList<>();
+    private final List<ConversationQuery> queries = new ArrayList<>();
+    private Set<String> variables = Set.of();
 
-    /** 받은 호출 하나. */
+    /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
 
     public ScriptedConversationSource(VisitSource source) {
@@ -35,6 +38,17 @@ public final class ScriptedConversationSource implements ConversationSource {
         return this;
     }
 
+    /** {@link #variables()} 가 돌려줄 환경 변수 이름. */
+    public synchronized ScriptedConversationSource withVariables(Set<String> names) {
+        this.variables = Set.copyOf(names);
+        return this;
+    }
+
+    @Override
+    public synchronized Set<String> variables() {
+        return variables;
+    }
+
     @Override
     public VisitSource source() {
         return source;
@@ -46,9 +60,14 @@ public final class ScriptedConversationSource implements ConversationSource {
     }
 
     @Override
-    public synchronized Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome) {
-        scans.add(new Scan(Objects.requireNonNull(env, "env"), Objects.requireNonNull(hostHome, "hostHome")));
-        return answers.getOrDefault(env, Result.err(new ConversationError.NoHistory()));
+    public synchronized Result<ConversationScan, ConversationError> scan(ConversationQuery query) {
+        Objects.requireNonNull(query, "query");
+        queries.add(query);
+        Path hostHome = query.host()
+                .apply(query.home())
+                .orElseThrow(() -> new IllegalStateException("홈을 열 수 없는데 읽기를 맡겼다: " + query.home()));
+        scans.add(new Scan(query.env(), hostHome));
+        return answers.getOrDefault(query.env(), Result.err(new ConversationError.NoHistory()));
     }
 
     @Override
@@ -64,5 +83,10 @@ public final class ScriptedConversationSource implements ConversationSource {
     /** 받은 호출들(받은 순서, 불변 사본). */
     public synchronized List<Scan> scans() {
         return List.copyOf(scans);
+    }
+
+    /** 받은 쿼리들(받은 순서, 불변 사본). */
+    public synchronized List<ConversationQuery> queries() {
+        return List.copyOf(queries);
     }
 }

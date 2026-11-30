@@ -1,6 +1,6 @@
 package tanager.application.port.out;
 
-import java.nio.file.Path;
+import java.util.Set;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
@@ -20,12 +20,19 @@ public interface ConversationSource {
     boolean supports(ShellEnvironment env);
 
     /**
-     * 그 환경의 홈(호스트 경로 — WSL 이면 {@code \\wsl.localhost\<배포판>\home\<user>}. 부르는 쪽이 {@link HostFiles#home} 을
-     * {@link HostFiles#hostPath} 로 바꿔 넘긴다)에서 대화 기록을 읽는다. 블로킹이고 예외를 던지지
-     * 않는다 — {@code StateActor} · EDT 에서 부르지 않는다. 파일 하나가 틀리면 건너뛰고 셀 뿐이다. 기록 폴더 형식 자체를 모르면 err — 부르는
-     * 쪽이 기능을 끈다.
+     * 홈을 물을 때 같이 읽을 그 환경의 환경 변수 이름(#251). 값은 {@link ConversationQuery#variables()} 로 온다. 기본은 없음. 위치 지정 키는 같은
+     * 도구의 {@link ToolkitProvider#pathKeys()} 와 같다.
      */
-    Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome);
+    default Set<String> variables() {
+        return Set.of();
+    }
+
+    /**
+     * 그 환경에서 대화 기록을 읽는다. 기록 폴더는 공급자가 쿼리의 홈 · 환경 변수 · 위치 지정으로 정하고 {@link ConversationQuery#host()} 로 연다.
+     * 블로킹이고 예외를 던지지 않는다 — {@code StateActor} · EDT 에서 부르지 않는다. 파일 하나가 틀리면 건너뛰고 셀 뿐이다. 기록 폴더 형식 자체를
+     * 모르면 err — 부르는 쪽이 기능을 끈다.
+     */
+    Result<ConversationScan, ConversationError> scan(ConversationQuery query);
 
     /** 그 대화를 이어서 하는 명령(예: {@code claude --resume <id>}). Enter 는 넣지 않는다. */
     ShellLine resume(ConversationId id);

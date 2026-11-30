@@ -144,6 +144,14 @@ class ArchitectureTest {
     }
 
     @Test
+    @DisplayName("도구함 어댑터는 환경 종류(WSL · Windows)로 분기하지 않는다 — OS 별 위치는 위치 표 데이터다")
+    void toolkitAdaptersDoNotBranchOnEnvironmentKind() {
+        ArchitectureRules.toolkitAdaptersDoNotBranchOnEnvironmentKind(BASE)
+                .allowEmptyShould(true)
+                .check(production);
+    }
+
+    @Test
     @DisplayName("domain.toolkit 은 domain 중 history · shared 만 안다")
     void domainToolkitKnowsOnlyHistoryAndShared() {
         ArchitectureRules.domainToolkitKnowsOnlyHistoryAndShared(BASE)

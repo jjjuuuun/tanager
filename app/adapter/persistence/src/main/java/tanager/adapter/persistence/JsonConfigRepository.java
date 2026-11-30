@@ -20,9 +20,11 @@ import tanager.application.port.out.ConfigRepository;
 import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.OpenPlacement;
+import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProfileSettings;
 import tanager.domain.session.ProfileId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ProviderId;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.core.json.JsonReadFeature;
@@ -62,10 +64,24 @@ public final class JsonConfigRepository implements ConfigRepository {
     private static final ObjectWriter WRITER = JsonFiles.prettyWriter(MAPPER);
 
     private final Path file;
+    private final Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys;
 
-    /** {@code file} 은 보통 {@code PlatformDirs.appData()/config.json}. 만들 때 파일을 건드리지 않는다. */
+    /** {@code file} 은 보통 {@code PlatformDirs.appData()/config.json}. 만들 때 파일을 건드리지 않는다. 위치 지정 키를 검사하지 않는다. */
     public JsonConfigRepository(Path file) {
+        this(file, Map.of());
+    }
+
+    /**
+     * @param pathKeys 공급자마다 {@code toolkit.paths.<id>} 에서 읽는 키와 모양({@code ToolkitProvider.pathKeys()}, #251). 여기 있는 공급자는
+     *     모르는 키 · 틀린 모양을 경고하고, 없는 공급자(아직 설치 안 됨)는 키를 검사하지 않는다
+     */
+    public JsonConfigRepository(Path file, Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys) {
         this.file = Objects.requireNonNull(file, "file");
+        Map<ProviderId, Map<String, PathSetting.Shape>> copy = new HashMap<>();
+        for (Map.Entry<ProviderId, Map<String, PathSetting.Shape>> entry : pathKeys.entrySet()) {
+            copy.put(entry.getKey(), Map.copyOf(entry.getValue()));
+        }
+        this.pathKeys = Map.copyOf(copy);
     }
 
     @Override
@@ -183,7 +199,7 @@ public final class JsonConfigRepository implements ConfigRepository {
         return message + " (" + location.getLineNr() + ":" + location.getColumnNr() + ")";
     }
 
-    private static LoadedConfig interpret(ObjectNode root) {
+    private LoadedConfig interpret(ObjectNode root) {
         List<ConfigWarning> warnings = new ArrayList<>();
         Optional<Integer> version = schemaVersion(root);
         if (version.isEmpty()) {
@@ -192,7 +208,7 @@ public final class JsonConfigRepository implements ConfigRepository {
         } else if (version.get() > SCHEMA_VERSION) {
             warnings.add(new ConfigWarning.NewerVersion(version.get()));
         }
-        ConfigSections sections = new ConfigSections(warnings);
+        ConfigSections sections = new ConfigSections(warnings, pathKeys);
         Optional<ProfileId> defaultProfile = sections.nonBlankString(root.get(KEY_DEFAULT_PROFILE), KEY_DEFAULT_PROFILE)
                 .map(ProfileId::new);
         Map<ProfileId, ProfileSettings> profiles = profiles(root.get(KEY_PROFILES), sections, warnings);

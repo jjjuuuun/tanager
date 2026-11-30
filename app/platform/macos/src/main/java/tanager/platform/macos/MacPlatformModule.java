@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.port.out.DirectoryProbe;
 import tanager.application.port.out.HomeError;
@@ -17,6 +18,7 @@ import tanager.application.port.out.PlatformDirs;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.ProbeError;
 import tanager.application.port.out.ResourceProbe;
+import tanager.application.port.out.ShellHome;
 import tanager.application.port.out.ShellIntegration;
 import tanager.application.port.out.SystemAppearance;
 import tanager.application.port.out.SystemTools;
@@ -80,8 +82,9 @@ public final class MacPlatformModule implements PlatformModule {
     }
 
     /**
-     * 호스트 경로는 그대로다(같은 파일시스템). 홈은 M7 에서 Posix 환경과 함께 {@code user.home} 으로 채운다 — 지금 있는 환경(WSL · Windows)은
-     * macOS 에 없어 모두 {@link HomeError.NotRunnable} 이다.
+     * 호스트 경로는 그대로다(같은 파일시스템). 홈은 M7 에서 Posix 환경과 함께 {@code user.home} 으로, 환경 변수({@code CLAUDE_CONFIG_DIR} 등,
+     * #251)는 {@code System.getenv} 로 채운다 — 지금 있는 환경(WSL · Windows)은 macOS 에 없어 모두 {@link HomeError.NotRunnable} 이다. Claude
+     * Code 의 macOS 위치는 공급자의 위치 표({@code claude-locations.properties} 의 {@code *.macos})에 이미 있다.
      */
     @Override
     public HostFiles hostFiles() {
@@ -96,7 +99,7 @@ public final class MacPlatformModule implements PlatformModule {
             }
 
             @Override
-            public Result<WorkspacePath, HomeError> home(ShellEnvironment env) {
+            public Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables) {
                 return Result.err(new HomeError.NotRunnable(env));
             }
         };

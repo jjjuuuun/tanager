@@ -66,4 +66,23 @@ class FakeHostFilesTest extends HostFilesContract {
         assertThat(files.hostPath(ubuntu("/home/me"))).contains(Path.of("\\\\wsl.localhost\\Ubuntu\\home\\me"));
         assertThat(files.hostPath(ubuntu("/opt/x"))).isEmpty();
     }
+
+    @Test
+    @DisplayName("withVariable 로 정한 환경 변수 중 물은 이름만 홈과 함께 답하고 물은 이름을 기록한다(#251)")
+    void answersOnlyRequestedVariables() {
+        // given
+        FakeHostFiles files = new FakeHostFiles()
+                .withHome(UBUNTU, ubuntu("/home/me"))
+                .withVariable(UBUNTU, "CLAUDE_CONFIG_DIR", "/data/claude")
+                .withVariable(UBUNTU, "SECRET_TOKEN", "x");
+
+        // when
+        var home = files.home(UBUNTU, java.util.Set.of("CLAUDE_CONFIG_DIR", "UNSET"));
+
+        // then
+        assertThat(home.value().map(ShellHome::home)).contains(ubuntu("/home/me"));
+        assertThat(home.value().map(ShellHome::variables))
+                .contains(java.util.Map.of("CLAUDE_CONFIG_DIR", "/data/claude"));
+        assertThat(files.variableRequests()).containsExactly(java.util.Set.of("CLAUDE_CONFIG_DIR", "UNSET"));
+    }
 }

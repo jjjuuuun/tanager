@@ -152,6 +152,28 @@ class ToolkitViewTest {
     }
 
     @Test
+    @DisplayName("설정한 위치를 쓰지 못한 경고는 그 공급자의 것이다 — 칩에 보이고 다른 공급자만 고르면 빠진다")
+    void pathIgnoredBelongsToProvider() {
+        // given
+        ToolkitWarning ignored =
+                new ToolkitWarning.PathIgnored(CODEX, "userDir", UBUNTU, ToolkitWarning.PathIgnored.Reason.MISSING);
+        ToolkitView view = view(List.of(item(ToolkitKind.SKILL, "a", PROJECT)), List.of(ignored));
+
+        // when / then
+        assertThat(view.providers()).containsExactly(CLAUDE, CODEX);
+        assertThat(view.only(CLAUDE).warnings()).isEmpty();
+        assertThat(view.only(CODEX).warnings()).containsExactly(ignored);
+    }
+
+    @Test
+    @DisplayName("설정한 위치 경고의 키는 비어 있지 않다")
+    void pathIgnoredKeyIsNotBlank() {
+        assertThatIllegalArgumentException()
+                .isThrownBy(() ->
+                        new ToolkitWarning.PathIgnored(CODEX, " ", UBUNTU, ToolkitWarning.PathIgnored.Reason.INVALID));
+    }
+
+    @Test
     @DisplayName("형식 오류 경고의 줄 번호는 1 이상이다")
     void malformedLineIsPositive() {
         assertThatIllegalArgumentException().isThrownBy(() -> new ToolkitWarning.Malformed(SOURCE, OptionalInt.of(0)));

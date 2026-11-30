@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ScanStamp;
 import tanager.application.port.out.ToolkitError;
 import tanager.application.port.out.ToolkitProvider;
@@ -21,7 +23,7 @@ import tanager.domain.toolkit.ToolkitScope;
 
 /**
  * Claude Code 의 구성(FR-TK-02 · FR-TK-03 · FR-TK-05, SDD §7.1 · §7.2, ADR-0019). 프로젝트({@code <경로>/.claude/})와 그 환경의
- * 홈({@code ~/.claude/})에서 종류마다 {@link ClaudeReader} 로 읽고, 같은 이름은 {@link #PRECEDENCE} 로 가린다. 읽기 전용이다 — 파일을
+ * 사용자 폴더(기본 {@code ~/.claude/}, 위치는 {@link ClaudeLocations} — 위치 표 · {@code CLAUDE_CONFIG_DIR} · 설정, #251)에서 종류마다 {@link ClaudeReader} 로 읽고, 같은 이름은 {@link #PRECEDENCE} 로 가린다. 읽기 전용이다 — 파일을
  * 쓰지 않는다. 읽은 내용은 로그에 남기지 않는다.
  */
 public final class ClaudeToolkitProvider implements ToolkitProvider {
@@ -89,22 +91,32 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
         return ID;
     }
 
+    /** 위치 표가 모든 OS 계열의 위치를 가진다 — 환경 종류로 가리지 않는다(#251). */
     @Override
     public boolean supports(ShellEnvironment env) {
-        return switch (env) {
-            case ShellEnvironment.Windows _ -> true;
-            case ShellEnvironment.Wsl _ -> true;
-        };
+        Objects.requireNonNull(env, "env");
+        return true;
+    }
+
+    /** 위치 표가 쓰는 {@code CLAUDE_CONFIG_DIR}. */
+    @Override
+    public Set<String> variables() {
+        return ClaudePaths.environmentVariables();
+    }
+
+    @Override
+    public Map<String, PathSetting.Shape> pathKeys() {
+        return ClaudePaths.PATH_KEYS;
     }
 
     @Override
     public Result<ToolkitScan, ToolkitError> scan(ToolkitQuery query) {
-        ClaudeLayout layout = layoutOf(query);
+        Collector out = Collector.scanning(opener);
+        ClaudeLayout layout = ClaudeLayout.of(query, out);
         if (!layout.reachable()) {
             return Result.err(new ToolkitError.Unreachable());
         }
         long started = System.nanoTime();
-        Collector out = Collector.scanning(opener);
         readAll(layout, out);
         ToolkitScan scan = out.scan(PRECEDENCE);
         LOG.log(
@@ -119,17 +131,13 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
 
     @Override
     public Optional<ScanStamp> stamp(ToolkitQuery query) {
-        ClaudeLayout layout = layoutOf(query);
+        Collector out = Collector.stamping();
+        ClaudeLayout layout = ClaudeLayout.of(query, out);
         if (!layout.reachable()) {
             return Optional.empty();
         }
-        Collector out = Collector.stamping();
         readAll(layout, out);
         return Optional.of(out.stamp());
-    }
-
-    private static ClaudeLayout layoutOf(ToolkitQuery query) {
-        return new ClaudeLayout(query.path(), query.home(), query.host());
     }
 
     private static void readAll(ClaudeLayout layout, Collector out) {

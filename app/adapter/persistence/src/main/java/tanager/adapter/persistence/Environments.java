@@ -50,6 +50,18 @@ final class Environments {
         return Optional.empty();
     }
 
+    /** 설정의 환경 id(config {@code toolkit.paths}, #251): {@code windows} · {@code wsl:<배포판>}. 그 밖은 비어 있다. {@link #orderKey} 의 역이다. */
+    static Optional<ShellEnvironment> ofId(String id) {
+        if (id.equals(KIND_WINDOWS)) {
+            return Optional.of(new ShellEnvironment.Windows());
+        }
+        if (id.startsWith(WSL_PROFILE_PREFIX)) {
+            String distro = id.substring(WSL_PROFILE_PREFIX.length());
+            return distro.isBlank() ? Optional.empty() : Optional.of(new ShellEnvironment.Wsl(distro));
+        }
+        return Optional.empty();
+    }
+
     /** 파일 순서용 키: windows → wsl:<배포판>. */
     static String orderKey(ShellEnvironment env) {
         return switch (env) {

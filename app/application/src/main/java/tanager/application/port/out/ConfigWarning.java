@@ -73,6 +73,14 @@ public sealed interface ConfigWarning {
         /** 절대 경로 glob 이 아니다(이력 제외 규칙, #186). */
         INVALID_GLOB,
         /** 공급자 id 형식({@code [a-z0-9][a-z0-9-]{0,31}})이 아니다(도구함 공급자 목록, #206). */
-        INVALID_PROVIDER_ID
+        INVALID_PROVIDER_ID,
+        /** 그 공급자가 모르는 키다(도구함 위치 지정, #251). */
+        UNKNOWN_KEY,
+        /** 환경 id({@code windows} · {@code wsl:<배포판>})가 아니다(#251). */
+        UNKNOWN_ENVIRONMENT,
+        /** 그 환경(환경을 정하지 않았으면 어느 환경)의 절대 경로가 아니다(#251). */
+        NOT_ABSOLUTE_PATH,
+        /** 폴더 이름 하나가 아니다 — 구분자 · {@code .} · {@code ..} 가 있다(#251). */
+        INVALID_NAME
     }
 }

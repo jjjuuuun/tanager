@@ -2,6 +2,7 @@ package tanager.application.port.out;
 
 import java.nio.file.Path;
 import java.util.Optional;
+import java.util.Set;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
@@ -30,5 +31,16 @@ public interface HostFiles {
      * 정한다(도구함은 WSL 폴더를 고를 때만, 대화 가져오기는 그 배포판에 세션이 있을 때만). 성공한 값은 앱이 끝날 때까지 기억하고, 실패는 기억하지
      * 않는다(다음 호출이 다시 묻는다).
      */
-    Result<WorkspacePath, HomeError> home(ShellEnvironment env);
+    default Result<WorkspacePath, HomeError> home(ShellEnvironment env) {
+        return home(env, Set.of()).map(ShellHome::home);
+    }
+
+    /**
+     * 그 환경의 사용자 홈과 환경 변수 {@code variables} 의 값(#251). 변수는 홈과 <b>같은 한 번의 물음</b>으로 읽는다 — WSL 을 더 깨우지 않는다.
+     * 그 환경에 설정되지 않은 이름은 결과에 없다. 블로킹 · 기억 규칙은 {@link #home(ShellEnvironment)} 과 같다(기억한 답에 없는 이름을 물으면 다시
+     * 묻는다). 예외를 던지지 않는다.
+     *
+     * @param variables 읽을 환경 변수 이름(공급자가 정한다 — 예 {@code CLAUDE_CONFIG_DIR})
+     */
+    Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables);
 }

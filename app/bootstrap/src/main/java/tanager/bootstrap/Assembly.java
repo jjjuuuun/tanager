@@ -4,7 +4,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.InstantSource;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -37,6 +39,7 @@ import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.LoadedHistory;
 import tanager.application.port.out.LoadedWorkspace;
+import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.PtyLauncher;
 import tanager.application.port.out.ResourceProbe;
@@ -74,6 +77,7 @@ import tanager.application.state.WorkspaceLoaded;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ProviderId;
 import tanager.domain.workspace.Workspace;
 import tanager.domain.workspace.WorkspaceSnapshot;
 
@@ -183,7 +187,9 @@ final class Assembly {
         warmShellIntegration(integration);
         Path appData = platform.dirs().appData();
         Path configFile = appData.resolve(CONFIG_FILE);
-        JsonConfigRepository config = new JsonConfigRepository(configFile);
+        // 설정을 읽기 전에 찾아야 toolkit.paths 의 공급자 키를 검사한다(#251)
+        List<ToolkitProvider> toolkitProviders = loadAll(ToolkitProvider.class, "도구함 공급자");
+        JsonConfigRepository config = new JsonConfigRepository(configFile, pathKeys(toolkitProviders));
         JsonStateRepository history =
                 new JsonStateRepository(appData.resolve(STATE_FILE), HistoryPolicy.DEFAULT, InstantSource.system());
         CompletableFuture<StoredState> reading = readState(history, startup);
@@ -264,7 +270,7 @@ final class Assembly {
                 ui);
         // 도구함은 상태가 아니다 — 액터를 거치지 않고 가상 스레드에서 읽는다. 시간 제한 예약은 저장 타이머를 같이 쓴다(일이 짧다)
         ToolkitQueryService toolkit = new ToolkitQueryService(
-                loadAll(ToolkitProvider.class, "도구함 공급자"),
+                toolkitProviders,
                 platform.hostFiles(),
                 () -> settings.current().toolkit(),
                 task -> Thread.ofVirtual().name("tanager-toolkit").start(task),
@@ -289,6 +295,18 @@ final class Assembly {
                 toolkit,
                 conversations,
                 resumer);
+    }
+
+    /** 공급자마다 config {@code toolkit.paths.<id>} 에서 읽는 키(#251). 키가 없는 공급자는 뺀다 — 저장소가 그 공급자의 키를 검사하지 않는다. */
+    static Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys(List<ToolkitProvider> providers) {
+        Map<ProviderId, Map<String, PathSetting.Shape>> keys = new HashMap<>();
+        for (ToolkitProvider provider : providers) {
+            Map<String, PathSetting.Shape> own = provider.pathKeys();
+            if (!own.isEmpty()) {
+                keys.putIfAbsent(provider.id(), own);
+            }
+        }
+        return Map.copyOf(keys);
     }
 
     // 등록된 공급자 모두(도구함 ADR-0019 · 대화 ADR-0020). 만들지 못한 공급자는 빼고 로그만 남긴다 — 공급자 하나 때문에 앱이 뜨지 않으면 안 된다

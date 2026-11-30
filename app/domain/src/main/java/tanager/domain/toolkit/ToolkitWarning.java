@@ -40,4 +40,29 @@ public sealed interface ToolkitWarning {
             Objects.requireNonNull(env, "env");
         }
     }
+
+    /**
+     * 설정(config {@code toolkit.paths})에 적은 위치를 이 환경에서 쓰지 못해 그 다음 후보(환경 변수 · 기본 위치)를 읽었다(#251).
+     *
+     * @param key 공급자가 정한 설정 키(예 {@code userDir})
+     */
+    record PathIgnored(ProviderId provider, String key, ShellEnvironment env, Reason reason) implements ToolkitWarning {
+        public PathIgnored {
+            Objects.requireNonNull(provider, "provider");
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(env, "env");
+            Objects.requireNonNull(reason, "reason");
+            if (key.isBlank()) {
+                throw new IllegalArgumentException("설정 키가 비어 있다");
+            }
+        }
+
+        /** 쓰지 못한 이유. */
+        public enum Reason {
+            /** 풀 수 없는 변수가 있거나 그 환경의 절대 경로가 아니다. */
+            INVALID,
+            /** 그 위치가 없다. */
+            MISSING
+        }
+    }
 }

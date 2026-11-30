@@ -19,10 +19,14 @@ import tanager.application.port.out.HistoryConfig;
 import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.MonitorConfig;
 import tanager.application.port.out.MonitorItem;
+import tanager.application.port.out.PathSetting;
+import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.domain.history.PathPattern;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ProviderId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ArrayNode;
@@ -34,10 +38,21 @@ import tools.jackson.databind.node.ObjectNode;
  * 읽기 한 번에 하나씩 만든다.
  */
 final class ConfigSections {
+    // 경로 문법만 보려고 쓰는 환경 — 환경을 정하지 않은 값은 Windows 나 POSIX(WSL 과 같은 규칙) 중 하나의 절대 경로면 된다
+    private static final List<ShellEnvironment> PATH_SYNTAXES =
+            List.of(new ShellEnvironment.Windows(), new ShellEnvironment.Wsl("syntax"));
+    private static final String VARIABLE = "${";
+
     private final List<ConfigWarning> warnings;
+    private final Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys;
 
     ConfigSections(List<ConfigWarning> warnings) {
+        this(warnings, Map.of());
+    }
+
+    ConfigSections(List<ConfigWarning> warnings, Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys) {
         this.warnings = warnings;
+        this.pathKeys = pathKeys;
     }
 
     AppearanceConfig appearance(JsonNode node) {
@@ -140,8 +155,118 @@ final class ConfigSections {
                 .map(s -> new ToolkitConfig(
                         providers(s.get("providers")).orElse(defaults.providers()),
                         bool(s.get("importClaudeProjects"), "toolkit.importClaudeProjects")
-                                .orElse(defaults.importClaudeProjects())))
+                                .orElse(defaults.importClaudeProjects()),
+                        paths(s.get("paths"))))
                 .orElse(defaults);
+    }
+
+    // ---- toolkit.paths (#251) ----
+
+    // 공급자 id → 위치 지정. 틀린 공급자 항목 · 키는 그것만 빼고 경고한다. 값이 하나도 남지 않은 공급자는 담지 않는다
+    private Map<ProviderId, ProviderPaths> paths(JsonNode node) {
+        String key = "toolkit.paths";
+        Map<ProviderId, ProviderPaths> paths = new HashMap<>();
+        Optional<ObjectNode> section = section(node, key);
+        if (section.isEmpty()) {
+            return paths;
+        }
+        for (Map.Entry<String, JsonNode> entry : section.get().properties()) {
+            String providerKey = key + "." + entry.getKey();
+            if (!isProviderId(entry.getKey(), providerKey)) {
+                continue;
+            }
+            ProviderId provider = new ProviderId(entry.getKey());
+            section(entry.getValue(), providerKey)
+                    .map(object -> providerPaths(provider, object, providerKey))
+                    .filter(found ->
+                            !found.all().isEmpty() || !found.byEnvironment().isEmpty())
+                    .ifPresent(found -> paths.put(provider, found));
+        }
+        return paths;
+    }
+
+    // 객체 값은 환경별 지정({@code windows} · {@code wsl:<배포판>}), 그 밖은 모든 환경의 값
+    private ProviderPaths providerPaths(ProviderId provider, ObjectNode object, String key) {
+        Map<String, PathSetting> all = new HashMap<>();
+        Map<ShellEnvironment, Map<String, PathSetting>> byEnvironment = new HashMap<>();
+        for (Map.Entry<String, JsonNode> entry : object.properties()) {
+            String name = entry.getKey();
+            String entryKey = key + "." + name;
+            if (entry.getValue() instanceof ObjectNode envObject) {
+                Optional<ShellEnvironment> env = Environments.ofId(name);
+                if (env.isEmpty()) {
+                    ignore(entryKey, IgnoredReason.UNKNOWN_ENVIRONMENT);
+                    continue;
+                }
+                Map<String, PathSetting> own = new HashMap<>();
+                for (Map.Entry<String, JsonNode> setting : envObject.properties()) {
+                    pathSetting(provider, setting.getKey(), setting.getValue(), env, entryKey + "." + setting.getKey())
+                            .ifPresent(value -> own.put(setting.getKey(), value));
+                }
+                if (!own.isEmpty()) {
+                    byEnvironment.put(env.get(), own);
+                }
+            } else {
+                pathSetting(provider, name, entry.getValue(), Optional.empty(), entryKey)
+                        .ifPresent(value -> all.put(name, value));
+            }
+        }
+        return new ProviderPaths(all, byEnvironment);
+    }
+
+    // 키 목록이 있는 공급자는 그 모양으로, 없는 공급자는 문자열 · 문자열 배열을 그대로 읽는다
+    private Optional<PathSetting> pathSetting(
+            ProviderId provider, String name, JsonNode node, Optional<ShellEnvironment> env, String key) {
+        Map<String, PathSetting.Shape> keys = pathKeys.get(provider);
+        if (keys == null) {
+            if (node instanceof ArrayNode array) {
+                List<String> values = elements(array, key, (raw, _) -> Optional.of(raw));
+                return values.isEmpty() ? Optional.empty() : Optional.of(new PathSetting.Multiple(values));
+            }
+            return nonBlankString(node, key).map(PathSetting.Single::new);
+        }
+        PathSetting.Shape shape = keys.get(name);
+        if (shape == null) {
+            ignore(key, IgnoredReason.UNKNOWN_KEY);
+            return Optional.empty();
+        }
+        return switch (shape) {
+            case PATH ->
+                nonBlankString(node, key).filter(raw -> isPath(raw, env, key)).map(PathSetting.Single::new);
+            case NAME ->
+                nonBlankString(node, key).filter(raw -> isName(raw, key)).map(PathSetting.Single::new);
+            case PATHS ->
+                array(node, key)
+                        .map(array -> elements(
+                                array, key, (raw, element) -> Optional.of(raw).filter(p -> isPath(p, env, element))))
+                        .filter(values -> !values.isEmpty())
+                        .map(PathSetting.Multiple::new);
+        };
+    }
+
+    // 변수(${home} 등)가 든 값은 공급자가 풀어 본다 — 여기서는 변수 없는 값만 절대 경로인지 본다
+    private boolean isPath(String raw, Optional<ShellEnvironment> env, String key) {
+        if (raw.contains(VARIABLE)) {
+            return true;
+        }
+        boolean absolute = env.isPresent()
+                ? WorkspacePath.of(env.get(), raw).isOk()
+                : PATH_SYNTAXES.stream()
+                        .anyMatch(syntax -> WorkspacePath.of(syntax, raw).isOk());
+        if (!absolute) {
+            ignore(key, IgnoredReason.NOT_ABSOLUTE_PATH);
+        }
+        return absolute;
+    }
+
+    private boolean isName(String raw, String key) {
+        boolean name = !raw.equals(".")
+                && !raw.equals("..")
+                && raw.chars().noneMatch(c -> c == '/' || c == '\\' || c == '"' || c < 0x20 || c == 0x7f);
+        if (!name) {
+            ignore(key, IgnoredReason.INVALID_NAME);
+        }
+        return name;
     }
 
     // ---- 항목 ----

@@ -20,8 +20,10 @@ import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.out.Cancellable;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
+import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ScanStamp;
 import tanager.application.port.out.Scheduler;
+import tanager.application.port.out.ShellHome;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.application.port.out.ToolkitError;
 import tanager.application.port.out.ToolkitProvider;
@@ -57,13 +59,25 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
     private final Executor io;
     private final Scheduler timer;
     private final Object lock = new Object();
-    private final Map<WorkspacePath, Map<ProviderId, ToolkitScan>> cache = new LinkedHashMap<>(16, 0.75f, true) {
+    private final Map<WorkspacePath, Map<ProviderId, Cached>> cache = new LinkedHashMap<>(16, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<WorkspacePath, Map<ProviderId, ToolkitScan>> eldest) {
+        protected boolean removeEldestEntry(Map.Entry<WorkspacePath, Map<ProviderId, Cached>> eldest) {
             return size() > CACHED_PATHS;
         }
     };
     private final Map<WorkspacePath, CompletableFuture<ToolkitView>> inFlight = new HashMap<>();
+
+    /**
+     * 지난 scan 과 그 scan 의 설정 입력(홈 · 환경 변수 · 위치 지정, #251). 입력이 바뀌면 지문이 같아도 다시 읽는다 — 새 위치가 지난 위치와 같은 파일
+     * 시각을 가질 수 있다.
+     */
+    private record Cached(Inputs inputs, ToolkitScan scan) {}
+
+    private record Inputs(Optional<WorkspacePath> home, Map<String, String> variables, Map<String, PathSetting> paths) {
+        static Inputs of(ToolkitQuery query) {
+            return new Inputs(query.home(), query.variables(), query.paths());
+        }
+    }
 
     /**
      * @param providers 찾은 공급자(등록 순). 같은 id 가 또 나오면 앞의 것만 쓴다
@@ -159,20 +173,43 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
             return;
         }
         List<ToolkitWarning> warnings = new ArrayList<>();
-        Optional<WorkspacePath> home = home(path.env(), warnings);
-        ToolkitQuery query = new ToolkitQuery(path, home, hostFiles::hostPath);
+        // 공급자들이 원한 환경 변수를 모아 홈과 한 번에 묻는다 — WSL 을 한 번만 깨운다(#251)
+        Set<String> wanted = new HashSet<>();
+        for (ToolkitProvider provider : chosen) {
+            wanted.addAll(provider.variables());
+        }
+        Optional<ShellHome> home = home(path.env(), wanted, warnings);
+        ToolkitConfig settings = config.get();
         List<CompletableFuture<Optional<ToolkitScan>>> outcomes = new ArrayList<>();
         for (ToolkitProvider provider : chosen) {
+            ToolkitQuery query = new ToolkitQuery(
+                    path,
+                    home.map(ShellHome::home),
+                    home.map(h -> only(h.variables(), provider.variables())).orElse(Map.of()),
+                    settings.pathsFor(provider.id(), path.env()),
+                    hostFiles::hostPath);
             outcomes.add(scanWithin(provider, query, freshness));
         }
         CompletableFuture.allOf(outcomes.toArray(CompletableFuture[]::new))
                 .thenRun(() -> view.complete(merge(path, warnings, chosen, outcomes)));
     }
 
-    private Optional<WorkspacePath> home(ShellEnvironment env, List<ToolkitWarning> warnings) {
-        return switch (hostFiles.home(env)) {
-            case Result.Ok<WorkspacePath, HomeError>(WorkspacePath home) -> Optional.of(home);
-            case Result.Err<WorkspacePath, HomeError>(HomeError error) -> {
+    // 공급자마다 자기가 원한 변수만 받는다
+    private static Map<String, String> only(Map<String, String> variables, Set<String> names) {
+        Map<String, String> kept = new HashMap<>();
+        for (String name : names) {
+            String value = variables.get(name);
+            if (value != null) {
+                kept.put(name, value);
+            }
+        }
+        return kept;
+    }
+
+    private Optional<ShellHome> home(ShellEnvironment env, Set<String> variables, List<ToolkitWarning> warnings) {
+        return switch (hostFiles.home(env, variables)) {
+            case Result.Ok<ShellHome, HomeError>(ShellHome home) -> Optional.of(home);
+            case Result.Err<ShellHome, HomeError>(HomeError error) -> {
                 LOG.log(System.Logger.Level.INFO, "홈을 몰라 사용자 범위 없이 도구함을 읽는다: {0}", error);
                 warnings.add(new ToolkitWarning.HomeUnknown(env));
                 yield Optional.empty();
@@ -214,7 +251,7 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
             return switch (provider.scan(query)) {
                 case Result.Ok<ToolkitScan, ToolkitError>(ToolkitScan scan) -> {
                     ToolkitScan own = ownItemsOnly(id, scan);
-                    remember(query.path(), id, own);
+                    remember(query, id, own);
                     yield Optional.of(own);
                 }
                 case Result.Err<ToolkitScan, ToolkitError>(ToolkitError error) -> {
@@ -235,26 +272,27 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
         }
     }
 
-    // 지난 scan 의 지문이 지금 지문과 같으면 그 scan
+    // 지난 scan 의 설정 입력이 같고 지문이 지금 지문과 같으면 그 scan
     private Optional<ToolkitScan> reusable(ToolkitProvider provider, ToolkitQuery query) {
-        Optional<ToolkitScan> cached;
+        Optional<Cached> cached;
         synchronized (lock) {
             cached = Optional.ofNullable(cache.get(query.path())).map(scans -> scans.get(provider.id()));
         }
-        if (cached.isEmpty()) {
+        if (cached.isEmpty() || !cached.get().inputs().equals(Inputs.of(query))) {
             return Optional.empty();
         }
+        ToolkitScan scan = cached.get().scan();
         Optional<ScanStamp> now = provider.stamp(query);
-        return now.isPresent() && now.equals(cached.get().stamp()) ? cached : Optional.empty();
+        return now.isPresent() && now.equals(scan.stamp()) ? Optional.of(scan) : Optional.empty();
     }
 
-    private void remember(WorkspacePath path, ProviderId id, ToolkitScan scan) {
+    private void remember(ToolkitQuery query, ProviderId id, ToolkitScan scan) {
         synchronized (lock) {
             if (scan.stamp().isEmpty()) {
-                forgetLocked(path, id);
+                forgetLocked(query.path(), id);
                 return;
             }
-            cache.computeIfAbsent(path, _ -> new HashMap<>()).put(id, scan);
+            cache.computeIfAbsent(query.path(), _ -> new HashMap<>()).put(id, new Cached(Inputs.of(query), scan));
         }
     }
 
@@ -265,7 +303,7 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
     }
 
     private void forgetLocked(WorkspacePath path, ProviderId id) {
-        Map<ProviderId, ToolkitScan> scans = cache.get(path);
+        Map<ProviderId, Cached> scans = cache.get(path);
         if (scans != null) {
             scans.remove(id);
             if (scans.isEmpty()) {

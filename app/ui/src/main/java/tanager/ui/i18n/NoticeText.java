@@ -121,6 +121,10 @@ public final class NoticeText {
             case EMPTY_NAME -> t(Msg.CONFIG_IGNORED_EMPTY_NAME);
             case INVALID_GLOB -> t(Msg.CONFIG_IGNORED_INVALID_GLOB);
             case INVALID_PROVIDER_ID -> t(Msg.CONFIG_IGNORED_INVALID_PROVIDER_ID);
+            case UNKNOWN_KEY -> t(Msg.CONFIG_IGNORED_UNKNOWN_KEY);
+            case UNKNOWN_ENVIRONMENT -> t(Msg.CONFIG_IGNORED_UNKNOWN_ENVIRONMENT);
+            case NOT_ABSOLUTE_PATH -> t(Msg.CONFIG_IGNORED_NOT_ABSOLUTE_PATH);
+            case INVALID_NAME -> t(Msg.CONFIG_IGNORED_INVALID_NAME);
         };
     }
 

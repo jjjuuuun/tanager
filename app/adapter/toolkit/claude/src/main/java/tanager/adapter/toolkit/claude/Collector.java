@@ -121,6 +121,17 @@ final class Collector {
         }
     }
 
+    /** 앱이 읽을 경로가 있는가. 지문 입력으로 적는다 — 없던 곳이 생기면 지문이 바뀐다. */
+    boolean exists(Path path) {
+        note(path);
+        return Files.exists(path);
+    }
+
+    /** 파일과 상관없는 경고(설정한 위치를 쓰지 못함 등). 지문 재기 중에는 버린다. */
+    void warning(ToolkitWarning warning) {
+        warn(Objects.requireNonNull(warning, "warning"));
+    }
+
     /** 그 파일의 형식 오류 경고. */
     void malformed(Location file, FormatError error) {
         warn(new ToolkitWarning.Malformed(new SourceRef(file.env()), error.line()));
