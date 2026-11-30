@@ -2,12 +2,17 @@ package tanager.ui.sidebar;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.OpenChoices;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
+import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -140,5 +145,64 @@ class OpenMenuTest {
                 .filteredOn(Submenu.class::isInstance)
                 .singleElement()
                 .satisfies(entry -> assertThat(((Submenu) entry).enabled()).isTrue());
+    }
+
+    private static VisitedDirectory visitBy(java.util.Set<VisitSource> sources) {
+        Instant t0 = Instant.parse("2026-11-27T00:00:00Z");
+        return new VisitedDirectory(WORK, t0, t0, 1, false, Optional.empty(), false, sources);
+    }
+
+    private static final MenuItem CONTINUE =
+            new MenuItem(MenuAction.CONTINUE_HERE, Msg.MENU_CONTINUE_HERE.text(), true);
+
+    @Test
+    @DisplayName("claude-code 출처가 있는 폴더에만 '여기서 claude --continue' 가 있다(#219)")
+    void continueOnlyForClaudeFolders() {
+        // given
+        OpenChoices choices = new OpenChoices(Optional.of(CMD), List.of());
+        MenuTarget claude = new MenuTarget.Folder(
+                WORK, Optional.of(visitBy(java.util.Set.of(VisitSource.SHELL, VisitSource.CLAUDE_CODE))));
+        MenuTarget shell = new MenuTarget.Folder(WORK, Optional.of(visitBy(java.util.Set.of(VisitSource.SHELL))));
+
+        // when · then
+        assertThat(OpenMenu.entries(claude, choices)).contains(CONTINUE);
+        assertThat(OpenMenu.entries(shell, choices)).doesNotContain(CONTINUE);
+        assertThat(OpenMenu.entries(FOLDER, choices)).doesNotContain(CONTINUE);
+        assertThat(Msg.MENU_CONTINUE_HERE.text()).isEqualTo("여기서 claude --continue");
+    }
+
+    @Test
+    @DisplayName("대화 메뉴: 이어서 하기 ▸ 오른쪽 · 아래 · 새 탭(#219)")
+    void conversationResumeSubmenu() {
+        // given
+        PastConversation talk = new PastConversation(
+                VisitSource.CLAUDE_CODE, new ConversationId("c1"), WORK, Optional.of("요약"), Instant.EPOCH);
+
+        // when
+        List<MenuEntry> entries =
+                OpenMenu.entries(new MenuTarget.Conversation(talk), new OpenChoices(Optional.empty(), List.of()));
+
+        // then
+        assertThat(entries)
+                .containsExactly(new Submenu(
+                        Msg.MENU_RESUME.text(),
+                        List.of(
+                                new MenuItem(MenuAction.OPEN_RIGHT, Msg.MENU_OPEN_RIGHT.text(), true),
+                                new MenuItem(MenuAction.OPEN_DOWN, Msg.MENU_OPEN_DOWN.text(), true),
+                                new MenuItem(MenuAction.OPEN_NEW_TAB, Msg.MENU_OPEN_NEW_TAB.text(), true)),
+                        Optional.empty()));
+        assertThat(Msg.MENU_RESUME.text()).isEqualTo("이어서 하기");
+    }
+
+    @Test
+    @DisplayName("묶음 메뉴는 Claude 대화 묶음일 때 '여기서 claude --continue' 하나다(#219)")
+    void groupMenuContinues() {
+        // when · then
+        assertThat(OpenMenu.entries(
+                        new MenuTarget.ConversationGroup(WORK, true), new OpenChoices(Optional.empty(), List.of())))
+                .containsExactly(CONTINUE);
+        assertThat(OpenMenu.entries(
+                        new MenuTarget.ConversationGroup(WORK, false), new OpenChoices(Optional.empty(), List.of())))
+                .isEmpty();
     }
 }

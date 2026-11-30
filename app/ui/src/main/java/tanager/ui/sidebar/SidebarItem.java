@@ -15,6 +15,7 @@ import java.util.Optional;
  * @param target 메뉴를 열면 무엇을 다루는지(고정됨 머리는 메뉴가 없다)
  * @param hidden 숨긴 항목인지(숨긴 폴더 보기에서 흐리게 그린다)
  * @param missing 더 이상 없다고 확인된 경로인지(흐리게 그린다, #186). 열기 메뉴는 그대로다 — 열면 홈에서 띄우고 알린다
+ * @param decoration 줄 오른쪽에 붙는 것(Claude 사용 표시 · 대화 날짜, #219)
  */
 record SidebarItem(
         NodeKey key,
@@ -25,7 +26,8 @@ record SidebarItem(
         boolean matched,
         Optional<MenuTarget> target,
         boolean hidden,
-        boolean missing) {
+        boolean missing,
+        Decoration decoration) {
 
     enum Kind {
         PINNED_SECTION,
@@ -33,7 +35,36 @@ record SidebarItem(
         ENVIRONMENT,
         FOLDER,
         SESSION_RUNNING,
-        SESSION_EXITED
+        SESSION_EXITED,
+        /** 폴더 아래 "대화 N" 묶음(#219). */
+        CONVERSATION_GROUP,
+        /** 이전 대화 하나. */
+        CONVERSATION,
+        /** 묶음 끝의 "더 보기 · N". */
+        MORE_CONVERSATIONS
+    }
+
+    /** 줄 오른쪽에 붙는 것(시안 B, #219). */
+    sealed interface Decoration {
+        /** 붙는 것 없음. */
+        record None() implements Decoration {}
+
+        /** 폴더의 Claude 사용 표시 — 말풍선 + 대화 수(0 이면 말풍선만). 폴더를 접어도 보인다. */
+        record ClaudeUse(int conversations) implements Decoration {
+            public ClaudeUse {
+                if (conversations < 0) {
+                    throw new IllegalArgumentException("대화 수는 0 이상이어야 한다: " + conversations);
+                }
+            }
+        }
+
+        /** 대화 줄의 날짜와 요약 안 검색 강조. */
+        record Dated(String date, Optional<ConversationText.Highlight> highlight) implements Decoration {
+            public Dated {
+                Objects.requireNonNull(date, "date");
+                Objects.requireNonNull(highlight, "highlight");
+            }
+        }
     }
 
     SidebarItem {
@@ -43,6 +74,21 @@ record SidebarItem(
         Objects.requireNonNull(tooltip, "tooltip");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(target, "target");
+        Objects.requireNonNull(decoration, "decoration");
+    }
+
+    /** 붙는 것 없는 줄. */
+    SidebarItem(
+            NodeKey key,
+            String label,
+            Optional<String> secondary,
+            Optional<String> tooltip,
+            Kind kind,
+            boolean matched,
+            Optional<MenuTarget> target,
+            boolean hidden,
+            boolean missing) {
+        this(key, label, secondary, tooltip, kind, matched, target, hidden, missing, new Decoration.None());
     }
 
     // JTree 의 기본 글자 · 접근성 이름

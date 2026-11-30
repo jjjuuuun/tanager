@@ -19,6 +19,9 @@ public sealed interface TreeNode {
      * 바뀌면(형제가 생기거나 다른 표기로 방문하면) 달라진다.
      *
      * <p>{@code missing} 은 방문 기록이 있는 폴더가 더 이상 없다고 확인됐는지다(FR-HIS-08). 모르면 {@code false}.
+     *
+     * <p>{@code conversations} 는 이 폴더에 붙을 수 있는 이전 대화의 수다 — 보일 수 · 펼침 · 검색어와 상관없다(사이드바의 "대화 N" · "대화 2 /
+     * 40", #219). 대화를 보이지 않는 조건(보일 수 0)이면 0. 불변식: conversations ≥ 0.
      */
     record Folder(
             WorkspacePath path,
@@ -26,7 +29,8 @@ public sealed interface TreeNode {
             Optional<VisitedDirectory> visit,
             boolean matched,
             List<TreeNode> children,
-            boolean missing)
+            boolean missing,
+            int conversations)
             implements TreeNode {
         public Folder {
             Objects.requireNonNull(path, "path");
@@ -35,7 +39,21 @@ public sealed interface TreeNode {
             if (label.isBlank()) {
                 throw new IllegalArgumentException("폴더 라벨이 비어 있다: " + path);
             }
+            if (conversations < 0) {
+                throw new IllegalArgumentException("폴더의 대화 수는 0 이상이어야 한다: " + conversations);
+            }
             children = List.copyOf(children);
+        }
+
+        /** 대화가 붙지 않은 폴더. */
+        public Folder(
+                WorkspacePath path,
+                String label,
+                Optional<VisitedDirectory> visit,
+                boolean matched,
+                List<TreeNode> children,
+                boolean missing) {
+            this(path, label, visit, matched, children, missing, 0);
         }
 
         /** 사라졌다고 확인되지 않은 폴더. */
@@ -56,10 +74,18 @@ public sealed interface TreeNode {
         }
     }
 
-    /** 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 중 세션 · 하위 폴더 뒤에 최근 순으로 온다. */
-    record Conversation(PastConversation conversation) implements TreeNode {
+    /**
+     * 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 중 세션 · 하위 폴더 뒤에 최근 순으로 온다. {@code matched} 는 검색 중에 요약이 검색어에
+     * 맞았는지다(검색하지 않으면 늘 {@code false}).
+     */
+    record Conversation(PastConversation conversation, boolean matched) implements TreeNode {
         public Conversation {
             Objects.requireNonNull(conversation, "conversation");
+        }
+
+        /** 검색어에 맞지 않은 대화. */
+        public Conversation(PastConversation conversation) {
+            this(conversation, false);
         }
     }
 

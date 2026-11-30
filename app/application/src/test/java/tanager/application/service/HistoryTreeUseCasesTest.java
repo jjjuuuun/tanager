@@ -123,6 +123,74 @@ class HistoryTreeUseCasesTest {
         assertThat(folder.children()).contains(new TreeNode.Conversation(talk));
     }
 
+    private static List<PastConversation> talks(WorkspacePath cwd, int count, String title) {
+        List<PastConversation> out = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            out.add(new PastConversation(
+                    VisitSource.CLAUDE_CODE,
+                    new ConversationId("id" + Math.abs(title.hashCode()) + "-" + i),
+                    cwd,
+                    Optional.of(title + " " + i),
+                    T0.plusSeconds(i)));
+        }
+        return out;
+    }
+
+    private static long conversationNodes(TreeNode.Folder folder) {
+        return folder.children().stream()
+                .filter(TreeNode.Conversation.class::isInstance)
+                .count();
+    }
+
+    @Test
+    @DisplayName("트리 조회는 폴더별 보일 대화 수를 넘긴다 — 없으면 시안 B 의 20개(#219)")
+    void treePassesShownConversationsPerFolder() {
+        // given
+        WorkspacePath work = win("C:\\work");
+        StateActor state = actor(AppState.initial(history(work))
+                .withConversations(Map.of(new ImportOrigin(VisitSource.CLAUDE_CODE, WIN), talks(work, 45, "t"))));
+        HistoryTreeQuery query = new HistoryTreeQuery(state);
+
+        // when
+        TreeNode.Folder plain = (TreeNode.Folder)
+                query.tree("", false).environments().getFirst().children().getFirst();
+        TreeNode.Folder more = (TreeNode.Folder) query.tree("", false, Map.of(work, 40))
+                .environments()
+                .getFirst()
+                .children()
+                .getFirst();
+
+        // then
+        assertThat(conversationNodes(plain)).isEqualTo(20);
+        assertThat(plain.children().getLast()).isEqualTo(new TreeNode.MoreConversations(work, 25));
+        assertThat(conversationNodes(more)).isEqualTo(40);
+        assertThat(more.conversations()).isEqualTo(45);
+    }
+
+    @Test
+    @DisplayName("검색 중에는 요약에 맞은 대화를 보일 수 제한 없이 모두 넘긴다(시안 B, #219)")
+    void searchListsAllMatchingConversations() {
+        // given
+        WorkspacePath work = win("C:\\work");
+        List<PastConversation> all = new ArrayList<>(talks(work, 30, "로그인"));
+        all.addAll(talks(work, 10, "빌드"));
+        StateActor state = actor(AppState.initial(history(work))
+                .withConversations(Map.of(new ImportOrigin(VisitSource.CLAUDE_CODE, WIN), all)));
+
+        // when
+        TreeNode.Folder folder = (TreeNode.Folder) new HistoryTreeQuery(state)
+                .tree("로그인", false, Map.of(work, 5))
+                .environments()
+                .getFirst()
+                .children()
+                .getFirst();
+
+        // then
+        assertThat(conversationNodes(folder)).isEqualTo(30);
+        assertThat(folder.children()).noneMatch(TreeNode.MoreConversations.class::isInstance);
+        assertThat(folder.conversations()).isEqualTo(40);
+    }
+
     @Test
     @DisplayName("트리 조회는 이력 · 세션 · 탐지 순서를 DirectoryTree.project 로 투영한 결과와 같다")
     void treeIsDirectoryTreeProjection() {

@@ -16,6 +16,7 @@ import tanager.domain.history.WorkspacePath;
  * <ul>
  *   <li>폴더는 같은 경로의 노드가 이어받는다. 압축으로 합쳐졌으면 그 경로를 덮는 압축 노드가 이어받는다.
  *   <li>펼친 노드 · 고른 노드가 보이도록 조상을 펼친다. 기억하는 노드는 기억할 때 보이던 것이다 — 압축이 쪼개져 새 부모가 생겨도 보인다.
+ *   <li>폴더의 "대화 N" 묶음은 폴더 경로로 기억하고, 고른 대화가 보이도록 묶음을 편다(#219).
  *   <li>사라진 노드의 기억은 버린다.
  * </ul>
  *
@@ -90,6 +91,7 @@ record ExpansionState(Set<NodeKey> expanded, Optional<NodeKey> selected) {
                 case TreeNode.Folder folder -> {
                     NodeKey key = Nodes.keyOf(folder);
                     boolean childReveal = walk(folder.children(), Optional.of(folder.path()), open, chosen);
+                    childReveal |= conversations(folder, open, chosen);
                     boolean remembered = expanded.stream().anyMatch(k -> covers(folder, parent, k));
                     if (remembered || childReveal) {
                         open.add(key);
@@ -100,8 +102,33 @@ record ExpansionState(Set<NodeKey> expanded, Optional<NodeKey> selected) {
                     }
                     reveal |= remembered || childReveal;
                 }
-                // 아직 그리지 않는 노드라 펼침 · 선택이 없다(#203).
+                // 폴더의 묶음이 맡는다 — conversations(…)
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
+            }
+        }
+        return reveal;
+    }
+
+    /** @return {@code folder} 의 대화 묶음을 펼쳤거나 그 안의 줄을 골라 폴더가 펼쳐져야 하는지(#219) */
+    private boolean conversations(TreeNode.Folder folder, Set<NodeKey> open, Chosen chosen) {
+        Optional<ConversationGroup> group = ConversationGroup.of(folder, false);
+        if (group.isEmpty()) {
+            return false;
+        }
+        List<NodeKey> keys = Nodes.keysOf(group.get());
+        NodeKey head = keys.getFirst();
+        boolean reveal = false;
+        if (expanded.contains(head)) {
+            open.add(head);
+            reveal = true;
+        }
+        for (NodeKey key : keys) {
+            if (selected.equals(Optional.of(key))) {
+                chosen.value = Optional.of(key);
+                if (!key.equals(head)) {
+                    open.add(head);
+                }
+                reveal = true;
             }
         }
         return reveal;

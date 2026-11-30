@@ -51,6 +51,7 @@ import tanager.application.port.in.OpenPaneUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
+import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
@@ -187,6 +188,7 @@ final class MainWindow {
             WatchResourcesUseCase resources,
             CheckMissingPathsUseCase missingPaths,
             ImportConversationsUseCase conversations,
+            ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkitQuery,
             Runnable onShutdown,
             TerminalSettings settings,
@@ -234,6 +236,9 @@ final class MainWindow {
         sidebar.onLeave(() -> focused().focus());
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
+        // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
+        sidebar.conversations(
+                new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
         // 저장된 사이드바 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다(#180)
         this.sidebarSlot = new SidebarSlot(sidebar.component(), motion, window.sidebar());
         frame.getContentPane().add(sidebarSlot.component(), BorderLayout.WEST);

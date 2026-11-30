@@ -2,6 +2,7 @@ package tanager.ui.sidebar;
 
 import java.util.Objects;
 import java.util.Optional;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
@@ -35,6 +36,24 @@ sealed interface MenuTarget {
         public Session {
             Objects.requireNonNull(pane, "pane");
             Objects.requireNonNull(cwd, "cwd");
+        }
+    }
+
+    /** 이전 대화 하나(#219) — 이어서 하기 · 요약 복사. 폴더는 그 대화의 cwd 다. */
+    record Conversation(PastConversation conversation) implements MenuTarget {
+        public Conversation {
+            Objects.requireNonNull(conversation, "conversation");
+        }
+    }
+
+    /**
+     * 폴더 아래 "대화 N" 묶음(#219).
+     *
+     * @param claudeCode 그 폴더를 Claude Code 가 썼는지 — "여기서 claude --continue" 를 보일지
+     */
+    record ConversationGroup(WorkspacePath folder, boolean claudeCode) implements MenuTarget {
+        public ConversationGroup {
+            Objects.requireNonNull(folder, "folder");
         }
     }
 }
