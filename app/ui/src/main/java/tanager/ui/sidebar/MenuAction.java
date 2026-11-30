@@ -1,6 +1,6 @@
 package tanager.ui.sidebar;
 
-/** 사이드바 메뉴의 동작(#86 · #91 · #92). */
+/** 사이드바 메뉴의 동작(#86 · #91 · #92 · #219). */
 enum MenuAction {
     COPY_PATH,
     PIN,
@@ -25,5 +25,11 @@ enum MenuAction {
     /** 끝난 세션을 같은 경로에서 다시 띄운다(끝난 창의 Enter 와 같다). */
     RESTART,
     /** 세션의 창을 닫는다. 실행 중이어도 묻지 않는다. */
-    CLOSE
+    CLOSE,
+    /** 대화를 새 탭에서 이어서 한다(#219). 오른쪽 · 아래는 {@link #OPEN_RIGHT} · {@link #OPEN_DOWN} 과 같다. */
+    OPEN_NEW_TAB,
+    /** 대화의 요약을 클립보드에 넣는다(#219). */
+    COPY_SUMMARY,
+    /** 그 폴더에서 새 창을 열고 {@code claude --continue}(#219). */
+    CONTINUE_HERE
 }

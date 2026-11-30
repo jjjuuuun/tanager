@@ -142,14 +142,12 @@ class ExpansionStateTest {
         assertThat(restored.selected()).isEmpty();
     }
 
-    @Test
-    @DisplayName("이전 대화 · 더 보기 노드는 키가 없어 건너뛴다 — 대화가 붙어도 노드 키와 복원이 같다(#214)")
-    void conversationNodesAreSkipped() {
-        // given: /home/me/a 에 대화 7개(5개 + 더 보기)
+    // /home/me/a 에 대화 25개(20개 + 더 보기), /home/me/b 는 대화 없음
+    private static HistoryTree withConversations(int count) {
         WorkHistory history = WorkHistory.empty(HistoryPolicy.DEFAULT).recordVisit(wsl("/home/me/a"), T0);
         history = history.recordVisit(wsl("/home/me/b"), T0);
         List<PastConversation> conversations = new ArrayList<>();
-        for (int i = 1; i <= 7; i++) {
+        for (int i = 1; i <= count; i++) {
             conversations.add(new PastConversation(
                     VisitSource.CLAUDE_CODE,
                     new ConversationId("c" + i),
@@ -157,14 +155,69 @@ class ExpansionStateTest {
                     Optional.of("대화 " + i),
                     T0.plusSeconds(i)));
         }
-        TreeQuery q = new TreeQuery("", false, List.of(UBUNTU));
-        HistoryTree with = DirectoryTree.project(history, List.of(), conversations, q);
-        HistoryTree without = DirectoryTree.project(history, List.of(), q);
+        return DirectoryTree.project(history, List.of(), conversations, new TreeQuery("", false, List.of(UBUNTU)));
+    }
+
+    private static NodeKey group(String raw) {
+        return new NodeKey.ConversationGroup(wsl(raw));
+    }
+
+    private static NodeKey talk(String id) {
+        return new NodeKey.Conversation(VisitSource.CLAUDE_CODE, new ConversationId(id));
+    }
+
+    @Test
+    @DisplayName("대화가 있는 폴더 바로 뒤에 '대화 N' 묶음 · 대화 · 더 보기 키가 온다. 대화가 없는 폴더에는 묶음이 없다(#219)")
+    void conversationKeysFollowFolder() {
+        // when
+        List<NodeKey> keys = new ArrayList<>(Nodes.keys(withConversations(25)));
+
+        // then
+        int at = keys.indexOf(folder("/home/me/a"));
+        assertThat(keys.get(at + 1)).isEqualTo(group("/home/me/a"));
+        assertThat(keys.get(at + 2)).isEqualTo(talk("c25"));
+        assertThat(keys.get(at + 22)).isEqualTo(new NodeKey.MoreConversations(wsl("/home/me/a")));
+        assertThat(keys.get(at + 23)).isEqualTo(folder("/home/me/b"));
+        assertThat(keys).doesNotContain(group("/home/me/b"));
+    }
+
+    @Test
+    @DisplayName("묶음 펼침을 기억하지 않으면 접힌 채고, 복원은 대화가 없을 때와 같다(#219)")
+    void groupIsCollapsedByDefault() {
+        // given
         ExpansionState state = new ExpansionState(
                 Set.of(ENV, folder("/home/me"), folder("/home/me/a")), Optional.of(folder("/home/me/a")));
 
         // when · then
-        assertThat(Nodes.keys(with)).containsExactlyElementsOf(Nodes.keys(without));
-        assertThat(state.restoreIn(with)).isEqualTo(state.restoreIn(without));
+        assertThat(state.restoreIn(withConversations(25))).isEqualTo(state.restoreIn(withConversations(0)));
+        assertThat(state.restoreIn(withConversations(25)).expanded()).doesNotContain(group("/home/me/a"));
+    }
+
+    @Test
+    @DisplayName("편 묶음은 다시 투영해도 펼친 채고, 고른 대화는 다시 고르며 보이도록 묶음 · 폴더 · 조상을 편다(#219)")
+    void keepsGroupExpansionAndConversationSelection() {
+        // given: 묶음을 펴고 대화 하나를 골랐다
+        ExpansionState state = new ExpansionState(Set.of(group("/home/me/a")), Optional.of(talk("c20")));
+
+        // when: 대화가 하나 늘었다
+        ExpansionState.Restored restored = state.restoreIn(withConversations(26));
+
+        // then
+        assertThat(restored.expanded()).contains(ENV, folder("/home/me"), folder("/home/me/a"), group("/home/me/a"));
+        assertThat(restored.selected()).contains(talk("c20"));
+    }
+
+    @Test
+    @DisplayName("대화가 모두 사라지면 묶음 펼침 · 대화 선택의 기억을 버린다(#219)")
+    void dropsGroupWhenConversationsVanish() {
+        // given
+        ExpansionState state = new ExpansionState(Set.of(group("/home/me/a")), Optional.of(talk("c3")));
+
+        // when
+        ExpansionState.Restored restored = state.restoreIn(withConversations(0));
+
+        // then
+        assertThat(restored.expanded()).doesNotContain(group("/home/me/a"));
+        assertThat(restored.selected()).isEmpty();
     }
 }

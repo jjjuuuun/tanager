@@ -62,4 +62,43 @@ class TreeNodeTest {
         assertThatThrownBy(() -> new TreeQuery("", false, List.of(), -1, Set.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("폴더의 대화 수는 음수일 수 없다(#219)")
+    void folderRejectsNegativeConversationCount() {
+        // when · then
+        assertThatThrownBy(() -> new TreeNode.Folder(P, "/a", Optional.empty(), false, List.of(), false, -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(new TreeNode.Folder(P, "/a", Optional.empty(), false, List.of()).conversations())
+                .isZero();
+    }
+
+    @Test
+    @DisplayName("대화 노드는 따로 말하지 않으면 검색어에 맞지 않은 것이다(#219)")
+    void conversationIsUnmatchedByDefault() {
+        // given
+        PastConversation c = new PastConversation(
+                VisitSource.CLAUDE_CODE, new ConversationId("c1"), P, Optional.of("요약"), java.time.Instant.EPOCH);
+
+        // when · then
+        assertThat(new TreeNode.Conversation(c).matched()).isFalse();
+        assertThat(new TreeNode.Conversation(c, true).matched()).isTrue();
+    }
+
+    @Test
+    @DisplayName("폴더별 보일 대화 수는 음수일 수 없고 방어 복사한다(#219)")
+    void treeQueryValidatesShownConversations() {
+        // given
+        java.util.Map<WorkspacePath, Integer> shown = new java.util.HashMap<>(java.util.Map.of(P, 40));
+
+        // when
+        TreeQuery q = new TreeQuery("", false, List.of(), 20, Set.of(), shown);
+        shown.clear();
+
+        // then
+        assertThat(q.shownConversations()).containsEntry(P, 40);
+        assertThat(new TreeQuery("", false, List.of()).shownConversations()).isEmpty();
+        assertThatThrownBy(() -> new TreeQuery("", false, List.of(), 20, Set.of(), java.util.Map.of(P, -1)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

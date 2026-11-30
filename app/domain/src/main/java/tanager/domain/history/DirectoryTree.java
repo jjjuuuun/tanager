@@ -130,6 +130,7 @@ public final class DirectoryTree {
             if (query.showHidden() || !v.hidden()) {
                 visible.add(v);
                 forest.spell(v.path());
+                forest.visible.add(v.path());
             }
         }
         Optional<Filter> filter = Needle.of(query.text()).map(n -> Filter.of(visible, shownConversations, n));
@@ -163,13 +164,30 @@ public final class DirectoryTree {
             }
         }
 
-        Shape shape = new Shape(gone, query.conversationsPerFolder(), query.expandedConversations());
+        Shape shape = new Shape(
+                gone,
+                query.conversationsPerFolder(),
+                query.expandedConversations(),
+                query.shownConversations(),
+                attachable(forest, shownConversations),
+                filter.map(Filter::conversations).orElse(Set.of()));
         List<EnvironmentNode> environments = new ArrayList<>();
         for (ShellEnvironment env : environmentOrder(query.environmentOrder(), forest.environments.keySet())) {
             EnvBuilder e = forest.environments.getOrDefault(env, new EnvBuilder());
             environments.add(new EnvironmentNode(env, children(e.sessions, e.roots.values(), shape)));
         }
         return new HistoryTree(pinned(entries, filter, gone), environments);
+    }
+
+    // 보이는 방문 폴더(거르기 전)마다 cwd 가 같은 대화 수 — 검색으로 걸러도 "대화 2 / 40" 의 40 은 그대로다.
+    private static Map<WorkspacePath, Integer> attachable(Forest forest, List<PastConversation> conversations) {
+        Map<WorkspacePath, Integer> counts = new HashMap<>();
+        for (PastConversation c : conversations) {
+            if (forest.visible.contains(c.cwd())) {
+                counts.merge(c.cwd(), 1, Integer::sum);
+            }
+        }
+        return counts;
     }
 
     // 고정 항목은 숨길 수 없어 늘 보이는 방문이므로 showHidden 과 상관없고 filter 의 matched 로 가린다.
@@ -232,14 +250,15 @@ public final class DirectoryTree {
         return result;
     }
 
-    // 최근 순으로 보일 수만큼, 넘으면 "더 보기" 하나. 펼친 폴더는 모두.
+    // 최근 순으로 보일 수(그 폴더의 보일 수가 있으면 그것)만큼, 넘으면 "더 보기" 하나. 펼친 폴더는 모두.
     private static List<TreeNode> conversations(WorkspacePath folder, List<PastConversation> attached, Shape shape) {
         List<PastConversation> ordered = new ArrayList<>(attached);
         ordered.sort(CONVERSATION_ORDER);
-        int shown = shape.expanded().contains(folder) ? ordered.size() : Math.min(ordered.size(), shape.perFolder());
+        int limit = shape.shown().getOrDefault(folder, shape.perFolder());
+        int shown = shape.expanded().contains(folder) ? ordered.size() : Math.min(ordered.size(), limit);
         List<TreeNode> result = new ArrayList<>();
         for (PastConversation c : ordered.subList(0, shown)) {
-            result.add(new TreeNode.Conversation(c));
+            result.add(new TreeNode.Conversation(c, shape.titleMatches().contains(c)));
         }
         if (shown < ordered.size()) {
             result.add(new TreeNode.MoreConversations(folder, ordered.size() - shown));
@@ -259,14 +278,15 @@ public final class DirectoryTree {
         List<TreeNode> children = children(end.sessions, end.children.values(), shape);
         children.addAll(conversations(shown, end.conversations, shape));
         boolean gone = end.visit.isPresent() && shape.missing().contains(shown);
+        int total = end.visit.isPresent() ? shape.attachable().getOrDefault(shown, 0) : 0;
         if (start.path.parent().isEmpty()) {
-            return rootFolder(new TreeNode.Folder(shown, shown.path(), end.visit, end.matched, children, gone));
+            return rootFolder(new TreeNode.Folder(shown, shown.path(), end.visit, end.matched, children, gone, total));
         }
         List<String> segments = shown.segments();
         List<String> labelSegments = segments.subList(start.path.segments().size() - 1, segments.size());
         String label = String.join(separator(shown.env()), labelSegments);
         return new Built(
-                new TreeNode.Folder(shown, label, end.visit, end.matched, children, gone),
+                new TreeNode.Folder(shown, label, end.visit, end.matched, children, gone, total),
                 RootKind.NONE,
                 labelSegments);
     }
@@ -330,8 +350,17 @@ public final class DirectoryTree {
     /** 만든 폴더와 정렬 키. */
     private record Built(TreeNode.Folder folder, RootKind kind, List<String> key) {}
 
-    /** 폴더 노드를 만들 때 쓰는 조건 — 사라진 경로, 폴더별 보일 대화 수, 대화를 모두 보일 폴더. */
-    private record Shape(Set<WorkspacePath> missing, int perFolder, Set<WorkspacePath> expanded) {}
+    /**
+     * 폴더 노드를 만들 때 쓰는 조건 — 사라진 경로, 보일 대화 수(기본 · 폴더별), 대화를 모두 보일 폴더, 폴더마다 붙을 수 있는 대화 수(검색과
+     * 상관없이), 요약이 검색어에 맞은 대화.
+     */
+    private record Shape(
+            Set<WorkspacePath> missing,
+            int perFolder,
+            Set<WorkspacePath> expanded,
+            Map<WorkspacePath, Integer> shown,
+            Map<WorkspacePath, Integer> attachable,
+            Set<PastConversation> titleMatches) {}
 
     /**
      * 정규화한 검색어(NFC · {@code Locale.ROOT} 소문자). {@code spansSegments} 는 구분자가 들어 있어 전체 경로에서 찾는지다. Windows 경로와
@@ -419,6 +448,8 @@ public final class DirectoryTree {
         private final Map<WorkspacePath, Node> nodes = new HashMap<>();
         // 경로별 표기. 거르기 전에 보이는 방문을 정렬 순서로 넣어 검색 여부와 상관없이 같은 표기를 고른다.
         private final Map<WorkspacePath, WorkspacePath> spellings = new HashMap<>();
+        // 보이는 방문의 경로(거르기 전). 폴더마다 붙을 수 있는 대화 수를 셀 때 쓴다.
+        private final Set<WorkspacePath> visible = new HashSet<>();
 
         // 경로와 조상의 표기를 처음 본 것으로 정한다. 이미 정한 조상에서 멈춘다 — 그 위도 이미 정해져 있다.
         void spell(WorkspacePath path) {

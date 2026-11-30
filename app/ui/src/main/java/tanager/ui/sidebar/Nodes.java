@@ -1,7 +1,9 @@
 package tanager.ui.sidebar;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryTree;
@@ -12,8 +14,16 @@ import tanager.domain.history.TreeNode;
 final class Nodes {
     private Nodes() {}
 
-    /** {@code tree} 의 모든 노드 키(위에서 아래로). '고정됨' 머리는 고정 항목이 있을 때만 있다. */
+    /** 검색하지 않을 때 {@code tree} 의 모든 노드 키(위에서 아래로). */
     static Set<NodeKey> keys(HistoryTree tree) {
+        return keys(tree, false);
+    }
+
+    /**
+     * {@code tree} 를 그린 모든 줄의 키(위에서 아래로). '고정됨' 머리는 고정 항목이 있을 때만 있다. 대화가 붙은 폴더는 세션 뒤 · 하위 폴더 앞에 묶음 ·
+     * 대화 · 더 보기 키가 온다 — 검색 중이면 맞은 대화만, 더 보기 없이({@link ConversationGroup}).
+     */
+    static Set<NodeKey> keys(HistoryTree tree, boolean searching) {
         Set<NodeKey> keys = new LinkedHashSet<>();
         if (!tree.pinned().isEmpty()) {
             keys.add(new NodeKey.PinnedSection());
@@ -23,7 +33,7 @@ final class Nodes {
         }
         for (EnvironmentNode env : tree.environments()) {
             keys.add(new NodeKey.Environment(env.env()));
-            collect(env.children(), keys);
+            collect(env.children(), searching, keys);
         }
         return keys;
     }
@@ -36,17 +46,54 @@ final class Nodes {
         return new NodeKey.Session(session.session().pane());
     }
 
-    // 이전 대화 · 더 보기는 아직 그리지 않아 키도 없다 — 모양은 사이드바 대화 이슈(#203)가 정한다.
-    private static void collect(List<TreeNode> nodes, Set<NodeKey> keys) {
+    static NodeKey keyOf(TreeNode.Conversation conversation) {
+        return new NodeKey.Conversation(
+                conversation.conversation().source(),
+                conversation.conversation().id());
+    }
+
+    /** 묶음 줄 · 그 아래 줄의 키(묶음 → 대화 → 더 보기). */
+    static List<NodeKey> keysOf(ConversationGroup group) {
+        List<NodeKey> keys = new ArrayList<>();
+        keys.add(new NodeKey.ConversationGroup(group.folder()));
+        for (TreeNode.Conversation row : group.rows()) {
+            keys.add(keyOf(row));
+        }
+        if (group.more().isPresent()) {
+            keys.add(new NodeKey.MoreConversations(group.folder()));
+        }
+        return keys;
+    }
+
+    // 대화 · 더 보기 노드는 폴더가 묶음으로 모아 세션 바로 뒤(하위 폴더 앞)에 둔다 — 시안 B
+    private static void collect(List<TreeNode> nodes, boolean searching, Set<NodeKey> keys) {
         for (TreeNode node : nodes) {
             switch (node) {
                 case TreeNode.Folder folder -> {
                     keys.add(keyOf(folder));
-                    collect(folder.children(), keys);
+                    Optional<ConversationGroup> group = ConversationGroup.of(folder, searching);
+                    for (TreeNode child : folder.children()) {
+                        if (child instanceof TreeNode.Session session) {
+                            keys.add(keyOf(session));
+                        }
+                    }
+                    group.ifPresent(g -> keys.addAll(keysOf(g)));
+                    collect(folders(folder), searching, keys);
                 }
                 case TreeNode.Session session -> keys.add(keyOf(session));
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
             }
         }
+    }
+
+    /** {@code folder} 의 하위 폴더(순서 그대로). */
+    static List<TreeNode> folders(TreeNode.Folder folder) {
+        List<TreeNode> out = new ArrayList<>();
+        for (TreeNode child : folder.children()) {
+            if (child instanceof TreeNode.Folder) {
+                out.add(child);
+            }
+        }
+        return out;
     }
 }

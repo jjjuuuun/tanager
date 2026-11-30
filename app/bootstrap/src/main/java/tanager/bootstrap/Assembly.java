@@ -417,7 +417,7 @@ final class Assembly {
         return conversations;
     }
 
-    /** 이전 대화를 새 창에서 이어 하기(FR-TK-09, #216). 사이드바 대화 메뉴는 후속 UI 이슈. */
+    /** 이전 대화를 새 창에서 이어 하기(FR-TK-09, #216). 사이드바의 대화 더블클릭 · 메뉴가 쓴다(#219). */
     ResumeConversationUseCase resumeConversation() {
         return resumer;
     }

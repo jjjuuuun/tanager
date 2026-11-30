@@ -1,0 +1,89 @@
+package tanager.ui.sidebar;
+
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.FontMetrics;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.Toolkit;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import javax.swing.JComponent;
+import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.ThemeColors;
+
+/**
+ * 대화 줄 하나를 그리는 렌더러 부품(시안 B, ADR-0006 개정 #203): 왼쪽 요약(한 줄, 끝 말줄임), 오른쪽 날짜(12px {@code muted}). 검색에 맞은
+ * 부분은 {@code select} 바탕 + {@code accent} 밑줄이고, 맞은 곳이 뒤에 있으면 앞을 잘라 보이게 한다. 글자 계산은 {@link ConversationText}
+ * 가 하고 여기서는 그리기만 한다.
+ */
+final class ConversationLine extends JComponent {
+    private static final int PAD_LEFT = 2;
+    private static final int PAD_RIGHT = 8;
+    private static final int GAP = 8;
+    private static final float DATE_POINTS = 12f;
+
+    private ConversationText.Line line = new ConversationText.Line("", Optional.empty());
+    private String date = "";
+    private int width = -1;
+
+    /** 다음에 그릴 줄. {@code width} 는 줄이 차지할 폭(모르면 음수 — 글자에 맞춘다). */
+    void show(String summary, String date, Optional<ConversationText.Highlight> highlight, Font font, int width) {
+        this.line = ConversationText.revealMatch(new ConversationText.Line(summary, highlight));
+        this.date = Objects.requireNonNull(date, "date");
+        this.width = width;
+        setFont(font);
+    }
+
+    private Font dateFont() {
+        return getFont().deriveFont(DATE_POINTS);
+    }
+
+    @Override
+    public Dimension getPreferredSize() {
+        FontMetrics text = getFontMetrics(getFont());
+        FontMetrics small = getFontMetrics(dateFont());
+        int natural = PAD_LEFT + text.stringWidth(line.text()) + GAP + small.stringWidth(date) + PAD_RIGHT;
+        return new Dimension(width > 0 ? width : natural, text.getHeight() + 4);
+    }
+
+    @Override
+    protected void paintComponent(Graphics g) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            Object hints = Toolkit.getDefaultToolkit().getDesktopProperty("awt.font.desktophints");
+            if (hints instanceof Map<?, ?> map) {
+                g2.addRenderingHints(map);
+            } else {
+                g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            }
+            Font small = dateFont();
+            FontMetrics dateMetrics = g2.getFontMetrics(small);
+            FontMetrics metrics = g2.getFontMetrics(getFont());
+            int dateWidth = dateMetrics.stringWidth(date);
+            int room = getWidth() - PAD_LEFT - GAP - dateWidth - PAD_RIGHT;
+            ConversationText.Line shown = ConversationText.fit(line, room, metrics::stringWidth);
+            int baseline = (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent();
+            if (shown.highlight().isPresent()) {
+                ConversationText.Highlight h = shown.highlight().get();
+                int x = PAD_LEFT + metrics.stringWidth(shown.text().substring(0, h.start()));
+                int w = metrics.stringWidth(shown.text().substring(h.start(), h.end()));
+                g2.setColor(ThemeColors.get(ColorToken.SELECT));
+                g2.fillRoundRect(x - 1, baseline - metrics.getAscent(), w + 2, metrics.getHeight(), 4, 4);
+                g2.setColor(ThemeColors.get(ColorToken.ACCENT));
+                g2.fillRect(x, baseline + 2, w, 1);
+            }
+            g2.setFont(getFont());
+            g2.setColor(getForeground());
+            g2.drawString(shown.text(), PAD_LEFT, baseline);
+            g2.setFont(small);
+            g2.setColor(ThemeColors.get(ColorToken.MUTED));
+            int dateBaseline = (getHeight() - dateMetrics.getHeight()) / 2 + dateMetrics.getAscent();
+            g2.drawString(date, getWidth() - PAD_RIGHT - dateWidth, dateBaseline);
+        } finally {
+            g2.dispose();
+        }
+    }
+}

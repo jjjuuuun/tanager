@@ -185,15 +185,57 @@ class DirectoryTreeConversationsTest {
         }
 
         @Test
-        @DisplayName("기본 보일 수는 5 이고 펼친 폴더는 없다")
+        @DisplayName("기본 보일 수는 시안 B 의 20 이고 펼친 폴더 · 폴더별 보일 수는 없다(#219)")
         void defaultQuery() {
             // when
             TreeQuery q = new TreeQuery("", false, List.of(WSL_U));
 
             // then
             assertThat(q.conversationsPerFolder()).isEqualTo(TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER);
-            assertThat(TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER).isEqualTo(5);
+            assertThat(TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER).isEqualTo(20);
             assertThat(q.expandedConversations()).isEmpty();
+            assertThat(q.shownConversations()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("폴더별 보일 수는 그 폴더에만 기본 보일 수 대신 쓴다 — '더 보기'를 누를 때마다 늘린다(#219)")
+        void shownPerFolderOverridesDefault() {
+            // given
+            WorkspacePath b = path(WSL_U, "/home/me/b");
+            List<PastConversation> conversations = new ArrayList<>(seven(A));
+            for (int i = 1; i <= 7; i++) {
+                conversations.add(conversation("b" + i, b, i));
+            }
+            TreeQuery q = new TreeQuery("", false, List.of(WSL_U), 5, Set.of(), java.util.Map.of(A, 6));
+
+            // when
+            HistoryTree tree = project(history(A, b), conversations, q);
+
+            // then
+            TreeNode.Folder home = folder(env(tree, WSL_U).children().getFirst());
+            assertThat(labels(folder(home.children().get(0)).children()))
+                    .containsExactly("c7", "c6", "c5", "c4", "c3", "c2", "+1");
+            assertThat(labels(folder(home.children().get(1)).children()))
+                    .containsExactly("b7", "b6", "b5", "b4", "b3", "+2");
+        }
+
+        @Test
+        @DisplayName("폴더의 대화 수는 보일 수 · 펼침과 상관없이 그 폴더에 붙을 수 있는 대화 전부다(#219)")
+        void folderCountsAllConversations() {
+            // given
+            WorkspacePath b = path(WSL_U, "/home/me/b");
+
+            // when
+            HistoryTree tree = project(history(A, b), seven(A), query("", false, 5, Set.of()));
+            HistoryTree none = project(history(A, b), seven(A), query("", false, 0, Set.of()));
+
+            // then
+            TreeNode.Folder home = folder(env(tree, WSL_U).children().getFirst());
+            assertThat(folder(home.children().get(0)).conversations()).isEqualTo(7);
+            assertThat(folder(home.children().get(1)).conversations()).isZero();
+            assertThat(home.conversations()).isZero();
+            TreeNode.Folder hidden = folder(env(none, WSL_U).children().getFirst());
+            assertThat(folder(hidden.children().get(0)).conversations()).isZero();
         }
     }
 
@@ -381,6 +423,41 @@ class DirectoryTreeConversationsTest {
 
             // then
             assertThat(labels(rootChildren(tree, WSL_U))).containsExactly("m7", "m6", "m5", "m4", "m3", "+2");
+        }
+
+        @Test
+        @DisplayName("검색 중에도 폴더의 대화 수는 전체이고, 요약에 맞은 대화 노드는 맞았다고 표시된다(#219)")
+        void searchKeepsTotalAndMarksMatches() {
+            // given
+            List<PastConversation> conversations = new ArrayList<>(seven(A));
+            conversations.add(conversation("m", A, 99, "로그인 고치기"));
+
+            // when
+            HistoryTree tree = project(history(A), conversations, query("로그인", false, 5, Set.of()));
+
+            // then
+            TreeNode.Folder a = folder(env(tree, WSL_U).children().getFirst());
+            assertThat(a.conversations()).isEqualTo(8);
+            assertThat(a.children()).containsExactly(new TreeNode.Conversation(conversations.getLast(), true));
+        }
+
+        @Test
+        @DisplayName("폴더 이름이 맞은 폴더에서는 요약에도 맞은 대화만 맞았다고 표시된다. 검색하지 않으면 아무 대화도 맞지 않았다(#219)")
+        void matchedFolderMarksOnlyTitleMatches() {
+            // given
+            List<PastConversation> conversations =
+                    List.of(conversation("c1", A, 1, "빌드"), conversation("c2", A, 2, "a 로 시작"));
+
+            // when
+            HistoryTree searched = project(history(A), conversations, query("a", false, 5, Set.of()));
+            HistoryTree plain = project(history(A), conversations, ALL);
+
+            // then
+            assertThat(rootChildren(searched, WSL_U))
+                    .containsExactly(
+                            new TreeNode.Conversation(conversations.get(1), true),
+                            new TreeNode.Conversation(conversations.get(0), false));
+            assertThat(rootChildren(plain, WSL_U)).allMatch(n -> n instanceof TreeNode.Conversation c && !c.matched());
         }
 
         @Test
