@@ -57,6 +57,7 @@ import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
 import tanager.ui.toolkit.ToolkitController.ToolkitScreen;
 import tanager.ui.toolkit.ToolkitRows.Row;
@@ -85,6 +86,8 @@ public final class ToolkitPanel {
     private static final int SPIN_MILLIS = 50;
     private static final float SMALL_FONT = 12f;
     private static final String FOCUS_FILTER = "tanager.toolkit.focusFilter";
+    // 줄 컴포넌트에 단 "흐리게 그림" 표시(테스트가 읽는다)
+    private static final String MUTED_KEY = "tanager.toolkit.muted";
 
     private final QueryToolkitUseCase query;
     private final Supplier<Motion> motion;
@@ -431,7 +434,6 @@ public final class ToolkitPanel {
         ToolkitItem item = line.item();
         boolean muted = stale || item.shadowed();
         JPanel row = fixed(new JPanel(new BorderLayout(6, 0)), ITEM_HEIGHT);
-        row.setOpaque(line.expanded());
         Themed.background(row, ColorToken.SELECT);
         row.setOpaque(line.expanded());
         row.setBorder(new EmptyBorder(0, SECTION_INDENT, 0, SECTION_INDENT + 2));
@@ -467,8 +469,6 @@ public final class ToolkitPanel {
         });
         return row;
     }
-
-    private static final String MUTED_KEY = "tanager.toolkit.muted";
 
     private static String tooltip(ToolkitItem item) {
         return item.description().map(d -> item.name() + " — " + d).orElse(item.name());
@@ -864,9 +864,9 @@ public final class ToolkitPanel {
 
         @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(tanager.ui.theme.ThemeColors.get(ColorToken.BORDER));
+            g.setColor(ThemeColors.get(ColorToken.BORDER));
             g.fillRect(0, 0, getWidth(), getHeight());
-            g.setColor(tanager.ui.theme.ThemeColors.get(ColorToken.ACCENT));
+            g.setColor(ThemeColors.get(ColorToken.ACCENT));
             int segment = Math.max(24, getWidth() / 3);
             int x = (int) Math.round((getWidth() + segment) * at) - segment;
             g.fillRect(x, 0, segment, getHeight());
@@ -880,7 +880,7 @@ public final class ToolkitPanel {
             Graphics2D g2 = (Graphics2D) g.create();
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                g2.setColor(tanager.ui.theme.ThemeColors.get(ColorToken.SELECT));
+                g2.setColor(ThemeColors.get(ColorToken.SELECT));
                 int arc = UIManager.getInt("Tanager.pane.arc");
                 for (int i = 0; i < SKELETON_ROWS; i++) {
                     int indent = i % 3 == 0 ? SECTION_INDENT : ITEM_INDENT;
