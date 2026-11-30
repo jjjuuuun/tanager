@@ -53,10 +53,10 @@ class WorkspacePathSegmentsTest {
     @DisplayName("WSL 경로의 루트는 '/' 이고 세그먼트는 루트 아래 이름들이다")
     void wslRootAndSegments() {
         // given
-        WorkspacePath p = path(WSL, "/home/juny/proj");
+        WorkspacePath p = path(WSL, "/home/me/proj");
         // when / then
         assertThat(p.root()).isEqualTo("/");
-        assertThat(p.segments()).containsExactly("home", "juny", "proj");
+        assertThat(p.segments()).containsExactly("home", "me", "proj");
     }
 
     @Test
