@@ -19,7 +19,7 @@ import tanager.ui.i18n.Msg;
 
 /**
  * 도구함 동작 버튼의 실제 일(FR-TK-06, #218). 터미널에 입력은 {@link ToolkitTyping} 판정대로 포커스 창에 글자만 보낸다(Enter 없음). 파일 열기는
- * 지금 도구함이 읽은 원본 중 문서 · 설정 파일({@value #ALLOWED_TEXT})만 OS 기본 편집기로 넘긴다 — 쓰지 않고 실행하지 않는다. 경로 복사는 그 환경의
+ * 지금 도구함이 읽은 원본 중 문서 · 설정 파일({@code .md} · {@code .json})만 OS 기본 편집기로 넘긴다 — 쓰지 않고 실행하지 않는다. 경로 복사는 그 환경의
  * 경로다.
  *
  * <p>EDT 에서 부른다. 열기는 {@code background} 에서 하고 실패 알림은 {@code ui} 로 돌아온다.
@@ -27,7 +27,6 @@ import tanager.ui.i18n.Msg;
 public final class ToolkitCommands implements ToolkitActions {
     private static final System.Logger LOG = System.getLogger(ToolkitCommands.class.getName());
     private static final Set<String> ALLOWED = Set.of(".md", ".json");
-    private static final String ALLOWED_TEXT = ".md · .json";
 
     /** 포커스 창. 부를 때마다 지금 포커스 창을 본다. EDT 에서 부른다. */
     public interface Terminal {

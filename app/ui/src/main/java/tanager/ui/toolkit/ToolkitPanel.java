@@ -730,14 +730,14 @@ public final class ToolkitPanel {
 
     /** 펼친 상세의 동작 버튼 중 툴팁이 {@code tooltip} 인 것을 누른다. */
     void clickAction(String tooltip) {
-        actionButton(tooltip).doClick();
+        shownAction(tooltip).doClick();
     }
 
     boolean actionEnabled(String tooltip) {
-        return actionButton(tooltip).isEnabled();
+        return shownAction(tooltip).isEnabled();
     }
 
-    private JButton actionButton(String tooltip) {
+    private JButton shownAction(String tooltip) {
         List<JButton> found = new ArrayList<>();
         openClip.ifPresent(clip -> collectButtons(clip, tooltip, found));
         return found.stream().findFirst().orElseThrow(() -> new IllegalStateException("동작 버튼 없음: " + tooltip));

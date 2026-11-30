@@ -501,7 +501,7 @@ final class MainWindow {
         });
     }
 
-    // 도구함 원본 열기(#218). 실패는 ToolkitCommands 가 경로와 함께 알린다
+    // 설정 · 도구함 원본(#218)을 OS 기본 편집기로 연다. 열 수 없는 OS 면 IOException — 부른 쪽이 경로를 알린다
     private static void openWithDesktop(Path file) throws IOException {
         if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
             throw new IOException("이 OS 에서 파일을 열 수 없다");
@@ -511,10 +511,7 @@ final class MainWindow {
 
     private static Optional<String> open(Path file) {
         try {
-            if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
-                return Optional.of(Msg.SETTINGS_OPEN_FAILED.text(file));
-            }
-            Desktop.getDesktop().open(file.toFile());
+            openWithDesktop(file);
             return Optional.empty();
         } catch (IOException | RuntimeException e) {
             LOG.log(System.Logger.Level.WARNING, "설정 파일을 OS 편집기로 열지 못했다", e);
