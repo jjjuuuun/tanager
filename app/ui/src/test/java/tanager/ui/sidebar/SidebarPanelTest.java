@@ -303,6 +303,33 @@ class SidebarPanelTest {
     }
 
     @Test
+    @DisplayName("제목 표시줄 검색 상자를 누르고 rel 을 치면 사이드바 검색 칸에 rel 이 들어가고 결과가 걸러진다(#255)")
+    void titleSearchHandsTextToSidebar() {
+        // given: 지난 검색어가 남아 있다
+        SidebarPanel panel = searchablePanel("/home/me/release", "/home/me/web");
+        onEdt(() -> {
+            panel.searchField().setText("old");
+            return null;
+        });
+
+        // when: 누름(빈 글자) → 글자 하나씩
+        List<String> rows = onEdt(() -> {
+            panel.searchFor("");
+            panel.searchFor("r");
+            panel.searchFor("e");
+            panel.searchFor("l");
+            while (!uiQueue.isEmpty()) {
+                uiQueue.poll().run();
+            }
+            return visibleRows(panel.tree());
+        });
+
+        // then: 지난 검색어는 첫 글자가 덮어쓴다(Ctrl+Shift+F 뒤 입력과 같다)
+        assertThat(onEdt(() -> panel.searchField().getText())).isEqualTo("rel");
+        assertThat(rows).contains("/home/me/release").noneMatch(row -> row.contains("web"));
+    }
+
+    @Test
     @DisplayName("검색 중 Esc 는 검색어를 비우고 검색 전 펼침 상태로 돌아간다(#85)")
     void escapeClearsSearchAndRestoresExpansion() {
         // given: /home/me 는 접힌 채(환경만 펼침)

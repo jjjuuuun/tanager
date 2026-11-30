@@ -26,7 +26,9 @@ import java.util.TooManyListenersException;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
+import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
+import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import tanager.domain.history.WorkspacePath;
@@ -70,6 +72,11 @@ public final class LayoutView {
     private static final int DROP_ALPHA = 56;
 
     private static final float DROP_STROKE = 2f;
+
+    /** 끄는 동안 머리줄 조각(#255)이 마우스 점에서 오른쪽 아래로 떨어진 거리(px). 점 아래의 탭 · 놓을 곳을 가리지 않게. */
+    static final int FRAGMENT_OFFSET = 12;
+    /** 머리줄 조각의 최대 폭(px). 창 폭이 이보다 작으면 창 폭이다. */
+    static final int FRAGMENT_MAX_WIDTH = 200;
 
     /**
      * 끌어다 놓기의 결과를 받는 쪽(#151). 둘 다 EDT 에서 놓을 때 한 번 불린다.
@@ -139,6 +146,8 @@ public final class LayoutView {
     private Optional<PaneDrags.Grab> grab = Optional.empty();
     private Optional<DropZone> folderZone = Optional.empty();
     private OutsideDrop outside = OutsideDrop.NONE;
+    // 머리줄을 끄는 동안 루트 창의 끌기 층에 띄운 조각(#255). 루트 창이 없으면(테스트 · 화면 밖) 띄우지 않는다
+    private Optional<PaneFragment> fragment = Optional.empty();
 
     /**
      * @param minimum 창 하나의 최소 크기. 누를 때마다 다시 읽는다(글꼴이 바뀔 수 있다)
@@ -232,6 +241,7 @@ public final class LayoutView {
                 .map(LayoutView::withoutZone);
         if (grabbing && grab.isEmpty()) {
             outside.end();
+            dropFragment();
         }
         folderZone = Optional.empty();
         panel.revalidate();
@@ -251,6 +261,7 @@ public final class LayoutView {
      * 찾는다. 손잡이마다 한 번 부른다. 클릭 · 더블클릭은 손잡이의 원래 리스너가 그대로 받는다.
      */
     public void addDragHandle(JComponent handle) {
+        handle.putClientProperty(PaneFragment.HANDLE, true);
         handle.addMouseListener(handleMouse);
         handle.addMouseMotionListener(handleMouse);
     }
@@ -267,8 +278,42 @@ public final class LayoutView {
         }
         grab = Optional.empty();
         outside.end();
+        dropFragment();
         layer.repaint();
         return true;
+    }
+
+    /** 끄는 동안 떠 있는 머리줄 조각(테스트용). */
+    Optional<JComponent> dragFragment() {
+        return fragment.map(JComponent.class::cast);
+    }
+
+    // 문턱을 넘은 첫 움직임에 조각을 띄우고, 그 뒤로는 점을 따라 옮긴다
+    private void follow(PaneId pane, MouseEvent e) {
+        if (fragment.isEmpty()) {
+            JRootPane root = SwingUtilities.getRootPane(panel);
+            JComponent component = panes.get(pane);
+            if (root == null || component == null) {
+                return;
+            }
+            fragment = PaneFragment.of(component, e.getComponent(), FRAGMENT_MAX_WIDTH);
+            fragment.ifPresent(f -> root.getLayeredPane().add(f, JLayeredPane.DRAG_LAYER));
+        }
+        fragment.ifPresent(f -> {
+            Point at = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), f.getParent());
+            f.setLocation(at.x + FRAGMENT_OFFSET, at.y + FRAGMENT_OFFSET);
+        });
+    }
+
+    private void dropFragment() {
+        fragment.ifPresent(f -> {
+            Container parent = f.getParent();
+            if (parent != null) {
+                parent.remove(f);
+                parent.repaint(f.getX(), f.getY(), f.getWidth(), f.getHeight());
+            }
+        });
+        fragment = Optional.empty();
     }
 
     /** 머리줄을 문턱 넘게 끄는 중인가(테스트용). */
@@ -500,6 +545,9 @@ public final class LayoutView {
                     && outside.hover(dragging.pane(), onScreen(e))) {
                 grab = Optional.of(new PaneDrags.Grab.Dragging(dragging.pane(), Optional.empty()));
             }
+            if (grab.orElseThrow() instanceof PaneDrags.Grab.Dragging dragging) {
+                follow(dragging.pane(), e);
+            }
             layer.repaint();
         }
 
@@ -510,6 +558,7 @@ public final class LayoutView {
             }
             PaneDrags.Grab done = grab.get();
             grab = Optional.empty();
+            dropFragment();
             layer.repaint();
             boolean taken = done instanceof PaneDrags.Grab.Dragging && outside.drop(done.pane(), onScreen(e));
             outside.end();
