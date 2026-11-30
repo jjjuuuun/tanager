@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.in.ShellChoices;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -14,7 +15,7 @@ import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 
 /**
- * 탭 줄 끝 ▾ 의 셸 목록(#273, ADR-0006 개정 공통 규칙 "+ ▾ 셸 고르기"). 탐지 순서 그대로, 기본 셸에 "기본" 배지, 클릭 = 새 탭 · Alt+클릭 =
+ * 탭 줄 끝 ▾ 의 셸 목록(#273, ADR-0006 개정 공통 규칙 "+ ▾ 셸 고르기"). 원본은 #270 의 {@link ShellChoices}. 탐지 순서 그대로, 기본 셸에 "기본" 배지, 클릭 = 새 탭 · Alt+클릭 =
  * 포커스 창 오른쪽에 분할.
  */
 class ShellChooserTest {
@@ -34,7 +35,8 @@ class ShellChooserTest {
     @DisplayName("목록은 탐지 순서 그대로이고 기본 셸 한 줄에만 '기본' 배지가 붙는다")
     void rowsKeepOrderAndMarkDefault() {
         // when
-        List<ShellChooser.Row> rows = ShellChooser.rows(List.of(UBUNTU, PWSH, CMD), Optional.of(PWSH.id()));
+        List<ShellChooser.Row> rows =
+                ShellChooser.rows(new ShellChoices(List.of(UBUNTU, PWSH, CMD), Optional.of(PWSH.id())));
 
         // then
         assertThat(rows).extracting(ShellChooser.Row::shell).containsExactly(UBUNTU, PWSH, CMD);
@@ -45,7 +47,7 @@ class ShellChooserTest {
     @DisplayName("기억한 기본 셸이 목록에 없으면 배지가 없다")
     void unknownDefaultHasNoBadge() {
         // when
-        List<ShellChooser.Row> rows = ShellChooser.rows(List.of(UBUNTU, CMD), Optional.of(PWSH.id()));
+        List<ShellChooser.Row> rows = ShellChooser.rows(new ShellChoices(List.of(UBUNTU, CMD), Optional.of(PWSH.id())));
 
         // then
         assertThat(rows).noneMatch(ShellChooser.Row::isDefault);

@@ -671,18 +671,7 @@ final class MainWindow {
 
     // ▾ · 파일 › 새 탭 (셸 고르기): 셸 목록은 블로킹될 수 있어 백그라운드에서 읽는다
     private void shellChoices(Consumer<List<ShellChooser.Row>> onEdt) {
-        background.execute(() -> {
-            List<ShellProfile> shells;
-            try {
-                shells = profiles.list();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "셸 목록을 읽지 못했다 — 빈 셸 목록을 띄운다", e);
-                shells = List.of();
-            }
-            List<ShellChooser.Row> rows =
-                    ShellChooser.rows(shells, settingsFile.current().defaultProfile());
-            ui.execute(() -> onEdt.accept(rows));
-        });
+        shellActions.choices(choices -> onEdt.accept(ShellChooser.rows(choices)));
     }
 
     // 탭 줄 ▾(#273): 셸 목록 · 기본 셸로 지정… · Alt+클릭 안내
@@ -723,18 +712,14 @@ final class MainWindow {
         }
     }
 
-    // 고른 셸: 새 탭은 포커스 창의 폴더(그 셸의 환경으로 바꿔)에서, 폴더를 모르면 그 환경의 홈에서. Alt+클릭은 오른쪽에 분할
+    // 고른 셸(#270): 새 탭은 그 셸의 시작 경로에서, Alt+클릭은 포커스 창 오른쪽에 그 창의 경로를 바꿔
     private void openShell(ShellProfile shell, ShellChooser.Target target) {
         if (closing) {
             return;
         }
         switch (target) {
-            case NEW_TAB ->
-                cwdOf(workspace.tab().focused())
-                        .ifPresentOrElse(
-                                dir -> opener.open(dir, Optional.of(shell.id()), Optional.of(OpenPlacement.NEW_TAB)),
-                                () -> opener.openHome(shell.env()));
-            case SPLIT_RIGHT -> logFailure(commands.splitWith(workspace.tab().focused(), shell));
+            case NEW_TAB -> shellActions.openTab(shell);
+            case SPLIT_RIGHT -> openWith(workspace.tab().focused(), OpenPlacement.RIGHT, shell);
         }
     }
 

@@ -154,6 +154,7 @@ public final class AppMenus {
                 List.of(
                         run(keymap, Msg.MENU_NEW_TAB, new TabAction.New()),
                         new Shells(Msg.MENU_NEW_TAB_WITH.text()),
+                        run(keymap, Msg.SHELL_MENU_OPEN_WITH, new KeyAction.ChooseShell()),
                         run(keymap, Msg.MENU_OPEN_FOLDER, new KeyAction.OpenFolder()),
                         new Separator(),
                         run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),

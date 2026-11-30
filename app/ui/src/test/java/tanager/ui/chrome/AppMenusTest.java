@@ -56,7 +56,7 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 폴더에서 열기… Ctrl+Shift+O │ 설정 Ctrl+, · 설정 파일 열기 (JSON) │ 끝내기 Alt+F4")
+    @DisplayName("파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 셸 골라 열기(#270) · 폴더에서 열기… Ctrl+Shift+O │ 설정 · 설정 파일 열기 (JSON) │ 끝내기")
     void fileMenu() {
         // when
         AppMenus.Menu file = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'F');
@@ -66,6 +66,7 @@ class AppMenusTest {
                 .containsExactly(
                         "새 탭 (기본 셸) Ctrl+Shift+T",
                         "새 탭 (셸 고르기) ▸",
+                        "셸 골라 열기 Ctrl+Shift+Space",
                         "폴더에서 열기… Ctrl+Shift+O",
                         "─",
                         "설정 Ctrl+,",

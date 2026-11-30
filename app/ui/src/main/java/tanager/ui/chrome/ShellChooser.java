@@ -3,8 +3,7 @@ package tanager.ui.chrome;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
-import tanager.domain.session.ProfileId;
+import tanager.application.port.in.ShellChoices;
 import tanager.domain.session.ShellProfile;
 import tanager.ui.i18n.Msg;
 
@@ -30,13 +29,12 @@ public final class ShellChooser {
 
     private ShellChooser() {}
 
-    /** {@code shells}(탐지 순서)의 줄. 기본 셸은 {@code defaultProfile} 과 ID 가 같은 줄 하나다. */
-    public static List<Row> rows(List<ShellProfile> shells, Optional<ProfileId> defaultProfile) {
-        Objects.requireNonNull(shells, "shells");
-        Objects.requireNonNull(defaultProfile, "defaultProfile");
+    /** {@code choices}(#270, 탐지 순서)의 줄. 기본 셸은 기억한 기본 셸과 같은 줄 하나다. */
+    public static List<Row> rows(ShellChoices choices) {
+        Objects.requireNonNull(choices, "choices");
         List<Row> rows = new ArrayList<>();
-        for (ShellProfile shell : shells) {
-            rows.add(new Row(shell, defaultProfile.equals(Optional.of(shell.id()))));
+        for (ShellProfile shell : choices.shells()) {
+            rows.add(new Row(shell, choices.isDefault(shell)));
         }
         return List.copyOf(rows);
     }
