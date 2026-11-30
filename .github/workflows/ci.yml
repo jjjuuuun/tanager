@@ -132,6 +132,21 @@ jobs:
           foreach ($f in @("Tanager-0.0.0-windows-x64.zip", "Tanager-0.0.0-windows-x64.msi")) {
             if (-not (Test-Path -LiteralPath $f)) { Write-Error "없음: $f"; exit 1 }
           }
+      # Release 에 함께 올리는 체크섬 파일(#253, ADR-0022)을 release 와 같은 스크립트로 쓴다
+      - name: 체크섬 파일 쓰기(release 와 같은 스크립트)
+        shell: pwsh
+        run: |
+          ./.github/scripts/write-checksums.ps1 -Path "Tanager-0.0.0-windows-x64.zip","Tanager-0.0.0-windows-x64.msi"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # 사용자가 쓰는 도구 그대로(Git Bash 의 sha256sum) 확인: 줄 형식(소문자 64자 · 공백 둘 · 이름, LF, BOM 없음) + 해시
+      - name: 체크섬 확인(sha256sum -c)
+        shell: bash
+        run: |
+          cat SHA256SUMS.txt
+          if grep -q $'\r' SHA256SUMS.txt; then echo "::error::SHA256SUMS.txt 에 CR 이 있다(LF 여야 한다)"; exit 1; fi
+          if grep -Evq '^[0-9a-f]{64}  [^/\\]+$' SHA256SUMS.txt; then echo "::error::SHA256SUMS.txt 에 형식이 아닌 줄이 있다"; exit 1; fi
+          if [[ "$(wc -l < SHA256SUMS.txt)" -ne 2 ]]; then echo "::error::SHA256SUMS.txt 가 2줄(zip · MSI)이 아니다"; exit 1; fi
+          sha256sum --strict -c SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: tanager-windows-app-image
