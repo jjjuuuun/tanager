@@ -53,6 +53,8 @@ import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
+import tanager.ui.chrome.ChromeButton;
+import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
@@ -81,6 +83,9 @@ public final class SidebarPanel {
     private static final String OPEN_KEY = "tanager.sidebar.open";
     // 시안 B 의 줄 높이
     private static final int ROW_HEIGHT = 26;
+    // 패널 머리 높이와 « 버튼(24×24)
+    private static final int HEADER_HEIGHT = 32;
+    private static final int COLLAPSE_SIZE = 24;
 
     private final QueryHistoryTreeUseCase query;
     private final ManageHistoryUseCase manage;
@@ -91,13 +96,18 @@ public final class SidebarPanel {
     private final JTree tree = new WideTree(model);
     private final JPanel panel = new JPanel(new BorderLayout());
     private final Map<NodeKey, DefaultMutableTreeNode> nodes = new HashMap<>();
+    // 폴더 찾기 칸. 사이드바 안에는 놓지 않는다 — 제목 표시줄 가운데 찾기 상자가 품는다(#273)
     private final JTextField search = new JTextField();
+    private final JLabel title = new JLabel(Msg.SIDEBAR_TITLE.text());
+    private final ChromeButton collapse = new ChromeButton(
+            ChromeIcon.Shape.COLLAPSE_LEFT, 14, new Dimension(COLLAPSE_SIZE, COLLAPSE_SIZE), ChromeButton.Mark.NONE);
     private final JLabel empty = new JLabel(NO_MATCH);
     // 폴더별 보일 대화 수("더 보기"로 늘린 것)와, 다시 그린 트리에서 더 보기를 누르면 보일 수
     private final Map<WorkspacePath, Integer> shownConversations = new HashMap<>();
     private final Map<WorkspacePath, Integer> nextPage = new HashMap<>();
     private Optional<ExpansionState> beforeSearch = Optional.empty();
     private Runnable leave = () -> {};
+    private Runnable onCollapse = () -> {};
     private SidebarOpener opener = SidebarOpener.NONE;
     private SidebarSessions sessions = SidebarSessions.NONE;
     private SidebarConversations conversations = SidebarConversations.NONE;
@@ -160,8 +170,40 @@ public final class SidebarPanel {
         body.setOpaque(false);
         body.add(empty, BorderLayout.NORTH);
         body.add(scroll, BorderLayout.CENTER);
-        panel.add(search, BorderLayout.NORTH);
+        panel.add(header(), BorderLayout.NORTH);
         panel.add(body, BorderLayout.CENTER);
+    }
+
+    // 패널 머리: "작업 폴더" + « 접기(ADR-0006 개정 창 구성 A "패널 접기 · 펴기")
+    private JPanel header() {
+        JPanel header = new JPanel(new BorderLayout());
+        header.setOpaque(false);
+        header.setPreferredSize(new Dimension(0, HEADER_HEIGHT));
+        header.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 6));
+        Themed.foreground(title, ColorToken.MUTED);
+        header.add(title, BorderLayout.CENTER);
+        collapse.setToolTipText(Msg.PANEL_COLLAPSE.text());
+        collapse.addActionListener(e -> onCollapse.run());
+        JPanel right = new JPanel(new java.awt.GridBagLayout());
+        right.setOpaque(false);
+        right.add(collapse);
+        header.add(right, BorderLayout.EAST);
+        return header;
+    }
+
+    /** 패널 머리의 « 를 누르면 부른다(사이드바 접기). */
+    public void onCollapse(Runnable action) {
+        this.onCollapse = Objects.requireNonNull(action, "action");
+    }
+
+    /** 폴더 찾기 칸. 제목 표시줄 가운데 찾기 상자가 화면에 놓는다(#273). */
+    public JTextField searchField() {
+        return search;
+    }
+
+    // > 로 시작하면 명령이라 폴더는 거르지 않는다
+    private String folderText() {
+        return FindQuery.of(search.getText()).folderText();
     }
 
     /** 검색칸으로 포커스(Ctrl+Shift+F, #85). 검색어는 모두 고른다. */
@@ -284,7 +326,7 @@ public final class SidebarPanel {
 
     private void reproject() {
         ExpansionState before = capture();
-        String text = search.getText();
+        String text = folderText();
         boolean nowSearching = !text.isBlank();
         if (nowSearching && !searching) {
             beforeSearch = Optional.of(before);
@@ -675,9 +717,14 @@ public final class SidebarPanel {
         return tree;
     }
 
-    /** 검색칸(테스트용). */
-    JTextField searchField() {
-        return search;
+    /** 패널 머리의 « (테스트용). */
+    ChromeButton collapseButton() {
+        return collapse;
+    }
+
+    /** 패널 머리 제목(테스트용). */
+    JLabel title() {
+        return title;
     }
 
     /** 결과 없음 글자(테스트용). */
@@ -858,7 +905,7 @@ public final class SidebarPanel {
                         Optional.of(new MenuTarget.ConversationGroup(group.folder(), claude)),
                         false,
                         false));
-        String text = search.getText();
+        String text = folderText();
         for (TreeNode.Conversation row : group.rows()) {
             PastConversation c = row.conversation();
             String summary = ConversationText.summary(c);

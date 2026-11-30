@@ -193,4 +193,35 @@ class SoftLafDefaultsTest {
             assertThat(d.getFont(key).getFamily(java.util.Locale.ROOT)).as(key).isEqualTo(java.awt.Font.DIALOG);
         }
     }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
+    @DisplayName("탭 줄 바탕(Tanager.tabRow.background)은 다크 sidebar · 라이트 window 다(#273)")
+    void tabRowBackground(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+        ThemeTokens t = theme.load().tokens();
+
+        // then
+        ColorToken expected = theme == SoftTheme.DARK ? ColorToken.SIDEBAR : ColorToken.WINDOW;
+        assertThat(rgb(d.getColor("Tanager.tabRow.background"))).isEqualTo(t.get(expected));
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
+    @DisplayName("탭 마우스 올림 면은 탭 줄 바탕 · 활성 탭 면과 다르고, 그 위 글자(text · muted)의 대비를 지킨다(#273)")
+    void tabHoverStandsOutOnTabRow(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+        ThemeTokens t = theme.load().tokens();
+        Rgb row = rgb(d.getColor("Tanager.tabRow.background"));
+        Rgb hover = rgb(d.getColor("Tanager.tab.hover"));
+        Rgb active = rgb(d.getColor("Tanager.tab.active"));
+
+        // then
+        assertThat(hover).isNotEqualTo(row).isNotEqualTo(active);
+        assertThat(Contrast.ratio(hover, row)).isGreaterThanOrEqualTo(1.05);
+        assertThat(Contrast.ratio(t.get(ColorToken.TEXT), hover)).isBetween(7.0, 13.0);
+        assertThat(Contrast.ratio(t.get(ColorToken.MUTED), hover)).isGreaterThanOrEqualTo(4.5);
+    }
 }

@@ -2,6 +2,7 @@ package tanager.ui;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Desktop;
 import java.awt.Dimension;
 import java.awt.Insets;
@@ -31,10 +32,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
-import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
@@ -43,8 +44,13 @@ import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
+import javax.swing.JTextField;
+import javax.swing.MenuSelectionManager;
 import javax.swing.SwingUtilities;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.ChangeListener;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import tanager.application.port.in.CheckMissingPathsUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -77,11 +83,18 @@ import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
 import tanager.ui.brand.AppIcon;
+import tanager.ui.chrome.ActivityRail;
+import tanager.ui.chrome.AppMenuBar;
+import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.MenuKeys;
+import tanager.ui.chrome.PanelToggles;
+import tanager.ui.chrome.ShellChooser;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.KeyHelp;
+import tanager.ui.keys.KeyInput;
 import tanager.ui.keys.KeyProblem;
 import tanager.ui.keys.KeyProblemText;
 import tanager.ui.keys.KeyRoute;
@@ -98,6 +111,7 @@ import tanager.ui.measure.Measurement;
 import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Motion;
 import tanager.ui.pane.PaneController;
+import tanager.ui.sidebar.FindQuery;
 import tanager.ui.sidebar.SidebarPanel;
 import tanager.ui.sidebar.SidebarSessions;
 import tanager.ui.status.PrefixIndicator;
@@ -116,7 +130,8 @@ import tanager.ui.toolkit.ToolkitSection;
 import tanager.ui.toolkit.ToolkitTarget;
 
 /**
- * 메인 창(시안 D): 제목 표시줄 안 탭 · 사이드바 · 분할한 터미널 창들(#89) · 도구함 패널(#217) · 상태줄. EDT 에서만 만진다.
+ * 메인 창(창 구성 A, #273): 제목 표시줄(로고 · 메뉴 · 가운데 찾기 · 패널 토글) · 왼쪽 레일 · 사이드바 · 탭 줄 · 분할한 터미널 창들(#89) · 도구함
+ * 패널(#217) · 상태줄. EDT 에서만 만진다.
  *
  * <p>앱 종료 순서(ADR-0011): 셸 닫기(기동 중이면 기동이 끝난 뒤) → 창 dispose(바로 사라진다) → 비데몬 스레드가 앱 종료 훅(남은 명령 처리 ·
  * 미저장 이력 저장 최대 2초)을 데몬 스레드에서 돌리고 기한까지만 기다림 → 셸 종료 대기 → {@code System.exit(0)}. 훅과 셸 대기는 닫은 때부터 4초 안에 끝내고, 훅이
@@ -143,7 +158,6 @@ final class MainWindow {
     private final JFrame frame = new JFrame("Tanager");
     private final JLabel statusLeft = new JLabel();
     private final JLabel statusRight = new JLabel();
-    private final JButton settingsButton = new JButton();
     private final JPanel statusBar = new JPanel(new BorderLayout());
     private final ResourceStatus resourceStatus;
     private Optional<Subscription> resourceFeed = Optional.empty();
@@ -162,8 +176,15 @@ final class MainWindow {
     private final LayoutView layout;
     // 제목 표시줄 탭(#181). 작업 공간의 탭 목록을 그리기만 하고 바꾸는 일은 유스케이스로 한다
     private final TabBar tabBar;
-    // 제목 표시줄 검색 상자(#255). 사이드바 검색의 입구일 뿐 검색 로직은 사이드바 것이다
+    // 가운데 찾기 상자(#255 · #273). 사이드바 폴더 찾기 칸을 품을 뿐 찾기 로직은 사이드바 것이다
     private final TitleSearch titleSearch;
+    // 메뉴 막대(#273): 파일 · 편집 · 보기 · 터미널 · 도움말. 키는 Alt 를 혼자 눌렀다 뗄 때만 메뉴로 간다(MenuKeys)
+    private final AppMenuBar menuBar;
+    private MenuKeys menuKeys = MenuKeys.idle();
+    private final ChangeListener menuWatcher = e -> menuSelectionChanged();
+    // 패널 토글 ◧ ◨ · 왼쪽 레일(#273). 사이드바 · 도구함 상태가 바뀔 때마다 모양을 맞춘다
+    private final PanelToggles toggles;
+    private final ActivityRail rail;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final ToolkitPanel toolkitPanel;
@@ -236,7 +257,6 @@ final class MainWindow {
                 this::resizeTo,
                 new LayoutView.Drops(this::movePane, opener::openAt));
         this.tabBar = new TabBar(new Tabs(), motion);
-        this.titleSearch = new TitleSearch(this::searchFromTitle, keys.current());
         // 창 머리줄을 제목 표시줄의 탭 위에 놓으면 그 탭으로 옮긴다(FR-LAY-12)
         layout.dropOutside(new TabDrop());
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
@@ -246,6 +266,25 @@ final class MainWindow {
         }
         this.sidebar = new SidebarPanel(historyTree, historyManager, ui);
         sidebar.onLeave(() -> focused().focus());
+        sidebar.onCollapse(this::toggleSidebar);
+        this.titleSearch = new TitleSearch(sidebar.searchField(), keys.current());
+        // > 로 시작하면 명령 팔레트(#275)가 이어받는다. 폴더 글자를 치면 사이드바가 접혀 있어도 펼친다
+        titleSearch.onCommand(this::commandTyped);
+        sidebar.searchField().getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                folderTyped();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {}
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {}
+        });
+        this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
+        this.toggles = new PanelToggles(this::toggleSidebar, this::toggleToolkit, keys.current());
+        this.rail = new ActivityRail(new Rail());
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
@@ -253,7 +292,11 @@ final class MainWindow {
                 new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
         // 저장된 사이드바 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다(#180)
         this.sidebarSlot = new SidebarSlot(sidebar.component(), motion, window.sidebar());
-        frame.getContentPane().add(sidebarSlot.component(), BorderLayout.WEST);
+        JPanel west = new JPanel(new BorderLayout());
+        west.setOpaque(false);
+        west.add(rail.component(), BorderLayout.WEST);
+        west.add(sidebarSlot.component(), BorderLayout.CENTER);
+        frame.getContentPane().add(west, BorderLayout.WEST);
         // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 폭 · 표시 · 접기로 띄우기 전에 놓는다
         Objects.requireNonNull(toolkitQuery, "toolkitQuery");
         this.toolkitPanel = new ToolkitPanel(
@@ -265,6 +308,7 @@ final class MainWindow {
         Coalescer.Timer timer = Coalescer.Timer.swing();
         this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
         toolkitPanel.onRefresh(toolkit::refresh);
+        toolkitPanel.onCollapse(this::toggleToolkit);
         // 동작 버튼(#218): 입력은 포커스 창으로, 열기는 OS 기본 편집기로(설정 열기와 같은 방식), 복사는 클립보드로
         toolkitPanel.actions(new ToolkitCommands(
                 toolkitQuery,
@@ -280,9 +324,10 @@ final class MainWindow {
         frame.getContentPane().add(toolkitSlot.component(), BorderLayout.EAST);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
-        frame.setJMenuBar(new TitleBar(tabBar, titleSearch, settingsButton()).menuBar());
+        MenuSelectionManager.defaultManager().addChangeListener(menuWatcher);
+        frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch, toggles.component()).menuBar());
         ((JComponent) frame.getContentPane()).setBorder(TitleBar.underline());
-        frame.getContentPane().add(paneArea(), BorderLayout.CENTER);
+        frame.getContentPane().add(centerArea(), BorderLayout.CENTER);
         frame.getContentPane().add(statusBar(), BorderLayout.SOUTH);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
@@ -314,6 +359,7 @@ final class MainWindow {
                 new Dimension(WIDTH, HEIGHT));
         toolkitPanel.onCollapsedChanged(windowTracker::toolkitChanged);
         toolkitSlot.onResized(windowTracker::toolkitChanged);
+        chromeChanged();
     }
 
     /** 창을 띄우고(아직 연결하지 않은 위젯이 놓인다) 첫 셸들을 띄운다. */
@@ -387,6 +433,11 @@ final class MainWindow {
         if (focusMoved || !diff.isEmpty()) {
             focused().focus();
         }
+        if (focusMoved) {
+            for (PaneController pane : panes.values()) {
+                pane.workspaceFocusChanged();
+            }
+        }
         showStatusOf(next.tab().focused());
         refreshTabs();
         if (focusMoved) {
@@ -412,8 +463,8 @@ final class MainWindow {
             pane.keysChanged(keymap);
         }
         statusLeft.setToolTipText(keysTooltip(keymap));
-        settingsButton.setToolTipText(KeyHelp.withKey(keymap, Msg.SETTINGS_OPEN.text(), new KeyAction.OpenSettings()));
         titleSearch.keysChanged(keymap);
+        toggles.keysChanged(keymap);
         if (!problems.isEmpty()) {
             notify(problems.stream().map(KeyProblemText::of).toList());
         }
@@ -453,6 +504,20 @@ final class MainWindow {
         if (closing || SwingUtilities.getWindowAncestor(event.getComponent()) != frame) {
             return false;
         }
+        // 메뉴 막대가 먼저 본다: Alt 를 혼자 눌렀다 떼면 메뉴, Alt+F 처럼 함께 누르면 셸로(#273)
+        Optional<KeyInput> input = KeyInput.of(event);
+        if (input.isPresent()) {
+            MenuKeys.Step step = menuKeys.on(input.get(), menuBar.mnemonics());
+            menuKeys = step.next();
+            step.menu().ifPresent(this::menuKey);
+            if (step.consume()) {
+                return true;
+            }
+        }
+        // 열린 메뉴의 화살표 · Enter · Esc 는 Swing 메뉴가 받는다
+        if (menuBar.active()) {
+            return false;
+        }
         // 머리줄을 끄는 중의 Esc 는 끌기만 취소한다 — 셸에 가지 않는다(#151)
         if (event.getID() == KeyEvent.KEY_PRESSED
                 && event.getKeyCode() == KeyEvent.VK_ESCAPE
@@ -477,17 +542,237 @@ final class MainWindow {
         switch (action) {
             case LayoutAction layout -> run(layout);
             case TabAction tab -> logFailure(commands.runTab(tab));
-            case KeyAction.ToggleSidebar toggle -> {
-                sidebarSlot.toggle();
-                windowTracker.sidebarChanged();
-            }
-            case KeyAction.ToggleToolkit toggle -> {
-                toolkitSlot.toggle();
-                windowTracker.toolkitChanged();
-            }
+            case KeyAction.ToggleSidebar toggle -> toggleSidebar();
+            case KeyAction.ToggleToolkit toggle -> toggleToolkit();
             case KeyAction.SearchTree search -> searchFromTitle("");
-            case KeyAction.OpenSettings open -> openSettings();
             case KeyAction.ChooseShell choose -> showShellPopup();
+            case KeyAction.OpenSettings open -> openSettingsWindow();
+            case KeyAction.OpenSettingsFile open -> openSettings();
+            // 폴더 고르기 창 대신 가운데 찾기 상자로 간다 — 고른 폴더는 Enter · 더블클릭으로 연다(#273)
+            case KeyAction.OpenFolder open -> searchFromTitle("");
+            case KeyAction.FontBigger bigger -> settings.zoomBigger();
+            case KeyAction.FontSmaller smaller -> settings.zoomSmaller();
+            case KeyAction.FontReset reset -> settings.zoomReset();
+            case KeyAction.CommandPalette palette -> openPalette();
+            case KeyAction.ToggleStatusBar toggle -> toggleStatusBar();
+        }
+    }
+
+    private void toggleSidebar() {
+        sidebarSlot.toggle();
+        windowTracker.sidebarChanged();
+        chromeChanged();
+    }
+
+    private void toggleToolkit() {
+        toolkitSlot.toggle();
+        windowTracker.toolkitChanged();
+        chromeChanged();
+    }
+
+    // 상태줄 켜고 끄기(보기 메뉴, #273). 저장하지 않는다 — 다시 시작하면 보인다
+    private void toggleStatusBar() {
+        statusBar.setVisible(!statusBar.isVisible());
+        frame.getContentPane().revalidate();
+    }
+
+    // 패널 토글 ◧ ◨ · 레일 표시를 패널 상태에 맞춘다
+    private void chromeChanged() {
+        toggles.shown(sidebarSlot.shown(), toolkitSlot.shown());
+        rail.shown(sidebarSlot.shown(), toolkitSlot.shown());
+    }
+
+    // 폴더 글자를 치면(명령 > 가 아니면) 접힌 사이드바를 펼친다 — 거른 결과가 보이게
+    private void folderTyped() {
+        if (!closing
+                && sidebarSlot != null
+                && !FindQuery.of(sidebar.searchField().getText()).folderText().isBlank()
+                && !sidebarSlot.shown()) {
+            sidebarSlot.show();
+            windowTracker.sidebarChanged();
+            chromeChanged();
+        }
+    }
+
+    // Ctrl+Shift+P(#275 의 자리): 찾기 상자를 > 로 연다. 팔레트 목록은 #275 가 commandTyped 에 단다
+    private void openPalette() {
+        titleSearch.expand();
+        JTextField field = sidebar.searchField();
+        if (FindQuery.of(field.getText()) instanceof FindQuery.Folders) {
+            field.setText(FindQuery.COMMAND_MARK);
+        }
+        field.requestFocusInWindow();
+    }
+
+    // 찾기 상자의 > 뒤 글자(#275 가 명령 팔레트 목록을 연다). 지금은 폴더 트리를 거르지 않을 뿐이다
+    private void commandTyped(String text) {
+        LOG.log(System.Logger.Level.DEBUG, "명령 팔레트 입력(#275 전) — 길이 {0}", text.length());
+    }
+
+    // 설정 창 자리(#274). 설정 창이 들어올 때까지는 설정 파일을 연다
+    private void openSettingsWindow() {
+        openSettings();
+    }
+
+    private void menuKey(MenuKeys.Menu menu) {
+        switch (menu) {
+            case MenuKeys.Menu.Highlight(int index) -> menuBar.highlight(index);
+            case MenuKeys.Menu.Open(int index) -> menuBar.open(index);
+            case MenuKeys.Menu.Close close -> menuBar.close();
+        }
+    }
+
+    // 마우스 · Swing 의 Esc 로 메뉴가 닫혔다 — 강조 중이던 키 상태를 푼다
+    private void menuSelectionChanged() {
+        if (menuKeys.armed() && !menuBar.active()) {
+            menuKeys = menuKeys.reset();
+        }
+    }
+
+    // 메뉴를 열 때마다 지금 키 · 패널 · 설정 테마로 만든다
+    private List<AppMenus.Menu> menus() {
+        return AppMenus.menus(
+                keys.current(),
+                new AppMenus.State(
+                        sidebarSlot != null && sidebarSlot.shown(),
+                        toolkitSlot != null && toolkitSlot.shown(),
+                        statusBar.isVisible(),
+                        settingsFile.current().appearance().theme()));
+    }
+
+    private void menuCommand(AppMenus.Command command) {
+        if (closing) {
+            return;
+        }
+        switch (command) {
+            case AppMenus.Command.Run(KeyAction action) -> run(action);
+            case AppMenus.Command.Exit exit -> closeRequested();
+            case AppMenus.Command.Copy copy -> focused().copy();
+            case AppMenus.Command.Paste paste -> focused().paste();
+            // 테마 · 색 구성표는 설정 창(#274)이 바로 바꾼다. 그때까지는 설정 파일을 연다
+            case AppMenus.Command.Theme theme -> openSettingsWindow();
+            case AppMenus.Command.ColorSchemes schemes -> openSettingsWindow();
+            case AppMenus.Command.ShowKeys show -> showKeys();
+            case AppMenus.Command.About about -> about();
+        }
+    }
+
+    private void showKeys() {
+        JOptionPane.showMessageDialog(
+                frame, new JLabel(keysTooltip(keys.current())), Msg.MENU_KEYS.text(), JOptionPane.PLAIN_MESSAGE);
+    }
+
+    private void about() {
+        String version = Optional.ofNullable(MainWindow.class.getPackage().getImplementationVersion())
+                .orElse(Msg.ABOUT_DEV_VERSION.text());
+        JOptionPane.showMessageDialog(
+                frame, Msg.ABOUT_TEXT.text(version), Msg.MENU_ABOUT.text(), JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    // ▾ · 파일 › 새 탭 (셸 고르기): 셸 목록은 블로킹될 수 있어 백그라운드에서 읽는다
+    private void shellChoices(Consumer<List<ShellChooser.Row>> onEdt) {
+        background.execute(() -> {
+            List<ShellProfile> shells;
+            try {
+                shells = profiles.list();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "셸 목록을 읽지 못했다 — 빈 셸 목록을 띄운다", e);
+                shells = List.of();
+            }
+            List<ShellChooser.Row> rows =
+                    ShellChooser.rows(shells, settingsFile.current().defaultProfile());
+            ui.execute(() -> onEdt.accept(rows));
+        });
+    }
+
+    // 탭 줄 ▾(#273): 셸 목록 · 기본 셸로 지정… · Alt+클릭 안내
+    private void showShellChooser(JComponent invoker) {
+        shellChoices(rows -> {
+            if (closing || !invoker.isShowing()) {
+                return;
+            }
+            JPopupMenu popup = new JPopupMenu();
+            addShellRows(popup, rows);
+            popup.addSeparator();
+            JMenuItem makeDefault = new JMenuItem(Msg.TAB_SHELLS_MAKE_DEFAULT.text());
+            makeDefault.addActionListener(e -> openSettingsWindow());
+            popup.add(makeDefault);
+            JLabel hint = new JLabel(ShellChooser.hint());
+            hint.setFont(hint.getFont().deriveFont(12f));
+            Themed.foreground(hint, ColorToken.MUTED);
+            hint.setBorder(new EmptyBorder(4, 12, 4, 12));
+            popup.add(hint);
+            popup.show(invoker, 0, invoker.getHeight());
+        });
+    }
+
+    private void addShellRows(Container menu, List<ShellChooser.Row> rows) {
+        if (rows.isEmpty()) {
+            JMenuItem none = new JMenuItem(Msg.TAB_SHELLS_NONE.text());
+            none.setEnabled(false);
+            menu.add(none);
+            return;
+        }
+        for (ShellChooser.Row row : rows) {
+            String label = row.isDefault()
+                    ? Msg.TAB_SHELLS_DEFAULT.text(row.shell().name())
+                    : row.shell().name();
+            JMenuItem item = new JMenuItem(label);
+            item.addActionListener(e -> openShell(row.shell(), ShellChooser.target(AppMenuBar.altDown(e))));
+            menu.add(item);
+        }
+    }
+
+    // 고른 셸: 새 탭은 포커스 창의 폴더(그 셸의 환경으로 바꿔)에서, 폴더를 모르면 그 환경의 홈에서. Alt+클릭은 오른쪽에 분할
+    private void openShell(ShellProfile shell, ShellChooser.Target target) {
+        if (closing) {
+            return;
+        }
+        switch (target) {
+            case NEW_TAB ->
+                cwdOf(workspace.tab().focused())
+                        .ifPresentOrElse(
+                                dir -> opener.open(dir, Optional.of(shell.id()), Optional.of(OpenPlacement.NEW_TAB)),
+                                () -> opener.openHome(shell.env()));
+            case SPLIT_RIGHT -> logFailure(commands.splitWith(workspace.tab().focused(), shell));
+        }
+    }
+
+    /** 메뉴 막대 항목 · 셸 하위 메뉴. */
+    private final class MenuHandler implements AppMenuBar.Handler {
+        @Override
+        public void command(AppMenus.Command command) {
+            menuCommand(command);
+        }
+
+        @Override
+        public void fillShells(JMenu submenu) {
+            submenu.removeAll();
+            shellChoices(rows -> {
+                submenu.removeAll();
+                addShellRows(submenu, rows);
+                submenu.getPopupMenu().pack();
+            });
+        }
+    }
+
+    /** 왼쪽 레일(#273). */
+    private final class Rail implements ActivityRail.Actions {
+        @Override
+        public void toggleSidebar() {
+            MainWindow.this.toggleSidebar();
+        }
+
+        @Override
+        public void toggleToolkit() {
+            MainWindow.this.toggleToolkit();
+        }
+
+        @Override
+        public void gear(JComponent invoker) {
+            JPopupMenu popup = new JPopupMenu();
+            menuBar.fill(popup, AppMenus.gear(keys.current()));
+            popup.show(invoker, invoker.getWidth(), 0);
         }
     }
 
@@ -498,6 +783,8 @@ final class MainWindow {
         }
         sidebarSlot.show();
         windowTracker.sidebarChanged();
+        chromeChanged();
+        titleSearch.expand();
         sidebar.searchFor(typed);
     }
 
@@ -769,6 +1056,7 @@ final class MainWindow {
         windowTracker.flush();
         resourceFeed.ifPresent(Subscription::cancel);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(shortcuts);
+        MenuSelectionManager.defaultManager().removeChangeListener(menuWatcher);
         List<CompletableFuture<?>> exits = new ArrayList<>();
         for (PaneController pane : panes.values()) {
             exits.add(pane.shutdown().toCompletableFuture());
@@ -968,6 +1256,13 @@ final class MainWindow {
                 focused().focus();
             }
         }
+
+        @Override
+        public void chooseShell(JComponent invoker) {
+            if (!closing) {
+                showShellChooser(invoker);
+            }
+        }
     }
 
     /** 창 머리줄을 제목 표시줄 탭 위로 끌어 온다(FR-LAY-12). 창이 든 탭은 대상이 아니다. */
@@ -994,18 +1289,17 @@ final class MainWindow {
         }
     }
 
-    // 설정 열기의 마우스 경로(FR-LAY-09 와 같은 원칙). 포커스를 받지 않아 눌러도 키보드 포커스가 터미널에 남는다
-    private JButton settingsButton() {
-        settingsButton.setText(Msg.SETTINGS_OPEN.text());
-        settingsButton.setToolTipText(
-                KeyHelp.withKey(keys.current(), Msg.SETTINGS_OPEN.text(), new KeyAction.OpenSettings()));
-        Themed.foreground(settingsButton, ColorToken.MUTED);
-        settingsButton.setFocusable(false);
-        settingsButton.setContentAreaFilled(false);
-        settingsButton.setBorderPainted(false);
-        settingsButton.setBorder(new EmptyBorder(0, 10, 0, 10));
-        settingsButton.addActionListener(e -> openSettings());
-        return settingsButton;
+    // 탭 줄(34, #273)을 터미널 영역 위에 둔다. 바탕은 tabRow 별칭(탭 막대가 칠한다), 아래 1px border
+    private JPanel centerArea() {
+        JPanel tabRow = new JPanel(new BorderLayout());
+        tabRow.setOpaque(false);
+        tabRow.setBorder(Themed.line(0, 0, 1, 0, ColorToken.BORDER));
+        tabRow.add(tabBar.component(), BorderLayout.CENTER);
+        JPanel center = new JPanel(new BorderLayout());
+        center.setOpaque(false);
+        center.add(tabRow, BorderLayout.NORTH);
+        center.add(paneArea(), BorderLayout.CENTER);
+        return center;
     }
 
     private JPanel paneArea() {
@@ -1060,6 +1354,7 @@ final class MainWindow {
         appendKeys(html, Msg.LAYOUT_KEYS_TITLE, KeyHelp.rows(keymap));
         appendKeys(html, Msg.KEYS_TABS_TITLE, KeyHelp.tabRows(keymap));
         appendKeys(html, Msg.KEYS_OTHER_TITLE, KeyHelp.appRows(keymap));
+        appendKeys(html, Msg.KEYS_CHROME_TITLE, KeyHelp.chromeRows(keymap));
         return html.append("</html>").toString();
     }
 

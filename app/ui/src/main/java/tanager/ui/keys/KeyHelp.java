@@ -51,6 +51,18 @@ public final class KeyHelp {
                 new Row(Msg.SETTINGS_OPEN.text(), key(keymap, new KeyAction.OpenSettings())));
     }
 
+    /** 창 구성 키(#273): 폴더에서 열기 · 글자 배율 · 명령 팔레트 · 설정 파일 열기. */
+    public static List<Row> chromeRows(Keymap keymap) {
+        Objects.requireNonNull(keymap, "keymap");
+        return List.of(
+                new Row(Msg.MENU_OPEN_FOLDER.text(), key(keymap, new KeyAction.OpenFolder())),
+                new Row(Msg.MENU_FONT_BIGGER.text(), key(keymap, new KeyAction.FontBigger())),
+                new Row(Msg.MENU_FONT_SMALLER.text(), key(keymap, new KeyAction.FontSmaller())),
+                new Row(Msg.MENU_FONT_RESET.text(), key(keymap, new KeyAction.FontReset())),
+                new Row(Msg.MENU_PALETTE.text(), key(keymap, new KeyAction.CommandPalette())),
+                new Row(Msg.MENU_SETTINGS_FILE.text(), key(keymap, new KeyAction.OpenSettingsFile())));
+    }
+
     /** 탭 키(#181): 새 탭 · 다음 · 이전 탭 · 번호로 고르기. 번호 키가 모두 같은 수식키면 {@code Ctrl+1…9} 로 묶는다. */
     public static List<Row> tabRows(Keymap keymap) {
         Objects.requireNonNull(keymap, "keymap");

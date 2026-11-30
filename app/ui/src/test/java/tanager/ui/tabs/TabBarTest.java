@@ -91,6 +91,11 @@ class TabBarTest {
         public void editingEnded() {
             calls.add("editingEnded");
         }
+
+        @Override
+        public void chooseShell(JComponent invoker) {
+            calls.add("chooseShell " + (invoker instanceof javax.swing.JButton));
+        }
     };
 
     private static TabBar.Entry auto(TabId id, String shell, String folder) {
@@ -106,7 +111,7 @@ class TabBarTest {
 
     private TabBar bar(List<TabBar.Entry> tabs, int active, int width) {
         TabBar bar = new TabBar(actions, () -> INSTANT);
-        bar.component().setSize(width, 40);
+        bar.component().setSize(width, TabBar.HEIGHT);
         bar.show(tabs, active);
         bar.component().doLayout();
         return bar;
@@ -462,5 +467,39 @@ class TabBarTest {
 
         // then
         assertThat(bar.component().getToolTipText(over)).isEqualTo("pwsh · infra");
+    }
+
+    @Test
+    @DisplayName("▾ 를 누르면 그 버튼 아래에 셸 목록을 연다(chooseShell) — + 바로 오른쪽 20×28 이고 포커스를 받지 않는다(#273)")
+    void chevronOpensShellChooser() {
+        // given
+        TabBar bar = bar(three(), 0, 1000);
+
+        // when
+        bar.shellsButton().doClick();
+
+        // then
+        assertThat(calls).containsExactly("chooseShell true");
+        assertThat(bar.shellsButton().getX()).isEqualTo(bar.row().shellsX());
+        assertThat(bar.shellsButton().getWidth()).isEqualTo(20);
+        assertThat(bar.shellsButton().getHeight()).isEqualTo(28);
+        assertThat(bar.shellsButton().isFocusable()).isFalse();
+        assertThat(bar.shellsButton().getToolTipText()).isEqualTo("셸 고르기");
+    }
+
+    @Test
+    @DisplayName("탭 줄은 높이 34 · 바탕 Tanager.tabRow.background 이고, 창을 끄는 제목 표시줄이 아니다(#273)")
+    void tabRowLook() {
+        // given
+        TabBar bar = bar(three(), 0, 1000);
+
+        // then
+        assertThat(TabBar.HEIGHT).isEqualTo(34);
+        assertThat(bar.component().getPreferredSize().height).isEqualTo(34);
+        assertThat(bar.component().isOpaque()).isTrue();
+        assertThat(bar.component().getBackground()).isEqualTo(UIManager.getColor("Tanager.tabRow.background"));
+        assertThat(bar.component()
+                        .getClientProperty(com.formdev.flatlaf.FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION))
+                .isNull();
     }
 }

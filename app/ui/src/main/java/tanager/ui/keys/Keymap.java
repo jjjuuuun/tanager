@@ -74,6 +74,16 @@ public final class Keymap {
                 new Binding(KeyEvent.VK_COMMA, CTRL, "Ctrl+,", new KeyAction.OpenSettings()),
                 // 셸 골라 열기(#270). Windows Terminal 의 새 탭 드롭다운과 같은 키
                 new Binding(KeyEvent.VK_SPACE, CTRL_SHIFT, "Ctrl+Shift+Space", new KeyAction.ChooseShell()),
+                // 창 구성 A(#273). Ctrl+O 는 nano 저장 · readline 과 겹쳐 Ctrl+Shift+O 를 쓴다(SDD §8.2)
+                new Binding(KeyEvent.VK_O, CTRL_SHIFT, "Ctrl+Shift+O", new KeyAction.OpenFolder()),
+                new Binding(KeyEvent.VK_EQUALS, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_PLUS, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_ADD, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_MINUS, CTRL, "Ctrl+-", new KeyAction.FontSmaller()),
+                new Binding(KeyEvent.VK_SUBTRACT, CTRL, "Ctrl+-", new KeyAction.FontSmaller()),
+                new Binding(KeyEvent.VK_0, CTRL, "Ctrl+0", new KeyAction.FontReset()),
+                new Binding(KeyEvent.VK_NUMPAD0, CTRL, "Ctrl+0", new KeyAction.FontReset()),
+                new Binding(KeyEvent.VK_P, CTRL_SHIFT, "Ctrl+Shift+P", new KeyAction.CommandPalette()),
                 // 탭(#181). Ctrl+Tab 은 AWT 의 포커스 이동 키지만 키 표가 먼저 가로챈다
                 new Binding(KeyEvent.VK_T, CTRL_SHIFT, "Ctrl+Shift+T", new TabAction.New()),
                 new Binding(KeyEvent.VK_TAB, CTRL, "Ctrl+Tab", new TabAction.Next()),

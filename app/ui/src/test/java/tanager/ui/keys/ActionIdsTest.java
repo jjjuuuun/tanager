@@ -57,6 +57,27 @@ class ActionIdsTest {
     }
 
     @Test
+    @DisplayName(
+            "창 구성 A 의 동작 id(#273): folder.open · settings.openJson · font.bigger · font.smaller · font.reset · palette.open · statusBar.toggle")
+    void chromeIds() {
+        // given
+        java.util.Map<String, KeyAction> expected = java.util.Map.of(
+                "folder.open", new KeyAction.OpenFolder(),
+                "settings.openJson", new KeyAction.OpenSettingsFile(),
+                "font.bigger", new KeyAction.FontBigger(),
+                "font.smaller", new KeyAction.FontSmaller(),
+                "font.reset", new KeyAction.FontReset(),
+                "palette.open", new KeyAction.CommandPalette(),
+                "statusBar.toggle", new KeyAction.ToggleStatusBar());
+
+        // then
+        expected.forEach((id, action) -> {
+            assertThat(ActionIds.actionOf(id)).contains(action);
+            assertThat(ActionIds.idOf(action)).isEqualTo(id);
+        });
+    }
+
+    @Test
     @DisplayName("모르는 id 는 비어 있다(대소문자도 정확히 맞아야 한다)")
     void unknown() {
         // then

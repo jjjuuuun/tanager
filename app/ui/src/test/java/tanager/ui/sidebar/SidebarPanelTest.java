@@ -327,6 +327,56 @@ class SidebarPanelTest {
     }
 
     @Test
+    @DisplayName("사이드바 안에는 찾기 칸이 없다 — 칸은 제목 표시줄 가운데 찾기 상자가 품는다(#273)")
+    void sidebarHasNoSearchField() {
+        // given
+        SidebarPanel panel = searchablePanel("/home/me/api");
+
+        // then
+        assertThat(onEdt(() -> javax.swing.SwingUtilities.isDescendingFrom(panel.searchField(), panel.component())))
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("> 로 시작하는 글자는 명령이라 폴더 트리를 거르지 않는다(#273)")
+    void commandTextDoesNotFilter() {
+        // given
+        SidebarPanel panel = searchablePanel("/home/me/api", "/home/me/web");
+
+        List<String> unfiltered = onEdt(() -> visibleRows(panel.tree()));
+
+        // when
+        List<String> rows = onEdt(() -> {
+            panel.searchField().setText(">web");
+            panel.refresh();
+            return visibleRows(panel.tree());
+        });
+
+        // then: 찾기 전과 같은 줄이다(거르지도, 다 펼치지도 않는다)
+        assertThat(rows).isEqualTo(unfiltered);
+    }
+
+    @Test
+    @DisplayName("패널 머리 '작업 폴더' 의 « 를 누르면 접기를 부른다 — 버튼은 포커스를 받지 않는다(#273)")
+    void headerCollapseButton() {
+        // given
+        SidebarPanel panel = searchablePanel("/home/me/api");
+        AtomicInteger collapsed = new AtomicInteger();
+
+        // when
+        onEdt(() -> {
+            panel.onCollapse(collapsed::incrementAndGet);
+            panel.collapseButton().doClick();
+            return null;
+        });
+
+        // then
+        assertThat(collapsed).hasValue(1);
+        assertThat(onEdt(() -> panel.collapseButton().isFocusable())).isFalse();
+        assertThat(onEdt(() -> panel.title().getText())).isEqualTo("작업 폴더");
+    }
+
+    @Test
     @DisplayName("검색 중 Esc 는 검색어를 비우고 검색 전 펼침 상태로 돌아간다(#85)")
     void escapeClearsSearchAndRestoresExpansion() {
         // given: /home/me 는 접힌 채(환경만 펼침)

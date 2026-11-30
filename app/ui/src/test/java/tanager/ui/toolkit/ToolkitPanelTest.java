@@ -488,4 +488,24 @@ class ToolkitPanelTest {
         // then
         assertThat(actions.calls).isEmpty();
     }
+
+    @Test
+    @DisplayName("패널 머리의 » 를 누르면 접기를 부른다 — 새로고침 옆, 포커스를 받지 않는다(#273)")
+    void headerCollapseButton() {
+        // given
+        ToolkitPanel panel = panel(Set.of());
+        java.util.concurrent.atomic.AtomicInteger collapsed = new java.util.concurrent.atomic.AtomicInteger();
+
+        // when
+        onEdt(() -> {
+            panel.onCollapse(collapsed::incrementAndGet);
+            panel.collapseButton().doClick();
+            return null;
+        });
+
+        // then
+        assertThat(collapsed).hasValue(1);
+        assertThat(onEdt(() -> panel.collapseButton().isFocusable())).isFalse();
+        assertThat(onEdt(() -> panel.collapseButton().getToolTipText())).isEqualTo("접기");
+    }
 }

@@ -1,5 +1,6 @@
 package tanager.ui.pane;
 
+import com.jediterm.terminal.ui.TerminalAction;
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -15,6 +16,7 @@ import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
@@ -55,6 +57,7 @@ import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
+import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyHelp;
@@ -141,6 +144,10 @@ public final class PaneController {
     // 머리줄 오른쪽 버튼(#149): 오른쪽 분할 · 아래 분할 · 줌 · 닫기
     private final Map<LayoutAction, JButton> headerButtons = new LinkedHashMap<>();
     private final Map<LayoutAction, Msg> buttonNames = new LinkedHashMap<>();
+    // 버튼 종류 → 버튼. 포커스 창 · 마우스를 올린 창만 분할 · 줌을 보인다(#273, HeaderButtons)
+    private final Map<HeaderButtons.Button, JButton> buttonsByKind = new LinkedHashMap<>();
+    private final JButton more = new JButton(new ChromeIcon(ChromeIcon.Shape.MORE, 14));
+    private boolean hovered;
     private final RoundedPane root = new RoundedPane(headerBar);
     private final JPanel body = new JPanel(new BorderLayout());
     private final Notice notice = new Notice();
@@ -276,6 +283,36 @@ public final class PaneController {
         byte[] copy = bytes.clone();
         background.execute(() -> stream.write(copy));
         return true;
+    }
+
+    /** 편집 › 복사(#273): 터미널의 선택을 클립보드로. 터미널 키(Ctrl+Shift+C)와 같은 동작이다. EDT 에서 부른다. */
+    public void copy() {
+        terminalAction(Msg.TERMINAL_COPY.text());
+    }
+
+    /** 편집 › 붙여넣기(#273): 클립보드를 셸로. 터미널 키(Ctrl+Shift+V)와 같은 동작이다. EDT 에서 부른다. */
+    public void paste() {
+        terminalAction(Msg.TERMINAL_PASTE.text());
+    }
+
+    // JediTerm 이 키로 부르는 동작을 이름으로 찾아 부른다 — 이름은 TerminalSettings 의 동작 이름이다
+    private void terminalAction(String name) {
+        if (!(state instanceof PaneState.Running)) {
+            return;
+        }
+        KeyEvent none = new KeyEvent(
+                widget.getTerminalPanel(),
+                KeyEvent.KEY_PRESSED,
+                System.currentTimeMillis(),
+                0,
+                KeyEvent.VK_UNDEFINED,
+                KeyEvent.CHAR_UNDEFINED);
+        for (TerminalAction action : widget.getTerminalPanel().getActions()) {
+            if (action.getName().equals(name)) {
+                action.actionPerformed(none);
+                return;
+            }
+        }
     }
 
     /** 사이드바의 재시작(#92): 끝난 창이면 Enter 와 같이 같은 경로에서 다시 띄운다. 다른 상태면 아무것도 하지 않는다. EDT 에서 부른다. */
@@ -617,6 +654,9 @@ public final class PaneController {
         header.addMouseListener(headerMouse);
         warning.addMouseListener(headerMouse);
         grip.addMouseListener(headerMouse);
+        for (JComponent part : List.of(headerBar, header, warning, grip)) {
+            part.addMouseListener(hoverMouse);
+        }
         // 폭이 바뀌면 경로 줄임을 다시 계산한다
         header.addComponentListener(new ComponentAdapter() {
             @Override
@@ -658,8 +698,70 @@ public final class PaneController {
         addButton(
                 right, new LayoutAction.Split(Orientation.COLUMN), HeaderIcon.Shape.SPLIT_DOWN, Msg.LAYOUT_SPLIT_DOWN);
         addButton(right, new LayoutAction.Zoom(), HeaderIcon.Shape.ZOOM, Msg.LAYOUT_ZOOM);
+        addMore(right);
         addButton(right, new LayoutAction.Close(), HeaderIcon.Shape.CLOSE, Msg.LAYOUT_CLOSE);
+        buttonsByKind.put(HeaderButtons.Button.SPLIT_RIGHT, headerButtons.get(new LayoutAction.Split(Orientation.ROW)));
+        buttonsByKind.put(
+                HeaderButtons.Button.SPLIT_DOWN, headerButtons.get(new LayoutAction.Split(Orientation.COLUMN)));
+        buttonsByKind.put(HeaderButtons.Button.ZOOM, headerButtons.get(new LayoutAction.Zoom()));
+        buttonsByKind.put(HeaderButtons.Button.MORE, more);
+        buttonsByKind.put(HeaderButtons.Button.CLOSE, headerButtons.get(new LayoutAction.Close()));
+        for (JButton button : buttonsByKind.values()) {
+            button.addMouseListener(hoverMouse);
+        }
+        refreshButtons();
         return right;
+    }
+
+    // ⋯ : 머리줄 우클릭과 같은 메뉴를 버튼 아래에 연다(#273)
+    private void addMore(JPanel bar) {
+        more.setToolTipText(Msg.PANE_MORE.text());
+        more.setFocusable(false);
+        more.setContentAreaFilled(false);
+        more.setBorderPainted(false);
+        more.setRolloverEnabled(true);
+        more.setBorder(new EmptyBorder(BUTTON_PAD, BUTTON_PAD, BUTTON_PAD, BUTTON_PAD));
+        more.addActionListener(e -> {
+            if (!(state instanceof PaneState.Closed)) {
+                host.menuRequested(shell(), more, 0, more.getHeight());
+            }
+        });
+        bar.add(more);
+    }
+
+    /** 작업 공간의 포커스 창이 바뀌었다 — 머리줄 버튼을 다시 고른다(#273). EDT 에서 부른다. */
+    public void workspaceFocusChanged() {
+        refreshButtons();
+    }
+
+    private void refreshButtons() {
+        List<HeaderButtons.Button> shown = HeaderButtons.visible(host.focused(), hovered);
+        buttonsByKind.forEach((kind, button) -> button.setVisible(shown.contains(kind)));
+    }
+
+    // 머리줄(글자 · 손잡이 · 버튼)에 마우스가 들어오고 나간다. 나갈 때가 들어올 때보다 먼저 오므로 옆 부품으로 옮겨도 켜진 채다
+    private final MouseAdapter hoverMouse = new MouseAdapter() {
+        @Override
+        public void mouseEntered(MouseEvent e) {
+            hovered(true);
+        }
+
+        @Override
+        public void mouseExited(MouseEvent e) {
+            hovered(false);
+        }
+    };
+
+    private void hovered(boolean on) {
+        if (hovered != on) {
+            hovered = on;
+            refreshButtons();
+        }
+    }
+
+    /** 머리줄 ⋯ 버튼(테스트용). */
+    JButton moreButton() {
+        return more;
     }
 
     private void addButton(JPanel bar, LayoutAction action, HeaderIcon.Shape shape, Msg name) {
@@ -734,6 +836,7 @@ public final class PaneController {
 
     /** 창 안에 키보드 포커스가 있는지 바뀌었다 — 테두리 색을 전환하고(FR-UI-04), 들어왔으면 Host 에 알린다. */
     void focusChanged(boolean focused) {
+        refreshButtons();
         if (focused != this.focused) {
             this.focused = focused;
             focusBorder.animateTo(focused ? 1 : 0);
