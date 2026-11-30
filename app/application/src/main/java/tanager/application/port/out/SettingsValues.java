@@ -7,6 +7,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.function.Function;
 import tanager.domain.session.ProfileId;
 import tanager.domain.toolkit.ProviderId;
 
@@ -16,26 +17,18 @@ import tanager.domain.toolkit.ProviderId;
  */
 public final class SettingsValues {
     private static final String PROFILES = "profiles";
+    private static final String START_DIR = "startDir";
+
+    // 늘 값이 있는 키. 마디 목록으로 찾는다 — 마디 안의 점(프로파일 id 등)과 헷갈리지 않게
+    private static final Map<ConfigPath, Function<AppConfig, JsonValue>> FIXED = fixed();
 
     private SettingsValues() {}
 
     /** {@code key} 의 지금 값. 정하지 않은 값(기본 셸 없음 · 바꾸지 않은 키 등) · 모르는 키는 비어 있다. */
     public static Optional<JsonValue> valueOf(AppConfig config, ConfigPath key) {
         Objects.requireNonNull(config, "config");
-        List<String> keys = Objects.requireNonNull(key, "key").keys();
-        return switch (keys.getFirst()) {
-            case "defaultProfile" -> only(keys, config.defaultProfile().map(id -> text(id.value())));
-            case "openPlacement" ->
-                only(keys, Optional.of(text(config.openPlacement().name())));
-            case PROFILES -> profiles(config, keys);
-            case "appearance" -> appearance(config.appearance(), keys);
-            case "terminal" -> terminal(config.terminal(), keys);
-            case "history" -> history(config.history(), keys);
-            case "monitor" -> monitor(config.monitor(), keys);
-            case "keys" -> keys(config.keys(), keys);
-            case "toolkit" -> toolkit(config.toolkit(), keys);
-            default -> Optional.empty();
-        };
+        Function<AppConfig, JsonValue> fixed = FIXED.get(Objects.requireNonNull(key, "key"));
+        return fixed != null ? Optional.of(fixed.apply(config)) : optional(config, key.keys());
     }
 
     /** 지금 값이 기본값과 다른가 — 설정 창의 "↺ 변경됨". */
@@ -65,9 +58,9 @@ public final class SettingsValues {
         if (field.type() instanceof FieldType.ProfileMap(String property)) {
             List<ConfigPath> keys = new ArrayList<>();
             for (ProfileId id : byValue(config.profiles()).values()) {
-                if (valueOf(config, ConfigPath.of(PROFILES, id.value(), property))
-                        .isPresent()) {
-                    keys.add(ConfigPath.of(PROFILES, id.value(), property));
+                ConfigPath cell = ConfigPath.of(PROFILES, id.value(), property);
+                if (valueOf(config, cell).isPresent()) {
+                    keys.add(cell);
                 }
             }
             return keys;
@@ -75,120 +68,52 @@ public final class SettingsValues {
         return List.of(field.key());
     }
 
-    private static Map<String, ProfileId> byValue(Map<ProfileId, ProfileSettings> profiles) {
-        Map<String, ProfileId> sorted = new TreeMap<>();
-        for (ProfileId id : profiles.keySet()) {
-            sorted.put(id.value(), id);
-        }
-        return sorted;
-    }
-
-    // profiles 는 셸 id → 값 객체(셸별 표), profiles.<id>.startDir 은 그 칸
-    private static Optional<JsonValue> profiles(AppConfig config, List<String> keys) {
-        if (keys.size() == 1) {
-            Map<String, JsonValue> rows = new LinkedHashMap<>();
-            for (Map.Entry<String, ProfileId> entry : byValue(config.profiles()).entrySet()) {
-                config.startDirOf(entry.getValue())
-                        .ifPresent(dir -> rows.put(entry.getKey(), new JsonValue.Obj(Map.of("startDir", text(dir)))));
+    // 없을 수 있는 키: 기본 셸 · 셸별 표와 그 칸 · prefix · 바꾼 키 · 도구 위치
+    private static Optional<JsonValue> optional(AppConfig config, List<String> keys) {
+        String first = keys.getFirst();
+        return switch (keys.size()) {
+            case 1 ->
+                switch (first) {
+                    case "defaultProfile" -> config.defaultProfile().map(id -> text(id.value()));
+                    case PROFILES -> profileTable(config);
+                    default -> Optional.empty();
+                };
+            case 2 ->
+                first.equals("keys") && keys.get(1).equals("prefix")
+                        ? config.keys().prefix().map(SettingsValues::text)
+                        : Optional.empty();
+            case 3 -> {
+                if (first.equals(PROFILES)
+                        && keys.get(2).equals(START_DIR)
+                        && !keys.get(1).isBlank()) {
+                    yield config.startDirOf(new ProfileId(keys.get(1))).map(SettingsValues::text);
+                }
+                if (first.equals("keys") && keys.get(1).equals("bindings")) {
+                    yield Optional.ofNullable(config.keys().bindings().get(keys.get(2)))
+                            .map(SettingsValues::text);
+                }
+                yield Optional.empty();
             }
-            return rows.isEmpty() ? Optional.empty() : Optional.of(new JsonValue.Obj(rows));
-        }
-        if (keys.size() == 3 && keys.get(2).equals("startDir") && !keys.get(1).isBlank()) {
-            return config.startDirOf(new ProfileId(keys.get(1))).map(SettingsValues::text);
-        }
-        return Optional.empty();
+            case 4 ->
+                first.equals("toolkit") && keys.get(1).equals("paths")
+                        ? toolkitPath(config.toolkit(), keys.get(2), keys.get(3))
+                        : Optional.empty();
+            default -> Optional.empty();
+        };
     }
 
-    private static Optional<JsonValue> appearance(AppearanceConfig appearance, List<String> keys) {
-        return leaf(
-                keys,
-                switch (second(keys)) {
-                    case "theme" -> text(appearance.theme().name());
-                    case "animations" -> text(appearance.animations().name());
-                    default -> null;
-                });
-    }
-
-    private static Optional<JsonValue> terminal(TerminalConfig terminal, List<String> keys) {
-        if (keys.size() == 3 && keys.get(1).equals("colorScheme")) {
-            return switch (keys.get(2)) {
-                case "dark" -> Optional.of(text(terminal.colorScheme().dark()));
-                case "light" -> Optional.of(text(terminal.colorScheme().light()));
-                default -> Optional.empty();
-            };
+    // 셸 id → {startDir: …}(셸별 표 항목의 값)
+    private static Optional<JsonValue> profileTable(AppConfig config) {
+        Map<String, JsonValue> rows = new LinkedHashMap<>();
+        for (Map.Entry<String, ProfileId> entry : byValue(config.profiles()).entrySet()) {
+            config.startDirOf(entry.getValue())
+                    .ifPresent(dir -> rows.put(entry.getKey(), new JsonValue.Obj(Map.of(START_DIR, text(dir)))));
         }
-        return leaf(
-                keys,
-                switch (second(keys)) {
-                    case "font" -> text(terminal.font());
-                    case "size" -> new JsonValue.Int(terminal.size());
-                    case "lineHeight" -> new JsonValue.Real(terminal.lineHeight());
-                    case "scrollback" -> new JsonValue.Int(terminal.scrollback());
-                    default -> null;
-                });
-    }
-
-    private static Optional<JsonValue> history(HistoryConfig history, List<String> keys) {
-        return leaf(
-                keys,
-                switch (second(keys)) {
-                    case "maxEntries" -> new JsonValue.Int(history.maxEntries());
-                    case "exclude" -> texts(history.exclude());
-                    default -> null;
-                });
-    }
-
-    private static Optional<JsonValue> monitor(MonitorConfig monitor, List<String> keys) {
-        if (keys.size() == 3 && keys.get(1).equals("thresholds")) {
-            return switch (keys.get(2)) {
-                case "cpu" -> Optional.of(new JsonValue.Real(monitor.cpu()));
-                case "cpuSustainSec" -> Optional.of(new JsonValue.Int(monitor.cpuSustainSec()));
-                case "memory" -> Optional.of(new JsonValue.Real(monitor.memory()));
-                case "disk" -> Optional.of(new JsonValue.Real(monitor.disk()));
-                default -> Optional.empty();
-            };
-        }
-        return leaf(
-                keys,
-                switch (second(keys)) {
-                    case "enabled" -> new JsonValue.Bool(monitor.enabled());
-                    case "intervalSec" -> new JsonValue.Int(monitor.intervalSec());
-                    case "items" -> {
-                        List<String> names = new ArrayList<>();
-                        for (MonitorItem item : monitor.items()) {
-                            names.add(item.name());
-                        }
-                        yield texts(names);
-                    }
-                    default -> null;
-                });
-    }
-
-    private static Optional<JsonValue> keys(KeyConfig keys, List<String> path) {
-        if (path.size() == 2 && path.get(1).equals("prefix")) {
-            return keys.prefix().map(SettingsValues::text);
-        }
-        if (path.size() == 3 && path.get(1).equals("bindings")) {
-            return Optional.ofNullable(keys.bindings().get(path.get(2))).map(SettingsValues::text);
-        }
-        return Optional.empty();
-    }
-
-    private static Optional<JsonValue> toolkit(ToolkitConfig toolkit, List<String> keys) {
-        if (keys.size() == 4 && keys.get(1).equals("paths")) {
-            return paths(toolkit, keys.get(2), keys.get(3));
-        }
-        return leaf(
-                keys,
-                switch (second(keys)) {
-                    case "providers" -> texts(toolkit.providers());
-                    case "importClaudeProjects" -> new JsonValue.Bool(toolkit.importClaudeProjects());
-                    default -> null;
-                });
+        return rows.isEmpty() ? Optional.empty() : Optional.of(new JsonValue.Obj(rows));
     }
 
     // 모든 환경의 값만 — 환경별 값은 JSON 으로 고친다
-    private static Optional<JsonValue> paths(ToolkitConfig toolkit, String provider, String name) {
+    private static Optional<JsonValue> toolkitPath(ToolkitConfig toolkit, String provider, String name) {
         for (Map.Entry<ProviderId, ProviderPaths> entry : toolkit.paths().entrySet()) {
             if (entry.getKey().value().equals(provider)) {
                 return Optional.ofNullable(entry.getValue().all().get(name)).map(setting -> switch (setting) {
@@ -200,17 +125,76 @@ public final class SettingsValues {
         return Optional.empty();
     }
 
-    private static String second(List<String> keys) {
-        return keys.size() == 2 ? keys.get(1) : "";
+    private static Map<String, ProfileId> byValue(Map<ProfileId, ProfileSettings> profiles) {
+        Map<String, ProfileId> sorted = new TreeMap<>();
+        for (ProfileId id : profiles.keySet()) {
+            sorted.put(id.value(), id);
+        }
+        return sorted;
     }
 
-    // 두 마디 키의 값. 값이 없는(null) 이름은 모르는 키다
-    private static Optional<JsonValue> leaf(List<String> keys, JsonValue value) {
-        return keys.size() == 2 ? Optional.ofNullable(value) : Optional.empty();
+    private static Map<ConfigPath, Function<AppConfig, JsonValue>> fixed() {
+        Map<ConfigPath, Function<AppConfig, JsonValue>> table = new LinkedHashMap<>();
+        table.put(ConfigPath.of("openPlacement"), c -> text(c.openPlacement().name()));
+        table.put(
+                ConfigPath.of("appearance", "theme"),
+                c -> text(c.appearance().theme().name()));
+        table.put(
+                ConfigPath.of("appearance", "animations"),
+                c -> text(c.appearance().animations().name()));
+        table.put(ConfigPath.of("terminal", "font"), c -> text(c.terminal().font()));
+        table.put(
+                ConfigPath.of("terminal", "size"),
+                c -> new JsonValue.Int(c.terminal().size()));
+        table.put(
+                ConfigPath.of("terminal", "lineHeight"),
+                c -> new JsonValue.Real(c.terminal().lineHeight()));
+        table.put(
+                ConfigPath.of("terminal", "scrollback"),
+                c -> new JsonValue.Int(c.terminal().scrollback()));
+        table.put(
+                ConfigPath.of("terminal", "colorScheme", "dark"),
+                c -> text(c.terminal().colorScheme().dark()));
+        table.put(
+                ConfigPath.of("terminal", "colorScheme", "light"),
+                c -> text(c.terminal().colorScheme().light()));
+        table.put(
+                ConfigPath.of("history", "maxEntries"),
+                c -> new JsonValue.Int(c.history().maxEntries()));
+        table.put(ConfigPath.of("history", "exclude"), c -> texts(c.history().exclude()));
+        table.put(
+                ConfigPath.of("monitor", "enabled"),
+                c -> new JsonValue.Bool(c.monitor().enabled()));
+        table.put(
+                ConfigPath.of("monitor", "intervalSec"),
+                c -> new JsonValue.Int(c.monitor().intervalSec()));
+        table.put(ConfigPath.of("monitor", "items"), c -> monitorItems(c.monitor()));
+        table.put(
+                ConfigPath.of("monitor", "thresholds", "cpu"),
+                c -> new JsonValue.Real(c.monitor().cpu()));
+        table.put(
+                ConfigPath.of("monitor", "thresholds", "cpuSustainSec"),
+                c -> new JsonValue.Int(c.monitor().cpuSustainSec()));
+        table.put(
+                ConfigPath.of("monitor", "thresholds", "memory"),
+                c -> new JsonValue.Real(c.monitor().memory()));
+        table.put(
+                ConfigPath.of("monitor", "thresholds", "disk"),
+                c -> new JsonValue.Real(c.monitor().disk()));
+        table.put(ConfigPath.of("toolkit", "providers"), c -> texts(c.toolkit().providers()));
+        table.put(
+                ConfigPath.of("toolkit", "importClaudeProjects"),
+                c -> new JsonValue.Bool(c.toolkit().importClaudeProjects()));
+        return Map.copyOf(table);
     }
 
-    private static Optional<JsonValue> only(List<String> keys, Optional<JsonValue> value) {
-        return keys.size() == 1 ? value : Optional.empty();
+    // 열거 순서(EnumSet 순서)
+    private static JsonValue monitorItems(MonitorConfig monitor) {
+        List<String> names = new ArrayList<>();
+        for (MonitorItem item : monitor.items()) {
+            names.add(item.name());
+        }
+        return texts(names);
     }
 
     private static JsonValue.Text text(String value) {
