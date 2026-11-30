@@ -29,7 +29,8 @@ public interface ChooseShellUseCase {
 
     /**
      * {@code shell} 을 기본 셸로 config.json 에 저장한다 — 다음에 여는 새 창(새 탭 등)부터 쓴다. 규칙은 {@link
-     * RememberDefaultProfileUseCase#remember} 와 같다(읽지 못하면 쓰지 않음, 같은 값이면 파일을 건드리지 않음, 주석은 사라진다 — ADR-0009).
+     * RememberDefaultProfileUseCase#remember} 와 같다(읽지 못하면 쓰지 않음, 같은 값이면 파일을 건드리지 않음, 다르면 {@code defaultProfile}
+     * 키 하나만 제자리에서 고쳐 주석 · 다른 키는 그대로 — ADR-0009 개정 #272).
      * 파일 I/O 로 블로킹되므로 EDT 에서 부르지 않는다.
      */
     Result<Remembered, ConfigError> makeDefault(ShellProfile shell);
