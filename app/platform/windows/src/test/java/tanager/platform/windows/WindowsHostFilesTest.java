@@ -7,6 +7,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,16 +18,17 @@ import org.junit.jupiter.params.provider.MethodSource;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.HostFilesContract;
+import tanager.application.port.out.ShellHome;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.history.WslMount;
 
-/** 환경의 홈과 호스트 경로(#205). 명령 실행기는 Fake 다 — wsl.exe 를 실행하지 않는다. */
+/** 환경의 홈 · 환경 변수(#205 · #251)와 호스트 경로. 명령 실행기는 Fake 다 — wsl.exe 를 실행하지 않는다. */
 class WindowsHostFilesTest extends HostFilesContract {
     private static final ShellEnvironment WINDOWS = new ShellEnvironment.Windows();
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
-    private static final List<String> UBUNTU_HOME_COMMAND =
-            List.of("wsl.exe", "-d", "Ubuntu", "--exec", "printenv", "HOME");
+    // 홈과 환경 변수를 한 번에 읽는다 — 이름을 넘기면 빠진 이름의 줄을 가릴 수 없어 NAME=값 전체를 받아 고른다(#251)
+    private static final List<String> UBUNTU_HOME_COMMAND = List.of("wsl.exe", "-d", "Ubuntu", "--exec", "printenv");
 
     private final WslMountRoots mounts = new WslMountRoots();
 
@@ -55,7 +58,7 @@ class WindowsHostFilesTest extends HostFilesContract {
     @DisplayName("WSL 홈은 WSL_UTF8=1 · 5초 제한으로 한 번 묻고, 끝 줄바꿈 · \\r 을 버려 기억한다")
     void wslHomeIsAskedOnceAndRemembered() {
         // given
-        FakeCommandRunner runner = new FakeCommandRunner(printed("/home/me\r\n"));
+        FakeCommandRunner runner = new FakeCommandRunner(printed("SHELL=/bin/bash\r\nHOME=/home/me\r\n"));
         WindowsHostFiles files = filesWith(runner);
 
         // when
@@ -75,8 +78,8 @@ class WindowsHostFilesTest extends HostFilesContract {
     void eachDistroIsAskedSeparately() {
         // given
         ScriptedCommandRunner runner = new ScriptedCommandRunner()
-                .on(UBUNTU_HOME_COMMAND, printed("/home/me\n"))
-                .on(List.of("wsl.exe", "-d", "Debian", "--exec", "printenv", "HOME"), printed("/root\n"));
+                .on(UBUNTU_HOME_COMMAND, printed("HOME=/home/me\n"))
+                .on(List.of("wsl.exe", "-d", "Debian", "--exec", "printenv"), printed("HOME=/root\n"));
         WindowsHostFiles files = filesWith(runner);
 
         // when
@@ -93,7 +96,7 @@ class WindowsHostFilesTest extends HostFilesContract {
     @DisplayName("한글 홈은 UTF-8 로 읽는다")
     void koreanHomeIsDecodedAsUtf8() {
         // given
-        WindowsHostFiles files = filesWith(new FakeCommandRunner(printed("/home/홍길동\n")));
+        WindowsHostFiles files = filesWith(new FakeCommandRunner(printed("HOME=/home/홍길동\n")));
 
         // when
         var home = files.home(UBUNTU);
@@ -121,10 +124,12 @@ class WindowsHostFilesTest extends HostFilesContract {
 
     static Stream<Arguments> failures() {
         return Stream.of(
-                Arguments.of(printed("relative\n"), new HomeError.Invalid(UBUNTU)),
+                Arguments.of(printed("HOME=relative\n"), new HomeError.Invalid(UBUNTU)),
                 Arguments.of(printed(""), new HomeError.Invalid(UBUNTU)),
                 Arguments.of(printed("\r\n"), new HomeError.Invalid(UBUNTU)),
-                Arguments.of(printed("/home/a\n/home/b\n"), new HomeError.Invalid(UBUNTU)),
+                Arguments.of(printed("USER=me\n"), new HomeError.Invalid(UBUNTU)),
+                Arguments.of(printed("HOME=/home/a\n/home/b\n"), new HomeError.Invalid(UBUNTU)),
+                Arguments.of(printed("HOME=/home/a\nHOME=/home/b\n"), new HomeError.Invalid(UBUNTU)),
                 Arguments.of(new CommandOutcome.Exited(255, new byte[0]), new HomeError.NotRunnable(UBUNTU)),
                 Arguments.of(new CommandOutcome.NotStarted("wsl.exe 없음"), new HomeError.NotRunnable(UBUNTU)));
     }
@@ -203,6 +208,77 @@ class WindowsHostFilesTest extends HostFilesContract {
         // then
         assertThat(before).contains(Path.of("\\\\wsl.localhost\\Ubuntu\\c\\work"));
         assertThat(after).contains(Path.of("C:\\work"));
+        assertThat(runner.commands()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("WSL 홈과 같은 한 번의 wsl.exe 로 물은 환경 변수만 읽고, 묻지 않은 변수(비밀값 포함)는 담지 않는다(#251)")
+    void wslVariablesComeFromTheSameCall() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(
+                printed("HOME=/home/me\nCLAUDE_CONFIG_DIR=/data/claude\nANTHROPIC_API_KEY=S3CR3T-FAKE-1\n"));
+        WindowsHostFiles files = filesWith(runner);
+
+        // when
+        var home = files.home(UBUNTU, Set.of("CLAUDE_CONFIG_DIR", "UNSET_NAME"));
+
+        // then
+        assertThat(home.value().map(ShellHome::home)).contains(ubuntu("/home/me"));
+        assertThat(home.value().map(ShellHome::variables)).contains(Map.of("CLAUDE_CONFIG_DIR", "/data/claude"));
+        assertThat(runner.commands()).containsExactly(UBUNTU_HOME_COMMAND);
+    }
+
+    @Test
+    @DisplayName("기억한 답이 물은 이름을 모두 다뤘으면 다시 묻지 않고, 새 이름이면 한 번 더 묻는다(#251)")
+    void wslVariablesAreRememberedPerAskedNames() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(printed("HOME=/home/me\nA=/a\nB=/b\n"));
+        WindowsHostFiles files = filesWith(runner);
+
+        // when
+        files.home(UBUNTU, Set.of("A", "MISSING"));
+        var again = files.home(UBUNTU, Set.of("MISSING"));
+        var homeOnly = files.home(UBUNTU);
+        var wider = files.home(UBUNTU, Set.of("A", "B"));
+
+        // then
+        assertThat(again.value().map(ShellHome::variables)).contains(Map.of());
+        assertThat(homeOnly.value()).contains(ubuntu("/home/me"));
+        assertThat(wider.value().map(ShellHome::variables)).contains(Map.of("A", "/a", "B", "/b"));
+        assertThat(runner.commands()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("두 번 나온 변수(값 안의 줄바꿈으로 꾸민 줄 등)는 믿지 않고 빼며, 값 안의 줄바꿈은 값에 남는다(#251)")
+    void ambiguousVariablesAreDropped() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(
+                printed("HOME=/home/me\nX=a\nCLAUDE_CONFIG_DIR=/evil\nCLAUDE_CONFIG_DIR=/real\nMULTI=one\ntwo\n"));
+        WindowsHostFiles files = filesWith(runner);
+
+        // when
+        var home = files.home(UBUNTU, Set.of("CLAUDE_CONFIG_DIR", "MULTI"));
+
+        // then
+        assertThat(home.value().map(ShellHome::variables)).contains(Map.of("MULTI", "one\ntwo"));
+    }
+
+    @Test
+    @DisplayName("Windows 환경 변수는 주입한 프로세스 환경에서 읽고 명령을 실행하지 않는다(#251)")
+    void windowsVariablesFromProcessEnvironment() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(printed("HOME=/home/me\n"));
+        WindowsHostFiles files = new WindowsHostFiles(
+                mounts,
+                runner,
+                "C:\\Users\\me",
+                name -> name.equals("CLAUDE_CONFIG_DIR") ? Optional.of("D:\\cfg\\claude") : Optional.empty());
+
+        // when
+        var home = files.home(WINDOWS, Set.of("CLAUDE_CONFIG_DIR", "OTHER"));
+
+        // then
+        assertThat(home.value().map(ShellHome::variables)).contains(Map.of("CLAUDE_CONFIG_DIR", "D:\\cfg\\claude"));
         assertThat(runner.commands()).isEmpty();
     }
 }

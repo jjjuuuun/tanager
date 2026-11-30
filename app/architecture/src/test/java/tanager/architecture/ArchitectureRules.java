@@ -252,6 +252,24 @@ final class ArchitectureRules {
                 .because("toolkit 어댑터는 사용자 설정 파일을 절대 쓰지 않는다(architecture.md, FR-TK-07)");
     }
 
+    /**
+     * toolkit 어댑터는 환경 종류({@code ShellEnvironment.Wsl} · {@code Windows})로 분기하지 않는다(#251, ADR-0019 개정). OS 마다 다른 도구 위치는
+     * 공급자 리소스의 위치 표(데이터)에 두고 {@code ShellEnvironment.family()} 로 찾는다 — macOS 를 더할 때 공급자 코드를 고치지 않게. 레코드 타입에
+     * 의존하는 것 자체(패턴 매칭 · instanceof · 생성)를 막는다.
+     */
+    static ArchRule toolkitAdaptersDoNotBranchOnEnvironmentKind(String base) {
+        return noClasses()
+                .that()
+                .resideInAPackage(base + ".adapter.toolkit..")
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("tanager.domain.history.ShellEnvironment$Wsl")
+                .orShould()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("tanager.domain.history.ShellEnvironment$Windows")
+                .because("OS 별 위치는 위치 표 데이터 + ShellEnvironment.family() 로 고른다(architecture.md, ADR-0019 개정)");
+    }
+
     /** domain.toolkit 은 domain 중 history · shared 만 안다(SDD §12) — 세션 · 레이아웃 · 작업 공간 · 모니터와 섞이지 않는다. */
     static ArchRule domainToolkitKnowsOnlyHistoryAndShared(String base) {
         return noClasses()

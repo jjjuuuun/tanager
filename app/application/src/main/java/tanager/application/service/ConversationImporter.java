@@ -1,7 +1,6 @@
 package tanager.application.service;
 
 import java.lang.System.Logger.Level;
-import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
@@ -19,10 +18,14 @@ import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConversationError;
+import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
+import tanager.application.port.out.PathSetting;
+import tanager.application.port.out.ShellHome;
+import tanager.application.port.out.ToolkitConfig;
 import tanager.application.state.AppState;
 import tanager.application.state.ConversationsCleared;
 import tanager.application.state.ConversationsScanned;
@@ -32,7 +35,6 @@ import tanager.application.state.StateActor;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
-import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
 
 /**
@@ -70,6 +72,7 @@ public final class ConversationImporter implements ImportConversationsUseCase {
     private final Map<ImportOrigin, Instant> readAt = new HashMap<>();
     private final Set<ImportOrigin> inFlight = new HashSet<>();
     private final Set<ImportOrigin> failed = new HashSet<>();
+    private Optional<ToolkitConfig> lastToolkit = Optional.empty();
 
     /**
      * 만들면서 {@code state} 의 이벤트를 구독한다. 셸 탐지 · 설정 · 이력 불러오기보다 먼저 만들어야 첫 계기를 놓치지 않는다.
@@ -118,16 +121,25 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         }
     }
 
-    // 꺼진 출처의 목록을 지우고 읽은 시각을 잊는다 — 다시 켜면 그 설정 변경에 바로 읽게
+    // 꺼진 출처의 목록을 지우고 읽은 시각을 잊는다 — 다시 켜면 그 설정 변경에 바로 읽게. 위치 지정이 바뀐 origin 도 잊어 새 위치로 곧 읽는다(#251)
     private void clearTurnedOff(AppConfig config) {
+        ToolkitConfig toolkit = config.toolkit();
         synchronized (monitor) {
-            readAt.keySet().removeIf(origin -> !config.toolkit().importsConversations(origin.source()));
+            Optional<ToolkitConfig> before = lastToolkit;
+            readAt.keySet()
+                    .removeIf(origin -> !toolkit.importsConversations(origin.source())
+                            || before.map(old -> moved(old, toolkit, origin)).orElse(false));
+            lastToolkit = Optional.of(toolkit);
         }
         for (ImportOrigin origin : state.snapshot().conversations().keySet()) {
             if (!config.toolkit().importsConversations(origin.source())) {
                 state.submit(new ConversationsCleared(Optional.of(origin)));
             }
         }
+    }
+
+    private static boolean moved(ToolkitConfig before, ToolkitConfig after, ImportOrigin origin) {
+        return !before.pathsFor(origin.source(), origin.env()).equals(after.pathsFor(origin.source(), origin.env()));
     }
 
     // 읽은 적 없는 origin, staleAfter 가 있으면 그만큼 지난 origin 도 맡긴다
@@ -153,7 +165,7 @@ public final class ConversationImporter implements ImportConversationsUseCase {
                             && BackgroundChecks.due(Optional.ofNullable(readAt.get(origin)), staleAfter, now)) {
                         inFlight.add(origin);
                         readAt.put(origin, now);
-                        due.add(new Read(source, origin, now));
+                        due.add(new Read(source, origin, now, config.toolkit().pathsFor(source.source(), env)));
                     }
                 }
             }
@@ -175,18 +187,21 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         return envs;
     }
 
-    private record Read(ConversationSource source, ImportOrigin origin, Instant at) {}
+    private record Read(ConversationSource source, ImportOrigin origin, Instant at, Map<String, PathSetting> paths) {}
 
     // I/O 스레드
     private void read(Read read) {
         try {
-            Optional<Path> home = home(read.origin().env());
+            ShellEnvironment env = read.origin().env();
+            Optional<ShellHome> home = home(env, read.source().variables());
             if (home.isEmpty()) {
                 return;
             }
+            ConversationQuery query = new ConversationQuery(
+                    env, home.get().home(), home.get().variables(), read.paths(), hostFiles::hostPath);
             Result<ConversationScan, ConversationError> result;
             try {
-                result = read.source().scan(read.origin().env(), home.get());
+                result = read.source().scan(query);
             } catch (RuntimeException e) {
                 LOG.log(
                         Level.ERROR,
@@ -206,11 +221,11 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         }
     }
 
-    // 홈(그 환경의 경로) → 이 앱이 열 경로. 모르면 empty — 읽은 시각은 남아 창 활성화 때 다시 해 본다
-    private Optional<Path> home(ShellEnvironment env) {
-        Result<WorkspacePath, HomeError> home;
+    // 홈(그 환경의 경로)과 원한 환경 변수. 홈을 모르거나 이 앱이 열 수 없으면 empty — 읽은 시각은 남아 창 활성화 때 다시 해 본다
+    private Optional<ShellHome> home(ShellEnvironment env, Set<String> variables) {
+        Result<ShellHome, HomeError> home;
         try {
-            home = hostFiles.home(env);
+            home = hostFiles.home(env, variables);
         } catch (RuntimeException e) {
             LOG.log(
                     Level.WARNING,
@@ -218,11 +233,12 @@ public final class ConversationImporter implements ImportConversationsUseCase {
                     e.getClass().getName());
             return Optional.empty();
         }
-        Optional<Path> host = home.value().flatMap(hostFiles::hostPath);
-        if (host.isEmpty()) {
+        Optional<ShellHome> known =
+                home.value().filter(h -> hostFiles.hostPath(h.home()).isPresent());
+        if (known.isEmpty()) {
             LOG.log(Level.INFO, "{0} 의 홈을 몰라 대화를 읽지 않는다 — 다음에 다시 해 본다", env);
         }
-        return host;
+        return known;
     }
 
     private void failed(Read read, ConversationError error) {

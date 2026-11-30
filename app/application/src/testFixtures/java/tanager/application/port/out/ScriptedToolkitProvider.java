@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.shared.Result;
@@ -25,6 +26,7 @@ public final class ScriptedToolkitProvider implements ToolkitProvider {
     private Optional<ScanStamp> stamp = Optional.empty();
     private Runnable duringScan = () -> {};
     private Optional<RuntimeException> failure = Optional.empty();
+    private Set<String> variables = Set.of();
 
     public ScriptedToolkitProvider(String id, Predicate<ShellEnvironment> supported) {
         this.id = new ProviderId(Objects.requireNonNull(id, "id"));
@@ -63,6 +65,17 @@ public final class ScriptedToolkitProvider implements ToolkitProvider {
     public synchronized ScriptedToolkitProvider throwing(RuntimeException e) {
         this.failure = Optional.of(Objects.requireNonNull(e, "e"));
         return this;
+    }
+
+    /** {@link #variables()} 가 돌려줄 환경 변수 이름. */
+    public synchronized ScriptedToolkitProvider withVariables(Set<String> names) {
+        this.variables = Set.copyOf(names);
+        return this;
+    }
+
+    @Override
+    public synchronized Set<String> variables() {
+        return variables;
     }
 
     @Override

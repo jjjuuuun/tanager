@@ -10,18 +10,22 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.AppEvent;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConversationError;
+import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.LoadedHistory;
+import tanager.application.port.out.PathSetting;
+import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.ScriptedConversationSource;
 import tanager.application.port.out.StoreAccess;
 import tanager.application.port.out.ToolkitConfig;
@@ -51,6 +55,7 @@ import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ProviderId;
 
 /**
  * 대화 가져오기의 계기 · 겹침 · 끄기 · 실패(FR-TK-09 · FR-MON-02, #215). 시간은 {@link FakeClock}, 실행은 {@link ManualExecutor} 로
@@ -478,6 +483,65 @@ class ConversationImporterTest {
         assertThat(events).contains(new AppEvent.ImportNotice(new AppEvent.ImportProblem.Unreadable(WIN_CLAUDE)));
     }
 
+    @Test
+    @DisplayName("공급자는 그 환경의 홈 · 원한 환경 변수 · 자기 위치 설정을 쿼리로 받는다(#251)")
+    void passesHomeVariablesAndPaths() {
+        // given
+        PathSetting projects = new PathSetting.Single("D:\\claude\\projects");
+        source.withVariables(Set.of("CLAUDE_CONFIG_DIR"));
+        hostFiles.withVariable(WIN, "CLAUDE_CONFIG_DIR", "D:\\claude").withVariable(WIN, "OTHER", "x");
+        start();
+        loadHistory();
+        settings(withToolkit(new ToolkitConfig(
+                List.of(),
+                true,
+                Map.of(new ProviderId("claude-code"), new ProviderPaths(Map.of("projectsDir", projects), Map.of())))));
+
+        // when
+        environmentsDetected();
+
+        // then
+        ConversationQuery query = source.queries().getFirst();
+        assertThat(query.env()).isEqualTo(WIN);
+        assertThat(query.home()).isEqualTo(WIN_HOME);
+        assertThat(query.variables()).containsExactlyEntriesOf(Map.of("CLAUDE_CONFIG_DIR", "D:\\claude"));
+        assertThat(query.paths()).containsExactlyEntriesOf(Map.of("projectsDir", projects));
+        assertThat(query.host().apply(WIN_HOME)).contains(Path.of("C:\\Users\\me"));
+        assertThat(hostFiles.variableRequests()).containsExactly(Set.of("CLAUDE_CONFIG_DIR"));
+    }
+
+    @Test
+    @DisplayName("위치 설정을 바꿔 저장하면 기다리지 않고 그 출처를 새 위치로 다시 읽는다(#251)")
+    void rereadsWhenPathsChange() {
+        // given
+        readyWithWindowsRead();
+        assertThat(scanned()).containsExactly(WIN);
+        PathSetting moved = new PathSetting.Single("D:\\claude");
+
+        // when
+        settings(withToolkit(new ToolkitConfig(
+                List.of(),
+                true,
+                Map.of(new ProviderId("claude-code"), new ProviderPaths(Map.of("userDir", moved), Map.of())))));
+
+        // then
+        assertThat(scanned()).containsExactly(WIN, WIN);
+        assertThat(source.queries().getLast().paths()).containsEntry("userDir", moved);
+    }
+
+    @Test
+    @DisplayName("위치 설정이 그대로인 설정 변경은 다시 읽지 않는다(#251)")
+    void doesNotRereadWhenPathsUnchanged() {
+        // given
+        readyWithWindowsRead();
+
+        // when
+        settings(withToolkit(new ToolkitConfig(List.of("claude-code"), true)));
+
+        // then
+        assertThat(scanned()).containsExactly(WIN);
+    }
+
     private static final class ThrowingSource implements ConversationSource {
         @Override
         public VisitSource source() {
@@ -490,7 +554,7 @@ class ConversationImporterTest {
         }
 
         @Override
-        public Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome) {
+        public Result<ConversationScan, ConversationError> scan(ConversationQuery query) {
             throw new IllegalStateException("고장 난 공급자");
         }
 

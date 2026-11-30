@@ -66,4 +66,19 @@ public abstract class HostFilesContract {
                 })
                 .doesNotThrowAnyException();
     }
+
+    @Test
+    @DisplayName("환경 변수와 함께 물어도 홈을 모르는 환경은 그 환경을 담은 오류다(#251)")
+    void unknownEnvironmentWithVariablesIsError() {
+        // given
+        HostFiles files = hostFiles();
+        ShellEnvironment env = unknownEnvironment();
+
+        // when
+        var home = files.home(env, java.util.Set.of("CLAUDE_CONFIG_DIR"));
+
+        // then
+        assertThat(home.error())
+                .hasValueSatisfying(error -> assertThat(error.env()).isEqualTo(env));
+    }
 }

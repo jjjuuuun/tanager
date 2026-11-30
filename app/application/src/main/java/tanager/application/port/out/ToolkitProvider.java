@@ -1,6 +1,8 @@
 package tanager.application.port.out;
 
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ProviderId;
@@ -13,6 +15,22 @@ public interface ToolkitProvider {
 
     /** 공급자 식별자(예 {@code claude-code}). 이 공급자가 돌려주는 항목의 {@code provider} 도 이 값이어야 한다. */
     ProviderId id();
+
+    /**
+     * 홈을 물을 때 같이 읽을 그 환경의 환경 변수 이름(#251, 예 {@code CLAUDE_CONFIG_DIR}). 값은 {@link ToolkitQuery#variables()} 로 온다.
+     * 기본은 없음.
+     */
+    default Set<String> variables() {
+        return Set.of();
+    }
+
+    /**
+     * 설정 {@code toolkit.paths.<id>} 에서 이 공급자가 읽는 키와 값 모양(#251). 저장소가 읽을 때 모르는 키 · 틀린 모양을 알린다. 기본은 없음(위치
+     * 지정을 받지 않는다).
+     */
+    default Map<String, PathSetting.Shape> pathKeys() {
+        return Map.of();
+    }
 
     /** 이 환경의 구성을 읽을 수 있는지. 순수 · 빠르다. */
     boolean supports(ShellEnvironment env);

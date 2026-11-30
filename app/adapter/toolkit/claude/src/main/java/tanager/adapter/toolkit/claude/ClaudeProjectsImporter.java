@@ -12,7 +12,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import tanager.application.port.out.ConversationError;
+import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.domain.history.ConversationId;
@@ -24,7 +26,9 @@ import tanager.domain.session.ShellLine;
 import tanager.domain.shared.Result;
 
 /**
- * Claude Code 의 대화 기록({@code ~/.claude/projects/<인코딩된 경로>/<세션ID>.jsonl})을 읽는다(FR-TK-09, ADR-0020). 폴더 이름의 인코딩은
+ * Claude Code 의 대화 기록({@code ~/.claude/projects/<인코딩된 경로>/<세션ID>.jsonl})을 읽는다(FR-TK-09, ADR-0020). 기록 폴더는 도구함과
+ * 같은 {@link ClaudeLocations} 로 정한다 — {@code CLAUDE_CONFIG_DIR} · 설정 {@code userDir} · {@code projectsDir} 로 옮길 수 있다(#251).
+ * 폴더 이름의 인코딩은
  * 되돌릴 수 없으므로 파일 안의 {@code cwd} 를 쓴다. 파일마다 앞부분({@link TranscriptHead#MAX_LINES} 줄 · {@link
  * TranscriptHead#MAX_BYTES} 바이트)만 읽고, 파일을 쓰지 않는다. 읽은 내용(요약 포함)은 로그에 남기지 않는다 — 로그는 파일 수 · 건너뛴 수 · 걸린
  * 시간뿐이다.
@@ -50,20 +54,49 @@ public final class ClaudeProjectsImporter implements ConversationSource {
         return VisitSource.CLAUDE_CODE;
     }
 
+    /** 위치 표가 모든 OS 계열의 위치를 가진다 — 환경 종류로 가리지 않는다(#251). */
     @Override
     public boolean supports(ShellEnvironment env) {
-        return switch (env) {
-            case ShellEnvironment.Windows _ -> true;
-            case ShellEnvironment.Wsl _ -> true;
-        };
+        Objects.requireNonNull(env, "env");
+        return true;
+    }
+
+    /** 위치 표가 쓰는 {@code CLAUDE_CONFIG_DIR}. */
+    @Override
+    public Set<String> variables() {
+        return ClaudePaths.environmentVariables();
     }
 
     @Override
-    public Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome) {
+    public Result<ConversationScan, ConversationError> scan(ConversationQuery query) {
+        Objects.requireNonNull(query, "query");
+        ClaudeLocations locations = ClaudeLocations.resolve(
+                query.env(), Optional.of(query.home()), query.variables(), query.paths(), query.host(), Files::exists);
+        if (!locations.ignored().isEmpty()) {
+            LOG.log(
+                    Level.INFO,
+                    "쓰지 못한 위치 설정을 빼고 대화 기록을 읽는다: {0}",
+                    locations.ignored().keySet());
+        }
+        Optional<Location> projects = locations.projectsDir();
+        if (projects.isEmpty()) {
+            return Result.err(new ConversationError.NoHistory());
+        }
+        return scanProjects(query.env(), projects.get().host());
+    }
+
+    /**
+     * 설정 · {@code CLAUDE_CONFIG_DIR} 없이 기본 위치({@code <홈>/.claude/projects} — 위치 표의 {@code projectsDir} 기본값, {@code
+     * ClaudePathsTest} 가 고정한다)를 앱이 읽을 홈 경로에서 바로 읽는다. #251 이전의 진입점이라 기존 시험이 그대로 쓴다.
+     */
+    Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome) {
         Objects.requireNonNull(env, "env");
-        Objects.requireNonNull(hostHome, "hostHome");
+        return scanProjects(env, hostHome.resolve(".claude").resolve("projects"));
+    }
+
+    // 그 환경의 projects 폴더(앱이 읽을 경로)에서 읽는다
+    private Result<ConversationScan, ConversationError> scanProjects(ShellEnvironment env, Path projects) {
         long started = System.nanoTime();
-        Path projects = hostHome.resolve(".claude").resolve("projects");
         if (!Files.isDirectory(projects)) {
             return Result.err(new ConversationError.NoHistory());
         }

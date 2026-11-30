@@ -375,4 +375,19 @@ class ArchitectureRulesSelfTest {
                 .anyMatch(d -> d.contains("KnowsLayout") && d.contains("domain.layout.Pane"))
                 .noneMatch(d -> d.contains("KnowsHistory"));
     }
+
+    @Test
+    @DisplayName("도구함 환경 분기 금지 규칙은 toolkit 어댑터가 ShellEnvironment.Wsl · Windows 로 가르는 것을 잡고 family() 는 허용한다")
+    void toolkitEnvironmentBranchRuleCatchesKindSwitch() {
+        // when
+        EvaluationResult result = ArchitectureRules.toolkitAdaptersDoNotBranchOnEnvironmentKind(FIXTURE)
+                .evaluate(fixtures);
+
+        // then
+        assertThat(result.hasViolation()).isTrue();
+        assertThat(result.getFailureReport().getDetails())
+                .anyMatch(d -> d.contains("BranchesOnEnvironment") && d.contains("ShellEnvironment$Wsl"))
+                .anyMatch(d -> d.contains("BranchesOnEnvironment") && d.contains("ShellEnvironment$Windows"))
+                .noneMatch(d -> d.contains("UsesFamily"));
+    }
 }

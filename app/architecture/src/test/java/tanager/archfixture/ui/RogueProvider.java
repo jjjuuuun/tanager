@@ -1,7 +1,7 @@
 package tanager.archfixture.ui;
 
-import java.nio.file.Path;
 import tanager.application.port.out.ConversationError;
+import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.domain.history.ConversationId;
@@ -23,7 +23,7 @@ public final class RogueProvider implements ConversationSource {
     }
 
     @Override
-    public Result<ConversationScan, ConversationError> scan(ShellEnvironment env, Path hostHome) {
+    public Result<ConversationScan, ConversationError> scan(ConversationQuery query) {
         return Result.err(new ConversationError.NoHistory());
     }
 

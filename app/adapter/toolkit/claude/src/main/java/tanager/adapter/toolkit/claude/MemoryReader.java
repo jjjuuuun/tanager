@@ -22,9 +22,19 @@ final class MemoryReader implements ClaudeReader {
             memory(out, ToolkitScope.LOCAL, base, LOCAL, LOCAL, Optional.empty());
         });
         for (ClaudeLayout.Root root : layout.roots()) {
-            // 프로젝트의 .claude/CLAUDE.md 는 같은 범위의 CLAUDE.md 와 나란히 보이므로 폴더 이름을 붙인다
-            String name = root.scope() == ToolkitScope.PROJECT ? ".claude/" + MEMORY : MEMORY;
-            memory(out, root.scope(), root.dir(), MEMORY, name, Optional.empty());
+            // 프로젝트의 .claude/CLAUDE.md 는 같은 범위의 CLAUDE.md 와 나란히 보이므로 폴더 이름을 붙인다. 더한 폴더는 설명에 경로를 단다
+            if (root.extra()) {
+                memory(
+                        out,
+                        root.scope(),
+                        root.dir(),
+                        MEMORY,
+                        MEMORY,
+                        Optional.of(root.dir().env().path()));
+            } else {
+                String name = root.scope() == ToolkitScope.PROJECT ? layout.projectDirName() + "/" + MEMORY : MEMORY;
+                memory(out, root.scope(), root.dir(), MEMORY, name, Optional.empty());
+            }
         }
         for (Location dir : layout.ancestors()) {
             Optional<String> where = Optional.of(dir.env().path());

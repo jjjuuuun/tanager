@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.atomic.AtomicReference;
@@ -18,6 +19,8 @@ import tanager.application.port.in.QueryToolkitUseCase.Freshness;
 import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.FakeScheduler;
 import tanager.application.port.out.HomeError;
+import tanager.application.port.out.PathSetting;
+import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.ScanStamp;
 import tanager.application.port.out.ScriptedToolkitProvider;
 import tanager.application.port.out.ToolkitConfig;
@@ -494,5 +497,80 @@ class ToolkitQueryServiceTest {
 
         // then
         assertThat(host).contains(Path.of("\\\\wsl.localhost\\Ubuntu\\home\\me\\.claude\\CLAUDE.md"));
+    }
+
+    @Test
+    @DisplayName("공급자가 원한 환경 변수를 홈과 같은 한 번의 물음으로 읽어 쿼리에 싣는다(#251)")
+    void passesRequestedVariablesFromTheSameHomeRequest() {
+        // given
+        hostFiles.withVariable(WIN, "CLAUDE_CONFIG_DIR", "D:\\cfg\\claude").withVariable(WIN, "OTHER", "x");
+        a.withVariables(Set.of("CLAUDE_CONFIG_DIR"));
+        b.withVariables(Set.of("B_HOME"));
+        ToolkitQueryService service = service(a, b);
+
+        // when
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+
+        // then
+        assertThat(hostFiles.homeRequests()).containsExactly(WIN);
+        assertThat(hostFiles.variableRequests()).containsExactly(Set.of("CLAUDE_CONFIG_DIR", "B_HOME"));
+        assertThat(a.scans().getFirst().variables())
+                .containsExactlyEntriesOf(Map.of("CLAUDE_CONFIG_DIR", "D:\\cfg\\claude"));
+        assertThat(b.scans().getFirst().variables()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("공급자는 설정 toolkit.paths 중 자기 id · 그 환경의 위치 지정을 쿼리로 받는다(#251)")
+    void passesProviderPathsForEnvironment() {
+        // given
+        PathSetting userDir = new PathSetting.Single("D:\\cfg\\claude");
+        config = new ToolkitConfig(
+                List.of(), true, Map.of(a.id(), new ProviderPaths(Map.of("userDir", userDir), Map.of())));
+        ToolkitQueryService service = service(a, b);
+
+        // when
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+
+        // then
+        assertThat(a.scans().getFirst().paths()).containsExactlyEntriesOf(Map.of("userDir", userDir));
+        assertThat(b.scans().getFirst().paths()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("위치 설정을 바꾸면 지문이 같아도 다음 조회는 캐시 없이 새 위치로 다시 scan 한다(#251)")
+    void rescansWhenPathsChanged() {
+        // given
+        a.withScan(scanOf(item(a.id(), "alpha"))).withStamp(Optional.of(STAMP_1));
+        ToolkitQueryService service = service(a);
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+        PathSetting moved = new PathSetting.Single("D:\\cfg\\claude");
+        config = new ToolkitConfig(
+                List.of(), true, Map.of(a.id(), new ProviderPaths(Map.of("userDir", moved), Map.of())));
+
+        // when
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+
+        // then
+        assertThat(a.scans()).hasSize(2);
+        assertThat(a.scans().getLast().paths()).containsEntry("userDir", moved);
+    }
+
+    @Test
+    @DisplayName("환경 변수 값이 바뀌어도 다음 조회는 다시 scan 한다(#251)")
+    void rescansWhenVariablesChanged() {
+        // given
+        a.withScan(scanOf(item(a.id(), "alpha")))
+                .withStamp(Optional.of(STAMP_1))
+                .withVariables(Set.of("V"));
+        hostFiles.withVariable(WIN, "V", "C:\\one");
+        ToolkitQueryService service = service(a);
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+        hostFiles.withVariable(WIN, "V", "C:\\two");
+
+        // when
+        queryNow(service, WORK, Freshness.REUSE_IF_UNCHANGED);
+
+        // then
+        assertThat(a.scans()).hasSize(2);
     }
 }

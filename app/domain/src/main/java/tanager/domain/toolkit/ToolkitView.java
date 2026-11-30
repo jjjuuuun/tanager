@@ -91,6 +91,7 @@ public record ToolkitView(WorkspacePath path, List<ToolkitItem> items, List<Tool
     private static Optional<ProviderId> providerOf(ToolkitWarning warning) {
         return switch (warning) {
             case ToolkitWarning.ProviderFailed failed -> Optional.of(failed.provider());
+            case ToolkitWarning.PathIgnored ignored -> Optional.of(ignored.provider());
             case ToolkitWarning.Unreadable _, ToolkitWarning.Malformed _, ToolkitWarning.HomeUnknown _ ->
                 Optional.empty();
         };
