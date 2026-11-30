@@ -113,6 +113,8 @@ import tanager.ui.layout.ShellMenu;
 import tanager.ui.measure.Measurement;
 import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Motion;
+import tanager.ui.palette.CommandPalette;
+import tanager.ui.palette.MenuCommands;
 import tanager.ui.pane.PaneController;
 import tanager.ui.sidebar.FindQuery;
 import tanager.ui.sidebar.SidebarPanel;
@@ -181,6 +183,8 @@ final class MainWindow {
     private final TabBar tabBar;
     // 가운데 찾기 상자(#255 · #273). 사이드바 폴더 찾기 칸을 품을 뿐 찾기 로직은 사이드바 것이다
     private final TitleSearch titleSearch;
+    // 명령 팔레트(#275): 찾기 상자가 > 로 시작하면 상자 아래에 메뉴 막대와 같은 명령 목록을 띄운다
+    private final CommandPalette palette;
     // 메뉴 막대(#273): 파일 · 편집 · 보기 · 터미널 · 도움말. 키는 Alt 를 혼자 눌렀다 뗄 때만 메뉴로 간다(MenuKeys)
     private final AppMenuBar menuBar;
     private MenuKeys menuKeys = MenuKeys.idle();
@@ -274,6 +278,10 @@ final class MainWindow {
         sidebar.onCollapse(this::toggleSidebar);
         this.titleSearch = new TitleSearch(sidebar.searchField(), keys.current());
         // > 로 시작하면 명령 팔레트(#275)가 이어받는다. 폴더 글자를 치면 사이드바가 접혀 있어도 펼친다
+        this.palette = new CommandPalette(
+                sidebar.searchField(),
+                List.of(() -> MenuCommands.of(menus(), AppMenus.gear(keys.current()), this::menuCommand)),
+                () -> focused().focus());
         titleSearch.onCommand(this::commandTyped);
         sidebar.searchField().getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -599,7 +607,7 @@ final class MainWindow {
         }
     }
 
-    // Ctrl+Shift+P(#275 의 자리): 찾기 상자를 > 로 연다. 팔레트 목록은 #275 가 commandTyped 에 단다
+    // Ctrl+Shift+P(#275): 찾기 상자를 > 로 연다 — 글자가 바뀌면 commandTyped 가 명령 목록을 띄운다
     private void openPalette() {
         titleSearch.expand();
         JTextField field = sidebar.searchField();
@@ -609,9 +617,9 @@ final class MainWindow {
         field.requestFocusInWindow();
     }
 
-    // 찾기 상자의 > 뒤 글자(#275 가 명령 팔레트 목록을 연다). 지금은 폴더 트리를 거르지 않을 뿐이다
+    // 찾기 상자의 > 뒤 글자(#275) — 명령 팔레트 목록을 열거나 다시 거른다. 폴더 트리는 거르지 않는다
     private void commandTyped(String text) {
-        LOG.log(System.Logger.Level.DEBUG, "명령 팔레트 입력 — 길이 {0}(목록은 아직 없다)", text.length());
+        palette.typed(text);
     }
 
     /**
