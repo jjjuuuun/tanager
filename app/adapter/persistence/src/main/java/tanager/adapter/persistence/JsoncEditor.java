@@ -154,22 +154,28 @@ final class JsoncEditor {
             Member last = object.members().getLast();
             String indent = lineIndent(last.keyStart());
             String member = memberText(keys, value, indent);
+            boolean trailingComma = last.comma().isPresent();
             if (isLineStart(last.keyStart())) {
-                // 한 줄에 키 하나 — 마지막 줄(같은 줄 주석까지) 다음 줄로 넣는다. 그 줄의 줄바꿈은 그대로 둔다.
-                // 끝 쉼표를 쓰지 않는 파일이면 쉼표는 마지막 값 바로 뒤(같은 줄 주석 앞)에 단다.
-                int tail = tailEnd(last);
-                int lineBreak = lineBreakAt(tail);
-                String line = indent + member + (last.comma().isPresent() ? "," : "");
-                int at = lineBreak > 0 ? tail + lineBreak : tail;
-                String inserted = lineBreak > 0 ? line + newline : newline + line;
-                int commaAt = last.comma().isPresent() ? at : last.value().end();
-                String comma = last.comma().isPresent() ? "" : ",";
-                return text.substring(0, commaAt) + comma + text.substring(commaAt, at) + inserted + text.substring(at);
+                return appendLine(last, indent + member + (trailingComma ? "," : ""));
             }
-            if (last.comma().isPresent()) {
+            if (trailingComma) {
                 return insertAt(last.comma().getAsInt() + 1, " " + member + ",");
             }
             return insertAt(last.value().end(), ", " + member);
+        }
+
+        // 한 줄에 키 하나 — 마지막 멤버의 줄(같은 줄 주석까지) 다음 줄로 넣는다. 그 줄의 줄바꿈은 그대로 둔다.
+        // 끝 쉼표를 쓰지 않는 파일이면 쉼표는 마지막 값 바로 뒤(같은 줄 주석 앞)에 단다.
+        private String appendLine(Member last, String line) {
+            int tail = tailEnd(last);
+            int lineBreak = lineBreakAt(tail);
+            int at = tail + lineBreak;
+            String inserted = lineBreak > 0 ? line + newline : newline + line;
+            if (last.comma().isPresent()) {
+                return insertAt(at, inserted);
+            }
+            int valueEnd = last.value().end();
+            return text.substring(0, valueEnd) + "," + text.substring(valueEnd, at) + inserted + text.substring(at);
         }
 
         private String insertIntoEmpty(Obj object, List<String> keys, JsonValue value) {
@@ -238,13 +244,18 @@ final class JsoncEditor {
                         ? cut(comma + 1, member.comma().getAsInt() + 1)
                         : cut(comma, member.value().end());
             }
-            int end = member.comma().isPresent()
-                    ? member.comma().getAsInt() + 1
-                    : member.value().end();
+            int end = afterMember(member);
             while (end < text.length() && isBlank(text.charAt(end))) {
                 end++;
             }
             return cut(member.keyStart(), end);
+        }
+
+        // 값 뒤 쉼표까지(쉼표가 없으면 값 끝)
+        private static int afterMember(Member member) {
+            return member.comma().isPresent()
+                    ? member.comma().getAsInt() + 1
+                    : member.value().end();
         }
 
         // ---- 줄 ----
@@ -303,9 +314,7 @@ final class JsoncEditor {
 
         // 멤버 뒤 쉼표와 같은 줄의 공백 · 주석까지. 줄바꿈 앞(CRLF 면 \r 앞)이나 다음 토큰 앞에서 멈춘다.
         private int tailEnd(Member member) {
-            int at = member.comma().isPresent()
-                    ? member.comma().getAsInt() + 1
-                    : member.value().end();
+            int at = afterMember(member);
             while (at < text.length()) {
                 if (isBlank(text.charAt(at))) {
                     at++;
