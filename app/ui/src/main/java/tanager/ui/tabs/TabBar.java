@@ -249,11 +249,15 @@ public final class TabBar {
 
     /** 지금 폭의 배치(테스트 · 그리기). */
     TabStrip.Row row() {
+        return TabStrip.layout(labels(), strip.getWidth(), this::textWidth);
+    }
+
+    private List<TabStrip.Label> labels() {
         List<TabStrip.Label> labels = new ArrayList<>();
         for (Entry entry : tabs) {
             labels.add(TabStrip.Label.of(entry.title()));
         }
-        return TabStrip.layout(labels, strip.getWidth(), this::textWidth);
+        return labels;
     }
 
     /** 스크롤 위치(내용 좌표). */
@@ -470,14 +474,9 @@ public final class TabBar {
     private final class Strip extends JComponent {
         @Override
         public Dimension getPreferredSize() {
-            List<TabStrip.Label> labels = new ArrayList<>();
-            for (Entry entry : tabs) {
-                labels.add(TabStrip.Label.of(entry.title()));
-            }
-            return new Dimension(
-                    TabStrip.layout(labels, Integer.MAX_VALUE, TabBar.this::textWidth)
-                            .preferredWidth(),
-                    HEIGHT);
+            int width = TabStrip.layout(labels(), Integer.MAX_VALUE, TabBar.this::textWidth)
+                    .preferredWidth();
+            return new Dimension(width, HEIGHT);
         }
 
         // 넘쳐도 탭 하나와 ‹ › + 는 들어가게

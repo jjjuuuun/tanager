@@ -436,7 +436,7 @@ final class MainWindow {
     private static <E> void logFailure(CompletionStage<Result<Workspace, E>> stage) {
         stage.whenComplete((result, failure) -> {
             if (failure != null) {
-                LOG.log(System.Logger.Level.WARNING, "레이아웃 조작이 예외로 끝났다", failure);
+                LOG.log(System.Logger.Level.WARNING, "레이아웃 · 탭 조작이 예외로 끝났다", failure);
             }
         });
     }
