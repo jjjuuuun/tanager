@@ -95,7 +95,7 @@ public final class Keymap {
     }
 
     /** 설정 파일에서 prefix 키를 부르는 이름. 문제 알림에 동작 id 자리로 쓴다. */
-    static final String PREFIX_ID = "keys.prefix";
+    public static final String PREFIX_ID = "keys.prefix";
 
     private final List<Binding> bindings;
     private final Optional<Key> prefix;

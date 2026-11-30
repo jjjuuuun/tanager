@@ -17,6 +17,7 @@ import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.AppEvents;
 import tanager.application.port.in.ApplyThemeUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
@@ -25,6 +26,7 @@ import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.ResumeConversationUseCase;
+import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
@@ -39,6 +41,7 @@ import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.measure.Measurement;
 import tanager.ui.motion.Motion;
+import tanager.ui.settings.SettingsWindow;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.JediTermColors;
 import tanager.ui.theme.SoftTheme;
@@ -56,7 +59,9 @@ public final class SwingUi {
      * EDT 에서 메인 창을 띄우고 {@code initial} 의 창마다 셸을 연다(기억한 셸이 없으면 셸 선택 화면). {@code events} 의 저장소 알림은 상태줄에 보인다.
      *
      * @param panes 창 닫기 · 포커스 · 분할 · 크기 · 줌 · 교환(키보드 · 마우스, #148)
-     * @param settings 지금 설정과 설정 파일 — "설정 열기"(Ctrl+,)가 연다(FR-CFG-03). 바뀐 설정은 {@code events} 의 SettingsChanged 로 온다
+     * @param settings 지금 설정 · 설정 파일 · 바로 적용(FR-CFG-03, #274). 바뀐 설정은 {@code events} 의 SettingsChanged 로 온다
+     * @param registry 설정 창(Ctrl+,, #274)이 화면을 만드는 섹션 · 항목 목록
+     * @param schemes 사용자 터미널 색 구성표 — 시작할 때 읽어 터미널 색에 쓰고, 설정 창이 가져온다(#274)
      * @param resources 상태줄 오른쪽의 리소스 표시(#187 · #188). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param missingPaths 창이 활성화되면 사라진 이력 경로를 다시 확인한다(FR-HIS-08, #186)
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
@@ -78,6 +83,8 @@ public final class SwingUi {
             PaneCommands panes,
             OpenPaneUseCase open,
             SettingsUseCase settings,
+            SettingsRegistry registry,
+            ColorSchemesUseCase schemes,
             AppEvents events,
             WatchResourcesUseCase resources,
             CheckMissingPathsUseCase missingPaths,
@@ -98,6 +105,9 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
+        // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
+        AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
+        AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
         events.subscribeOnUi(event -> {
             // 창 배치는 StateActor 가 정하고 화면은 따라 그린다(#89). 마지막 창이 닫히면 앱을 끝낸다
             if (event instanceof AppEvent.LayoutChanged(Workspace workspace)) {
@@ -110,6 +120,8 @@ public final class SwingUi {
             if (event instanceof AppEvent.SettingsChanged(AppConfig config)) {
                 latestSettings.set(config);
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.settingsChanged(config));
+                Optional.ofNullable(liveSchemes.get()).ifPresent(live -> live.settingsChanged(config.terminal()));
+                Optional.ofNullable(settingsWindow.get()).ifPresent(window -> window.settingsChanged(config));
             }
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
@@ -137,6 +149,16 @@ public final class SwingUi {
                 return;
             }
             TerminalSettings terminal = new TerminalSettings(fonts, JediTermColors.of(startTheme));
+            // 고른 색 구성표는 지금 깔린 테마 기준이다 — 테마는 아래에서 만든다
+            AtomicReference<LiveTheme> themeShown = new AtomicReference<>();
+            LiveSchemes terminalSchemes = new LiveSchemes(
+                    terminal,
+                    () -> Optional.ofNullable(themeShown.get())
+                            .map(LiveTheme::current)
+                            .orElse(startTheme));
+            liveSchemes.set(terminalSchemes);
+            Optional.ofNullable(latestSettings.get())
+                    .ifPresent(config -> terminalSchemes.settingsChanged(config.terminal()));
             // 전환을 시작할 때마다 지금 값을 읽는다 — 실행 중 바뀐 OS · 설정을 다시 시작하지 않고 따른다(#249)
             Supplier<Motion> motion =
                     () -> Motion.fromTheme(appearance.current().animations());
@@ -165,6 +187,22 @@ public final class SwingUi {
                     measurement);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
+            SettingsWindow settingsFrame = new SettingsWindow(
+                    new SettingsWindow.Services(
+                            registry,
+                            settings,
+                            schemes,
+                            profiles,
+                            window::openSettingsFile,
+                            terminalSchemes::preview,
+                            terminalSchemes::userSchemes,
+                            background,
+                            SwingUtilities::invokeLater),
+                    window.frame());
+            settingsWindow.set(settingsFrame);
+            Optional.ofNullable(latestSettings.get()).ifPresent(settingsFrame::settingsChanged);
+            window.settingsWindow(settingsFrame::show);
+            settingsFrame.loadSchemes();
             window.show(warnings);
             measurement.start();
             inbox.attach(window::notify);
@@ -174,7 +212,9 @@ public final class SwingUi {
                     terminal,
                     new SnapshotFade(),
                     () -> List.<Component>of(Window.getWindows()),
-                    window::themeChanged);
+                    window::themeChanged,
+                    terminalSchemes::colorsFor);
+            themeShown.set(theme);
             appearance.subscribe(theme::apply);
             theme.apply(appearance.current());
             window.whenActivated(appearance::refresh);

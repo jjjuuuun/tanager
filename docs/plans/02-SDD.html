@@ -509,8 +509,8 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>사이드바 / 도구함 토글</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td><td>—</td></tr>
 <tr><td>폴더 찾기 (제목 표시줄 가운데 찾기 상자, #255 · 창 구성 A — 사이드바에는 찾기 칸이 없다)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td><td>—</td></tr>
 <tr><td>명령 팔레트 (찾기 상자를 <code>&gt;</code> 를 넣은 채 연다, #275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td><kbd>:</kbd></td></tr>
-<tr><td>설정 창 (#274 — 지금은 config.json 을 연다)</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td>—</td></tr>
 <tr><td>폴더에서 열기… (가운데 찾기 상자로 가서 고른 폴더를 연다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> ✱</td><td>—</td></tr>
+<tr><td>설정 창 (#274 — 이미 열려 있으면 앞으로. config.json 열기는 <code>settings.openJson</code>)</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td>—</td></tr>
 <tr><td>터미널 글자 크게 / 작게 / 원래 크기 (임시 배율 — 설정의 <code>terminal.size</code> 는 바꾸지 않는다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>—</td></tr>
 </table></div>
 <p class="small muted">셸·에디터가 쓰는 키(<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd> 등)는 기본 바인딩에 쓰지 않는다. 설정에서 바꿀 때 충돌을 검사한다(FR-CFG-01).</p>
@@ -598,6 +598,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>상태 (이력 · 작업 공간 · 창)</td><td><code>%APPDATA%\Tanager\state.json</code> (+ <code>.bak</code>)</td><td><code>~/Library/Application Support/Tanager/state.json</code></td></tr>
 <tr><td>설정 (프로파일 · 키 · 글꼴)</td><td><code>%APPDATA%\Tanager\config.json</code></td><td><code>~/Library/Application Support/Tanager/config.json</code></td></tr>
 <tr><td>셸 통합 스크립트</td><td><code>%APPDATA%\Tanager\shell-integration\</code></td><td><code>~/Library/Application Support/Tanager/shell-integration/</code></td></tr>
+<tr><td>터미널 색 구성표 (가져온 것, #274)</td><td><code>%APPDATA%\Tanager\schemes\&lt;id&gt;.json</code></td><td><code>~/Library/Application Support/Tanager/schemes/</code></td></tr>
 <tr><td>로그</td><td><code>%LOCALAPPDATA%\Tanager\logs\</code></td><td><code>~/Library/Logs/Tanager/</code></td></tr>
 </table></div>
 <h3>9.2 state.json (schemaVersion 2)</h3>
@@ -667,7 +668,8 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
                    &quot;projectDirName&quot;: &quot;.claude&quot;,                     // 프로젝트 범위 폴더 이름
                    &quot;extraProjectDirs&quot;: [&quot;/shared/team-claude&quot;] } } },   // 프로젝트 범위로 더 읽을 폴더
   &quot;appearance&quot;: { &quot;theme&quot;: &quot;SYSTEM&quot;, &quot;animations&quot;: &quot;AUTO&quot;, &quot;cornerRadius&quot;: 8 },   // SYSTEM | DARK | LIGHT · AUTO | ON | OFF · cornerRadius 는 읽지 않음(테마 토큰)
-  &quot;terminal&quot;: { &quot;font&quot;: &quot;D2Coding&quot;, &quot;size&quot;: 14, &quot;lineHeight&quot;: 1.2, &quot;scrollback&quot;: 10000 },   // size 8~32 · lineHeight 1.0~2.0 · scrollback 0~100000
+  &quot;terminal&quot;: { &quot;font&quot;: &quot;D2Coding&quot;, &quot;size&quot;: 14, &quot;lineHeight&quot;: 1.2, &quot;scrollback&quot;: 10000,   // size 8~32 · lineHeight 1.0~2.0 · scrollback 0~100000
+                &quot;colorScheme&quot;: { &quot;dark&quot;: &quot;soft-midnight&quot;, &quot;light&quot;: &quot;soft-paper&quot; } },   // 테마마다 쓸 터미널 색 구성표 id(#274)
   &quot;layout&quot;: { &quot;dividerHitPx&quot;: 6, &quot;minPane&quot;: { &quot;cols&quot;: 20, &quot;rows&quot;: 5 } },
   &quot;monitor&quot;: { &quot;enabled&quot;: true, &quot;intervalSec&quot;: 2, &quot;items&quot;: [&quot;CPU&quot;, &quot;MEMORY&quot;, &quot;DISK&quot;, &quot;WSL&quot;],
                &quot;thresholds&quot;: { &quot;cpu&quot;: 0.90, &quot;cpuSustainSec&quot;: 10, &quot;memory&quot;: 0.85, &quot;disk&quot;: 0.90 } },   // intervalSec 1~10 · 임계값 0 초과 1 이하 · cpuSustainSec ≥ 1
@@ -685,7 +687,10 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <li>키 경로는 이름 조각 목록이다(<code>profiles</code> › <code>wsl:Ubuntu-24.04</code> › <code>startDir</code> — 조각 안에 <code>.</code> 이 있을 수 있다). 설정 창 항목의 key 가 곧 이 경로이고, 마우스를 올리면 툴팁에 <code>appearance.theme</code> 처럼 보인다.</li>
 <li>쓴 뒤의 반영은 아래 "즉시 반영"과 같은 길이다(감시 → 다시 읽기 → <code>SettingsChanged</code>). 설정 창도 이 이벤트로 화면을 맞춘다.</li>
 <li>#272 전(지금): 앱이 쓰는 키는 <code>schemaVersion</code> · <code>defaultProfile</code> · <code>profiles.&lt;id&gt;.startDir</code> 뿐이고, 쓰면 주석 · BOM 이 사라진다. #272 에서 이 쓰기도 위 방식으로 옮긴다.</li>
-<li>설정 창이 더할 키: 터미널 색 구성표 <code>terminal.colorScheme.dark</code> · <code>.light</code>(시안의 이름, 기본 <code>soft-midnight</code> 등). 이름 · 기본값은 #274 에서 정하고 위 예시에 넣는다. 필드를 더하는 것이라 schemaVersion 은 1 그대로다.</li>
+<li>터미널 색 구성표(#274): <code>terminal.colorScheme.dark</code> · <code>.light</code> — 다크 · 라이트 테마에서 터미널에 쓸 구성표 id. 기본은 들어 있는 두 구성표 <code>soft-midnight</code>(소프트 다크 테마의 터미널 색) · <code>soft-paper</code>(소프트 라이트 테마의 터미널 색)이고, 다크 테마에 <code>soft-paper</code> 를 골라도 된다. id 형식(<code>[a-z0-9][a-z0-9-]{0,63}</code>)이 아니면 그 테마만 기본값 + <code>INVALID_SCHEME_ID</code> 경고. 그 id 의 구성표가 없으면(지운 파일 등) 그 테마의 원래 터미널 색을 쓴다. 바꾸면 열린 터미널에 바로 쓴다(#185 와 같은 길). 필드를 더한 것이라 schemaVersion 은 1 그대로다.
+<ul>
+<li>가져온 구성표는 §9.1 의 <code>schemes\&lt;id&gt;.json</code> 이다. 설정 창 "구성표 가져오기…"가 고른 .json 을 읽어 보고 맞을 때만 원본 그대로 복사한다(64KB 이하, 데이터로만 읽고 실행하지 않음). 모양: <code>{ "name": "Soft Dusk", "kind": "dark"|"light", "foreground": "#RRGGBB", "background": "#RRGGBB", "cursor": "#RRGGBB"(없으면 글자색), "selection": "#RRGGBB", "ansi": [16색], "id": "dusk"(없으면 파일 이름에서) }</code>. 주석 · 끝 쉼표는 config.json 처럼 받는다. 들어 있는 두 id 는 쓸 수 없다.</li>
+</ul></li>
 </ul></li>
 <li>즉시 반영(FR-CFG-03): appData 폴더를 감시해 config.json 의 만들기 · 수정 · 이름 바꿔 넣기를 300ms 모아 다시 읽는다. 바뀌었으면 <code>SettingsChanged</code>, 같으면 이벤트 없음, 읽지 못하면 이전 설정을 그대로 쓰고 상태줄에 알린다. 시작할 때도 같은 길로 한 번 나간다.</li>
 </ul>

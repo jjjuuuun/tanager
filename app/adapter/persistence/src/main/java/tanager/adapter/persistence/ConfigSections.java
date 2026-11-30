@@ -22,6 +22,7 @@ import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.TerminalConfig;
+import tanager.application.port.out.TerminalScheme;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.domain.history.PathPattern;
@@ -91,8 +92,29 @@ final class ConfigSections {
                                 "scrollback",
                                 TerminalConfig.MIN_SCROLLBACK,
                                 TerminalConfig.MAX_SCROLLBACK,
-                                defaults.scrollback())))
+                                defaults.scrollback()),
+                        colorSchemes(s.get("colorScheme"))))
                 .orElse(defaults);
+    }
+
+    // 테마마다 따로 본다 — 틀린 쪽만 기본값(#274). 그 id 의 구성표가 있는지는 화면이 본다(없으면 테마의 기본 구성표)
+    private TerminalConfig.ColorSchemes colorSchemes(JsonNode node) {
+        TerminalConfig.ColorSchemes defaults = TerminalConfig.ColorSchemes.defaults();
+        return section(node, "terminal.colorScheme")
+                .map(s -> new TerminalConfig.ColorSchemes(
+                        schemeId(s.get("dark"), "terminal.colorScheme.dark").orElse(defaults.dark()),
+                        schemeId(s.get("light"), "terminal.colorScheme.light").orElse(defaults.light())))
+                .orElse(defaults);
+    }
+
+    private Optional<String> schemeId(JsonNode node, String key) {
+        return nonBlankString(node, key).filter(raw -> {
+            boolean id = TerminalScheme.isId(raw);
+            if (!id) {
+                ignore(key, IgnoredReason.INVALID_SCHEME_ID);
+            }
+            return id;
+        });
     }
 
     HistoryConfig history(JsonNode node) {

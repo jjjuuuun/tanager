@@ -1,0 +1,262 @@
+package tanager.ui.settings;
+
+import java.awt.Component;
+import java.awt.Dimension;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.Executor;
+import java.util.function.Consumer;
+import javax.swing.AbstractAction;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JOptionPane;
+import javax.swing.KeyStroke;
+import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import tanager.application.port.in.ColorSchemesUseCase;
+import tanager.application.port.in.ListProfilesUseCase;
+import tanager.application.port.in.SettingsRegistry;
+import tanager.application.port.in.SettingsUseCase;
+import tanager.application.port.in.SettingsUseCase.SettingsChange;
+import tanager.application.port.out.AppConfig;
+import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.JsonValue;
+import tanager.application.port.out.SchemeImportError;
+import tanager.application.port.out.TerminalScheme;
+import tanager.domain.session.ShellProfile;
+import tanager.domain.shared.Result;
+import tanager.ui.brand.AppIcon;
+import tanager.ui.i18n.Msg;
+import tanager.ui.i18n.NoticeText;
+
+/**
+ * 설정 창 S1(#274, ADR-0006 개정): 모달이 아닌 별도 창 900×640(최소 720×480). 한 번 만든 창을 닫으면 숨기기만 해서 앱이 도는 동안 마지막 크기 · 자리를
+ * 기억하고, 이미 열려 있으면 앞으로 가져온다. 바꾼 값은 백그라운드에서 바로 config.json 에 쓴다({@link SettingsUseCase#change}) — 반영은 다른 길과 같이
+ * {@code SettingsChanged} 로 온다. EDT 에서만 쓴다.
+ */
+public final class SettingsWindow {
+    private static final System.Logger LOG = System.getLogger(SettingsWindow.class.getName());
+    private static final int WIDTH = 900;
+    private static final int HEIGHT = 640;
+    private static final int MIN_WIDTH = 720;
+    private static final int MIN_HEIGHT = 480;
+    private static final String FIND = "tanager.settings.find";
+
+    /** 창이 밖에서 받는 것들. */
+    public record Services(
+            SettingsRegistry registry,
+            SettingsUseCase settings,
+            ColorSchemesUseCase schemes,
+            ListProfilesUseCase profiles,
+            Runnable openJson,
+            Consumer<Optional<String>> preview,
+            Consumer<List<TerminalScheme>> schemesLoaded,
+            Executor background,
+            Executor ui) {
+        public Services {
+            Objects.requireNonNull(registry, "registry");
+            Objects.requireNonNull(settings, "settings");
+            Objects.requireNonNull(schemes, "schemes");
+            Objects.requireNonNull(profiles, "profiles");
+            Objects.requireNonNull(openJson, "openJson");
+            Objects.requireNonNull(preview, "preview");
+            Objects.requireNonNull(schemesLoaded, "schemesLoaded");
+            Objects.requireNonNull(background, "background");
+            Objects.requireNonNull(ui, "ui");
+        }
+    }
+
+    private final Services services;
+    private final Component owner;
+    private final SettingsText text = SettingsText.of(Locale.getDefault(Locale.Category.DISPLAY));
+    private Optional<JFrame> frame = Optional.empty();
+    private Optional<SettingsPanel> panel = Optional.empty();
+    private AppConfig latest;
+    private List<TerminalScheme> schemes = List.of();
+
+    /** @param owner 처음 띄울 때 가운데에 둘 창(메인 창) */
+    public SettingsWindow(Services services, Component owner) {
+        this.services = Objects.requireNonNull(services, "services");
+        this.owner = Objects.requireNonNull(owner, "owner");
+        this.latest = services.settings().current();
+    }
+
+    /** 창을 띄운다. 이미 열려 있으면 앞으로 가져온다(같은 창 하나). */
+    public void show() {
+        JFrame window = frame.orElseGet(this::create);
+        if (!window.isVisible()) {
+            window.setVisible(true);
+        }
+        if ((window.getExtendedState() & JFrame.ICONIFIED) != 0) {
+            window.setExtendedState(window.getExtendedState() & ~JFrame.ICONIFIED);
+        }
+        window.toFront();
+        window.requestFocus();
+    }
+
+    /** 설정이 (다시) 읽혔다. 창이 아직 없으면 값만 들고 있다. */
+    public void settingsChanged(AppConfig config) {
+        latest = Objects.requireNonNull(config, "config");
+        panel.ifPresent(p -> p.configChanged(config));
+    }
+
+    /** 사용자 구성표를 백그라운드에서 읽어 터미널 색 · 카드에 넣는다. 시작할 때 한 번, 가져온 뒤 다시 부른다. */
+    public void loadSchemes() {
+        services.background().execute(() -> {
+            List<TerminalScheme> found;
+            try {
+                found = services.schemes().userSchemes();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "사용자 색 구성표를 읽지 못했다", e);
+                found = List.of();
+            }
+            List<TerminalScheme> loaded = found;
+            services.ui().execute(() -> {
+                schemes = loaded;
+                services.schemesLoaded().accept(loaded);
+                panel.ifPresent(p -> p.schemesChanged(loaded));
+            });
+        });
+    }
+
+    private JFrame create() {
+        SettingsPanel content = new SettingsPanel(services.registry(), text, new WindowHost(), latest);
+        content.schemesChanged(schemes);
+        JFrame window = new JFrame(Msg.SETTINGS_WINDOW_TITLE.text());
+        window.setIconImages(AppIcon.images());
+        window.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
+        window.setContentPane(content.component());
+        window.setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
+        window.setSize(WIDTH, HEIGHT);
+        window.setLocationRelativeTo(owner);
+        content.onClose(() -> window.setVisible(false));
+        JComponent root = window.getRootPane();
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_F, InputEvent.CTRL_DOWN_MASK), FIND);
+        root.getActionMap().put(FIND, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                content.focusSearch();
+            }
+        });
+        frame = Optional.of(window);
+        panel = Optional.of(content);
+        loadShells(content);
+        return window;
+    }
+
+    private void loadShells(SettingsPanel content) {
+        services.background().execute(() -> {
+            List<ShellProfile> shells;
+            try {
+                shells = services.profiles().list();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "셸 목록을 읽지 못했다 — 설정 창의 셸 칸이 비어 보인다", e);
+                shells = List.of();
+            }
+            List<ShellProfile> found = shells;
+            services.ui().execute(() -> content.shellsChanged(found));
+        });
+    }
+
+    private static String reason(SchemeImportError error) {
+        return switch (error) {
+            case SchemeImportError.Unreadable unreadable -> Msg.SETTINGS_WINDOW_SCHEME_UNREADABLE.text();
+            case SchemeImportError.TooLarge large -> Msg.SETTINGS_WINDOW_SCHEME_TOO_LARGE.text();
+            case SchemeImportError.Invalid(SchemeImportError.Problem problem, String detail) ->
+                Msg.SETTINGS_WINDOW_SCHEME_FORMAT.text(detail);
+            case SchemeImportError.Reserved(String id) -> Msg.SETTINGS_WINDOW_SCHEME_RESERVED.text(id);
+            case SchemeImportError.WriteFailed failed -> Msg.SETTINGS_WINDOW_SCHEME_WRITE.text();
+        };
+    }
+
+    private final class WindowHost implements SettingsPanel.Host {
+        @Override
+        public void write(Map<ConfigPath, Optional<JsonValue>> changes) {
+            Map<ConfigPath, Optional<JsonValue>> wanted = Map.copyOf(changes);
+            services.background().execute(() -> {
+                Result<SettingsChange, ConfigError> result;
+                try {
+                    result = services.settings().change(wanted);
+                } catch (RuntimeException e) {
+                    LOG.log(System.Logger.Level.ERROR, "설정을 쓰다 예외가 났다", e);
+                    result = Result.err(new ConfigError.WriteFailed(e.toString()));
+                }
+                Result<SettingsChange, ConfigError> done = result;
+                services.ui()
+                        .execute(() -> panel.ifPresent(p -> done.fold(
+                                change -> {
+                                    p.written(change.warnings());
+                                    return true;
+                                },
+                                error -> {
+                                    p.failed(NoticeText.DEFAULT.of(error));
+                                    return false;
+                                })));
+            });
+        }
+
+        @Override
+        public void openJson() {
+            services.openJson().run();
+        }
+
+        @Override
+        public void importScheme(Component parent) {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileFilter(new FileNameExtensionFilter(Msg.SETTINGS_WINDOW_SCHEME_FILES.text(), "json"));
+            if (chooser.showOpenDialog(parent) != JFileChooser.APPROVE_OPTION) {
+                return;
+            }
+            Path file = chooser.getSelectedFile().toPath();
+            services.background().execute(() -> {
+                Result<TerminalScheme, SchemeImportError> result =
+                        services.schemes().importScheme(file);
+                services.ui()
+                        .execute(() -> panel.ifPresent(p -> result.fold(
+                                scheme -> {
+                                    p.notice(Msg.SETTINGS_WINDOW_SCHEME_IMPORTED.text(scheme.name()));
+                                    loadSchemes();
+                                    return true;
+                                },
+                                error -> {
+                                    LOG.log(System.Logger.Level.INFO, "구성표를 가져오지 못했다: {0}", error.describe());
+                                    p.notice(Msg.SETTINGS_WINDOW_SCHEME_FAILED.text(reason(error)));
+                                    return false;
+                                })));
+            });
+        }
+
+        @Override
+        public void preview(Optional<String> schemeId) {
+            services.preview().accept(schemeId);
+        }
+
+        @Override
+        public boolean confirmReset(Component parent, String section, int count) {
+            return JOptionPane.showConfirmDialog(
+                            parent,
+                            Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
+                            Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
+                            JOptionPane.OK_CANCEL_OPTION)
+                    == JOptionPane.OK_OPTION;
+        }
+
+        @Override
+        public Optional<Path> chooseFolder(Component parent) {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+            return chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION
+                    ? Optional.of(chooser.getSelectedFile().toPath())
+                    : Optional.empty();
+        }
+    }
+}
