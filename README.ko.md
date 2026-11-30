@@ -1,5 +1,7 @@
 # Tanager
 
+<img src="docs/brand/tanager-logo.svg" width="96" height="96" alt="Tanager 로고">
+
 [English](README.md) | **한국어**
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)

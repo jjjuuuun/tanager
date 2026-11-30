@@ -1,4 +1,6 @@
 // 실행 모듈(app/bootstrap): application 실행 + jpackage app-image(jlink 로 필요한 모듈만)
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -160,12 +162,39 @@ val prepareAppContent = tasks.register<Sync>("prepareAppContent") {
     into(appContentDir)
 }
 
+// 앱 아이콘(#114): ui 의 BrandExport 가 로고 Y6 를 Java2D 로 그려 tanager.ico(16 ~ 256, 8가지) 와 크기별 PNG 를 만든다 — 창 아이콘
+// (Window.setIconImages)과 같은 그림이다. 네트워크 · 외부 도구 없이 빌드할 때마다 만들고 생성물은 저장소에 넣지 않는다.
+// 원본은 docs/brand/*.svg 이고 같은 경로 글자를 쓰는 Java 코드(LogoArt)와 BrandSvgTest 가 대조한다
+val appIconDir = layout.buildDirectory.dir("app-icon")
+val mainRuntimeClasspath = the<SourceSetContainer>()["main"].runtimeClasspath
+val appIcon = tasks.register<JavaExec>("appIcon") {
+    group = "distribution"
+    description = "로고 Y6 로 Windows 아이콘(tanager.ico)과 크기별 PNG 를 만든다"
+    classpath = mainRuntimeClasspath
+    mainClass = "tanager.ui.brand.BrandExport"
+    javaLauncher = launcher
+    jvmArgs("-Djava.awt.headless=true")
+    val dir = appIconDir.map { it.asFile.path }
+    argumentProviders.add(CommandLineArgumentProvider { listOf(dir.get()) })
+    outputs.dir(appIconDir)
+}
+
+// jpackage --icon: Windows 는 .ico, Linux 는 PNG. macOS(.icns)는 M7 에서 — 그때까지 기본 아이콘
+fun jpackageIcon(): File? {
+    val os = System.getProperty("os.name")
+    return when {
+        os.startsWith("Windows") -> appIconDir.get().file("tanager.ico").asFile
+        os.startsWith("Linux") -> appIconDir.get().file("tanager-256.png").asFile
+        else -> null
+    }
+}
+
 // jpackage app-image: build/jpackage/Tanager/Tanager.exe (Windows)
 val imageDir = layout.buildDirectory.dir("jpackage/Tanager")
 val jpackageImage = tasks.register<Exec>("jpackageImage") {
     group = "distribution"
     description = "jpackage 로 실행 파일 폴더(app-image)를 만든다"
-    dependsOn(computeRuntimeModules, prepareAppContent)
+    dependsOn(computeRuntimeModules, prepareAppContent, appIcon)
     val outDir = layout.buildDirectory.dir("jpackage")
     val mainJar = tasks.named<Jar>("jar").flatMap { it.archiveFileName }
     val mainClass = application.mainClass
@@ -173,6 +202,7 @@ val jpackageImage = tasks.register<Exec>("jpackageImage") {
     inputs.dir(installLib)
     inputs.file(modulesFile)
     inputs.dir(appContentDir)
+    inputs.dir(appIconDir)
     inputs.property("startupTraining", startupTraining)
     outputs.dir(imageDir)
     val trainingDir = layout.buildDirectory.dir("jpackage-training")
@@ -187,6 +217,7 @@ val jpackageImage = tasks.register<Exec>("jpackageImage") {
             // 경로마다 이름 그대로 이미지 루트(Windows: Tanager/ 바로 아래, Tanager.exe 옆)에 복사된다
             "--app-content", appContent.joinToString(",") { appContentDir.get().file(it).asFile.path },
         )
+        jpackageIcon()?.let { args += listOf("--icon", it.path) }
         jvmFlags.forEach { args += listOf("--java-options", it) }
         if (trainsStartup()) args += listOf("--jlink-options", trainingJlinkOptions)
         commandLine(args)
@@ -210,9 +241,10 @@ val noticedLicenseFile = Regex("`(licenses/[A-Za-z0-9._-]+)`")
 val noticedJar = Regex("`([A-Za-z0-9._-]+\\.jar)`")
 val verifyAppImage = tasks.register("verifyAppImage") {
     group = "verification"
-    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL 이 들어 있는지 검사한다"
+    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL · 앱 아이콘이 들어 있는지 검사한다"
     dependsOn(jpackageImage)
     inputs.dir(imageDir)
+    inputs.dir(appIconDir)
     doLast {
         val root = imageDir.get().asFile
         val files = root.walkTopDown().filter { it.isFile }.toList()
@@ -262,6 +294,29 @@ val verifyAppImage = tasks.register("verifyAppImage") {
             .filter { it.isDirectory && it.name == "legal" && "runtime/" in it.relativeTo(root).invariantSeparatorsPath }
             .firstOrNull { dir -> dir.walkTopDown().any { it.isFile } }
         if (legal == null) problems += "runtime/legal/ 없음(또는 비어 있음)" else logger.lifecycle("ok  ${legal.relativeTo(root)}")
+        // 앱 아이콘(#114): jpackage 는 --icon 의 그림들을 Tanager.exe 의 아이콘 리소스에 바이트 그대로 넣는다 — .ico 의 그림이 모두 exe 안에 있어야 한다
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            val exe = File(root, "Tanager.exe")
+            val ico = appIconDir.get().file("tanager.ico").asFile
+            if (!exe.isFile || !ico.isFile) {
+                problems += "아이콘 검사 불가: ${listOf(exe, ico).filterNot { it.isFile }} 없음"
+            } else {
+                val exeBytes = String(exe.readBytes(), Charsets.ISO_8859_1)
+                val icoBytes = ico.readBytes()
+                val dir = ByteBuffer.wrap(icoBytes).order(ByteOrder.LITTLE_ENDIAN)
+                val count = dir.getShort(4).toInt()
+                val missing = (0 until count).filter { i ->
+                    val length = dir.getInt(6 + 16 * i + 8)
+                    val offset = dir.getInt(6 + 16 * i + 12)
+                    String(icoBytes, offset, length, Charsets.ISO_8859_1) !in exeBytes
+                }
+                if (count == 0 || missing.isNotEmpty()) {
+                    problems += "Tanager.exe 에 앱 아이콘이 없다(${ico.name} 그림 ${count}개 중 ${missing.size}개 없음)"
+                } else {
+                    logger.lifecycle("ok  Tanager.exe 아이콘 = ${ico.name} 그림 ${count}개")
+                }
+            }
+        }
         check(problems.isEmpty()) { "app-image 검사 실패(${root}):\n" + problems.joinToString("\n") { "  - $it" } }
     }
 }
@@ -280,6 +335,7 @@ tasks.register<Exec>("jpackageInstaller") {
     dependsOn(verifyAppImage)
     inputs.property("appVersion", appVersion)
     inputs.dir(imageDir)
+    inputs.dir(appIconDir)
     outputs.dir(installerDir)
     doFirst {
         check(System.getProperty("os.name").startsWith("Windows")) { "jpackageInstaller(MSI)는 Windows 에서만 만들 수 있다" }
@@ -303,6 +359,8 @@ tasks.register<Exec>("jpackageInstaller") {
             "--dest", installerDir.get().asFile.path,
             "--win-per-user-install", "--win-menu", "--win-menu-group", "Tanager",
             "--win-upgrade-uuid", upgradeUuid,
+            // 시작 메뉴 바로 가기 · 프로그램 추가/제거 아이콘(#114)
+            "--icon", appIconDir.get().file("tanager.ico").asFile.path,
         )
     }
 }
