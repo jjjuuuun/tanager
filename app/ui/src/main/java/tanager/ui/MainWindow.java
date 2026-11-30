@@ -8,6 +8,7 @@ import java.awt.Dimension;
 import java.awt.Insets;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
+import java.awt.Point;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
@@ -60,12 +61,12 @@ import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.Subscription;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
-import tanager.domain.layout.LayoutError;
 import tanager.domain.layout.Ratio;
 import tanager.domain.layout.SplitPath;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.shared.TabId;
 import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
@@ -80,6 +81,7 @@ import tanager.ui.keys.KeyRoute;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.keys.LiveKeymap;
+import tanager.ui.keys.TabAction;
 import tanager.ui.layout.LayoutView;
 import tanager.ui.layout.PaneDiff;
 import tanager.ui.layout.PaneMenu;
@@ -92,6 +94,8 @@ import tanager.ui.sidebar.SidebarPanel;
 import tanager.ui.sidebar.SidebarSessions;
 import tanager.ui.status.PrefixIndicator;
 import tanager.ui.status.ResourceStatus;
+import tanager.ui.tabs.TabBar;
+import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
@@ -110,6 +114,9 @@ final class MainWindow {
     private static final int MIN_WIDTH = 640;
     private static final int MIN_HEIGHT = 400;
     private static final int GAP = 6;
+    // 제목 표시줄(ADR-0006 개정 시안 A): 로고 칸 44(로고는 #114 가 채운다) · 창 버튼 앞에 늘 비워 두는 끌 곳 48
+    private static final int LOGO_SLOT = 44;
+    private static final int CAPTION_RESERVE = 48;
     private static final int STATUS_HEIGHT = 28;
     // 좁은 창에서도 상태줄 왼쪽(환경 · 경로)이 이만큼은 남게 리소스 항목을 숨긴다(#188)
     private static final int STATUS_LEFT_RESERVE = 200;
@@ -122,7 +129,6 @@ final class MainWindow {
     private static final long EXIT_WAIT_SECONDS = 4;
 
     private final JFrame frame = new JFrame("Tanager");
-    private final JLabel tab = new JLabel("Tanager");
     private final JLabel statusLeft = new JLabel();
     private final JLabel statusRight = new JLabel();
     private final JButton settingsButton = new JButton();
@@ -142,6 +148,8 @@ final class MainWindow {
     private final Map<PaneId, View> views = new HashMap<>();
     private Workspace workspace;
     private final LayoutView layout;
+    // 제목 표시줄 탭(#181). 작업 공간의 탭 목록을 그리기만 하고 바꾸는 일은 유스케이스로 한다
+    private final TabBar tabBar;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final WindowTracker windowTracker;
@@ -203,6 +211,9 @@ final class MainWindow {
                 this::paneMinimum,
                 this::resizeTo,
                 new LayoutView.Drops(this::movePane, opener::openAt));
+        this.tabBar = new TabBar(new Tabs(), motion);
+        // 창 머리줄을 제목 표시줄의 탭 위에 놓으면 그 탭으로 옮긴다(FR-LAY-12)
+        layout.dropOutside(new TabDrop());
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
         for (PaneId id : panesOf(workspace)) {
             panes.put(id, newPane(id));
@@ -253,6 +264,7 @@ final class MainWindow {
         }
         focused().focus();
         showStatusOf(workspace.tab().focused());
+        refreshTabs();
     }
 
     // 탭 순서 → 트리 순서
@@ -298,6 +310,7 @@ final class MainWindow {
             focused().focus();
         }
         showStatusOf(next.tab().focused());
+        refreshTabs();
     }
 
     /**
@@ -359,7 +372,7 @@ final class MainWindow {
         if (event.getID() == KeyEvent.KEY_PRESSED
                 && event.getKeyCode() == KeyEvent.VK_ESCAPE
                 && event.getModifiersEx() == 0
-                && layout.cancelDrag()) {
+                && (layout.cancelDrag() || tabBar.cancelDrag())) {
             shortcutKeys.consumedPress();
             return true;
         }
@@ -377,6 +390,7 @@ final class MainWindow {
     private void run(KeyAction action) {
         switch (action) {
             case LayoutAction layout -> run(layout);
+            case TabAction tab -> logFailure(commands.runTab(tab));
             case KeyAction.ToggleSidebar toggle -> {
                 sidebarSlot.toggle();
                 windowTracker.sidebarChanged();
@@ -419,10 +433,10 @@ final class MainWindow {
         logFailure(commands.run(action, workspace.tab().focused(), layout.area(), layout.gap()));
     }
 
-    private static void logFailure(CompletionStage<Result<Workspace, LayoutError>> stage) {
+    private static <E> void logFailure(CompletionStage<Result<Workspace, E>> stage) {
         stage.whenComplete((result, failure) -> {
             if (failure != null) {
-                LOG.log(System.Logger.Level.WARNING, "레이아웃 조작이 예외로 끝났다", failure);
+                LOG.log(System.Logger.Level.WARNING, "레이아웃 · 탭 조작이 예외로 끝났다", failure);
             }
         });
     }
@@ -478,6 +492,8 @@ final class MainWindow {
                 logFailure(commands.runOn(id, action, layout.area(), layout.gap()));
             case PaneMenu.Command.SplitBefore(var orientation) -> logFailure(commands.splitBefore(id, orientation));
             case PaneMenu.Command.SplitWith(ShellProfile profile) -> logFailure(commands.splitWith(id, profile));
+            case PaneMenu.Command.ToNewTab toNewTab ->
+                logFailure(commands.move().moveToNewTab(id));
         }
     }
 
@@ -544,31 +560,58 @@ final class MainWindow {
         return components;
     }
 
-    // 탭 이름 · 상태줄 왼쪽은 포커스 창 기준이다(#89)
+    // 상태줄 왼쪽은 포커스 창 기준이다(#89)
     private void showStatusOf(PaneId id) {
         View view = views.get(id);
         if (view != null) {
-            tab.setText(view.title());
             statusLeft.setText(view.status());
         }
     }
 
+    // 탭마다 사용자 이름, 없으면 그 탭 포커스 창의 자동 이름(셸 · 폴더, #181)
+    private void refreshTabs() {
+        List<TabBar.Entry> entries = new ArrayList<>();
+        for (Tab each : workspace.tabs()) {
+            TabTitle.Auto auto = Optional.ofNullable(views.get(each.focused()))
+                    .map(View::title)
+                    .orElse(UNKNOWN_TITLE);
+            TabTitle title = each.name()
+                    .<TabTitle>map(name -> new TabTitle.Named(name.value(), auto))
+                    .orElse(auto);
+            entries.add(new TabBar.Entry(each.id(), title));
+        }
+        tabBar.show(entries, workspace.active());
+    }
+
+    // 마지막 탭 닫기는 앱 닫기(X)와 같다 — 셸이 여럿이면 묻는다. 마지막 탭이면 LastPaneClosed 가 와서 앱이 끝난다
+    private void closeTab(TabId id) {
+        if (workspace.tabs().size() == 1 && !confirmExit()) {
+            return;
+        }
+        logFailure(commands.tabs().close(id));
+    }
+
     // 셸이 여럿 떠 있으면 한꺼번에 잃지 않게 묻는다(U2). 하나면 지금처럼 바로 끝낸다
     private void closeRequested() {
+        if (confirmExit()) {
+            exit();
+        }
+    }
+
+    // 셸이 여럿이면 확인 창. 끝내도 되면 true
+    private boolean confirmExit() {
         int running =
                 (int) panes.values().stream().filter(PaneController::running).count();
-        if (ExitPrompt.needed(running)) {
-            int answer = JOptionPane.showConfirmDialog(
-                    frame,
-                    Msg.EXIT_CONFIRM.text(running),
-                    Msg.EXIT_CONFIRM_TITLE.text(),
-                    JOptionPane.OK_CANCEL_OPTION,
-                    JOptionPane.WARNING_MESSAGE);
-            if (answer != JOptionPane.OK_OPTION) {
-                return;
-            }
+        if (!ExitPrompt.needed(running)) {
+            return true;
         }
-        exit();
+        int answer = JOptionPane.showConfirmDialog(
+                frame,
+                Msg.EXIT_CONFIRM.text(running),
+                Msg.EXIT_CONFIRM_TITLE.text(),
+                JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.WARNING_MESSAGE);
+        return answer == JOptionPane.OK_OPTION;
     }
 
     private void exit() {
@@ -594,8 +637,11 @@ final class MainWindow {
                 .start(() -> ExitSequence.run(onShutdown, exited, deadline, () -> System.exit(0)));
     }
 
-    /** 창 하나가 마지막으로 알린 탭 이름 · 상태줄 왼쪽 글자. */
-    private record View(String title, String status) {}
+    /** 창 하나가 마지막으로 알린 탭 자동 이름 · 상태줄 왼쪽 글자. */
+    private record View(TabTitle.Auto title, String status) {}
+
+    // 창이 아직 아무것도 알리지 않았을 때의 자동 이름
+    private static final TabTitle.Auto UNKNOWN_TITLE = new TabTitle.Auto("Tanager", Optional.empty());
 
     /** 창 하나의 알림을 받는다. 상태줄은 포커스 창 것만 보인다. */
     private final class Host implements PaneController.Host {
@@ -606,11 +652,13 @@ final class MainWindow {
         }
 
         @Override
-        public void viewChanged(String tabTitle, String status) {
+        public void viewChanged(TabTitle.Auto tabTitle, String status) {
             views.put(id, new View(tabTitle, status));
             if (workspace.tab().focused().equals(id)) {
                 showStatusOf(id);
             }
+            // 숨은 탭의 포커스 창도 그 탭 이름이다
+            refreshTabs();
         }
 
         @Override
@@ -692,19 +740,109 @@ final class MainWindow {
         }
     }
 
-    // FlatLaf 창 장식이 메뉴 막대를 제목 표시줄 안에 끼운다. 탭은 누르는 기능이 없고 그 자리로 창을 끌 수 있다
+    /** 탭 막대의 조작(#181). 바꾸는 일은 유스케이스로 하고 화면은 LayoutChanged 로 따라온다. */
+    private final class Tabs implements TabBar.Actions {
+        @Override
+        public void select(TabId tab) {
+            if (!closing) {
+                logFailure(commands.tabs().select(tab));
+            }
+        }
+
+        @Override
+        public void close(TabId tab) {
+            if (!closing) {
+                closeTab(tab);
+            }
+        }
+
+        @Override
+        public void rename(TabId tab, Optional<String> name) {
+            if (!closing) {
+                logFailure(commands.tabs().rename(tab, name));
+            }
+        }
+
+        @Override
+        public void move(TabId tab, int toIndex) {
+            if (!closing) {
+                logFailure(commands.tabs().move(tab, toIndex));
+            }
+        }
+
+        @Override
+        public void create() {
+            if (!closing) {
+                logFailure(commands.tabs().create());
+            }
+        }
+
+        @Override
+        public void movePane(PaneId pane, TabId tab) {
+            if (!closing && panes.containsKey(pane)) {
+                logFailure(commands.move().moveToTab(pane, tab));
+            }
+        }
+
+        @Override
+        public void movePaneToNewTab(PaneId pane) {
+            if (!closing && panes.containsKey(pane)) {
+                logFailure(commands.move().moveToNewTab(pane));
+            }
+        }
+
+        // 이름 칸이 키보드 포커스를 가져갔다 — 포커스 창으로 돌려준다
+        @Override
+        public void editingEnded() {
+            if (!closing) {
+                focused().focus();
+            }
+        }
+    }
+
+    /** 창 머리줄을 제목 표시줄 탭 위로 끌어 온다(FR-LAY-12). 창이 든 탭은 대상이 아니다. */
+    private final class TabDrop implements LayoutView.OutsideDrop {
+        @Override
+        public boolean hover(PaneId pane, Point screen) {
+            return workspace
+                    .tabOf(pane)
+                    .map(from -> tabBar.hoverPane(screen, from))
+                    .orElse(false);
+        }
+
+        @Override
+        public boolean drop(PaneId pane, Point screen) {
+            return workspace
+                    .tabOf(pane)
+                    .map(from -> tabBar.dropPane(pane, screen, from))
+                    .orElse(false);
+        }
+
+        @Override
+        public void end() {
+            tabBar.endPaneHover();
+        }
+    }
+
+    // FlatLaf 창 장식이 메뉴 막대를 제목 표시줄 안에 끼운다(ADR-0006 개정 시안 A): 로고 칸 · 탭 막대 · 빈 곳(창 끌기) · 설정 · 끌 곳 48.
+    // 탭이 넘치면 탭 막대만 줄어든다(‹ › 스크롤) — 설정 · 끌 곳 · 창 버튼은 가려지지 않는다
     private JMenuBar titleBarTabs() {
         JMenuBar bar = new JMenuBar();
         bar.setOpaque(false);
         bar.setBorder(new EmptyBorder(0, 0, 0, 0));
-        Themed.foreground(tab, ColorToken.TEXT);
-        tab.setBorder(BorderFactory.createCompoundBorder(
-                Themed.line(2, 0, 0, 0, ColorToken.ACCENT), new EmptyBorder(0, 14, 0, 14)));
-        tab.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
-        bar.add(tab);
+        bar.add(captionSpace(LOGO_SLOT));
+        bar.add(tabBar.component());
         bar.add(Box.createHorizontalGlue());
         bar.add(settingsButton());
+        bar.add(captionSpace(CAPTION_RESERVE));
         return bar;
+    }
+
+    // 창을 끌 수 있는 고정 폭 빈칸
+    private static JComponent captionSpace(int width) {
+        JComponent space = (JComponent) Box.createRigidArea(new Dimension(width, TabBar.HEIGHT));
+        space.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
+        return space;
     }
 
     // 설정 열기의 마우스 경로(FR-LAY-09 와 같은 원칙). 포커스를 받지 않아 눌러도 키보드 포커스가 터미널에 남는다
@@ -771,6 +909,7 @@ final class MainWindow {
     private static String keysTooltip(Keymap keymap) {
         StringBuilder html = new StringBuilder("<html>");
         appendKeys(html, Msg.LAYOUT_KEYS_TITLE, KeyHelp.rows(keymap));
+        appendKeys(html, Msg.KEYS_TABS_TITLE, KeyHelp.tabRows(keymap));
         appendKeys(html, Msg.KEYS_OTHER_TITLE, KeyHelp.appRows(keymap));
         return html.append("</html>").toString();
     }

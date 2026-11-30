@@ -63,6 +63,7 @@ import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Lerp;
 import tanager.ui.motion.Motion;
+import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.StreamTtyConnector;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
@@ -87,8 +88,8 @@ public final class PaneController {
     /** 창을 품은 쪽(메인 창). */
     public interface Host {
 
-        /** 탭 이름 · 상태줄 왼쪽 글자가 바뀌었다. */
-        void viewChanged(String tabTitle, String status);
+        /** 탭 자동 이름(셸 · 폴더, #181) · 상태줄 왼쪽 글자가 바뀌었다. */
+        void viewChanged(TabTitle.Auto tabTitle, String status);
 
         /** 사용자에게 알릴 것(상태줄 오른쪽). */
         void notify(List<String> messages);
@@ -457,7 +458,7 @@ public final class PaneController {
         }
         PaneView view = PaneView.of(state);
         renderHeader(view);
-        host.viewChanged(PaneView.tabTitle(state), view.status());
+        host.viewChanged(PaneView.autoName(state), view.status());
         Body next = switch (state) {
             case PaneState.Exited _ -> Body.EXITED;
             case PaneState.Failed _, PaneState.Errored _ -> Body.NOTICE;

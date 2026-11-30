@@ -8,8 +8,8 @@ import tanager.domain.layout.Direction;
 import tanager.domain.layout.Orientation;
 
 /**
- * 설정 파일 {@code keys.bindings} 의 동작 id(SDD §8.2, #183). id 는 바꾸지 않는다 — 바꾸면 사용자의 config.json 이 깨진다. 탭 동작
- * ({@code tab.*})은 탭 막대(#181)가 더한다.
+ * 설정 파일 {@code keys.bindings} 의 동작 id(SDD §8.2, #183). id 는 바꾸지 않는다 — 바꾸면 사용자의 config.json 이 깨진다. 탭 동작은
+ * {@code tab.new} · {@code tab.next} · {@code tab.prev} · {@code tab.select1…10}(#181). 10 은 기본 키가 없고 prefix {@code 0} 이 부른다.
  */
 public final class ActionIds {
     private static final Map<String, KeyAction> BY_ID = table();
@@ -36,6 +36,10 @@ public final class ActionIds {
             case KeyAction.ToggleSidebar toggle -> "sidebar.toggle";
             case KeyAction.SearchTree search -> "tree.search";
             case KeyAction.OpenSettings open -> "settings.open";
+            case TabAction.New create -> "tab.new";
+            case TabAction.Next next -> "tab.next";
+            case TabAction.Previous previous -> "tab.prev";
+            case TabAction.Select(int number) -> "tab.select" + number;
         };
     }
 
@@ -63,6 +67,12 @@ public final class ActionIds {
         put(table, new KeyAction.ToggleSidebar());
         put(table, new KeyAction.SearchTree());
         put(table, new KeyAction.OpenSettings());
+        put(table, new TabAction.New());
+        put(table, new TabAction.Next());
+        put(table, new TabAction.Previous());
+        for (int number = 1; number <= TabAction.Select.MAX_NUMBER; number++) {
+            put(table, new TabAction.Select(number));
+        }
         return Map.copyOf(table);
     }
 

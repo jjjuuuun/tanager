@@ -62,4 +62,19 @@ class ActionIdsTest {
         assertThat(ActionIds.actionOf("pane.explode")).isEmpty();
         assertThat(ActionIds.actionOf("Pane.Zoom")).isEmpty();
     }
+
+    @Test
+    @DisplayName("탭 동작 id(#181): tab.new · tab.next · tab.prev · tab.select1…9, 그리고 prefix 0 의 tab.select10")
+    void tabIds() {
+        // then
+        assertThat(ActionIds.actionOf("tab.new")).contains(new TabAction.New());
+        assertThat(ActionIds.actionOf("tab.next")).contains(new TabAction.Next());
+        assertThat(ActionIds.actionOf("tab.prev")).contains(new TabAction.Previous());
+        for (int number = 1; number <= 10; number++) {
+            assertThat(ActionIds.actionOf("tab.select" + number)).contains(new TabAction.Select(number));
+            assertThat(ActionIds.idOf(new TabAction.Select(number))).isEqualTo("tab.select" + number);
+        }
+        assertThat(ActionIds.actionOf("tab.select0")).isEmpty();
+        assertThat(ActionIds.actionOf("tab.select11")).isEmpty();
+    }
 }

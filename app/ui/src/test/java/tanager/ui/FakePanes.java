@@ -2,10 +2,12 @@ package tanager.ui;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
+import tanager.application.port.in.ManageTabUseCase;
 import tanager.application.port.in.MovePaneUseCase;
 import tanager.application.port.in.ResizePaneUseCase;
 import tanager.application.port.in.SplitPaneUseCase;
@@ -33,7 +35,8 @@ final class FakePanes
                 ZoomPaneUseCase,
                 SwapPaneUseCase,
                 MovePaneUseCase,
-                ClosePaneUseCase {
+                ClosePaneUseCase,
+                ManageTabUseCase {
     final List<String> calls = new ArrayList<>();
     Result<Workspace, LayoutError> reply = Result.ok(Workspace.initial());
 
@@ -106,5 +109,45 @@ final class FakePanes
     @Override
     public CompletionStage<Result<Workspace, LayoutError>> close(PaneId pane) {
         return record("close " + pane.value());
+    }
+
+    private CompletionStage<Result<Workspace, TabError>> tab(String call) {
+        calls.add(call);
+        return CompletableFuture.completedFuture(Result.ok(Workspace.initial()));
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> create() {
+        return tab("tab create");
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> close(TabId tab) {
+        return tab("tab close " + tab.value());
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> rename(TabId tab, Optional<String> name) {
+        return tab("tab rename " + tab.value() + " " + name);
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> move(TabId tab, int toIndex) {
+        return tab("tab move " + tab.value() + " " + toIndex);
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> select(TabId tab) {
+        return tab("tab select " + tab.value());
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> selectRelative(int delta) {
+        return tab("tab selectRelative " + delta);
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> selectIndex(int index) {
+        return tab("tab selectIndex " + index);
     }
 }

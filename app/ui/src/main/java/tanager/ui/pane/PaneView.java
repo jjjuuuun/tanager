@@ -14,6 +14,7 @@ import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.tabs.TabTitle;
 
 /**
  * 창 상태를 화면 글자로 옮긴 것(순수 계산).
@@ -91,9 +92,35 @@ record PaneView(
         };
     }
 
-    /** 탭에 보일 이름: 프로파일 이름, 아직 모르면 앱 이름. */
-    static String tabTitle(PaneState state) {
-        return profileOf(state).map(ShellProfile::name).orElse("Tanager");
+    /** 탭 자동 이름(#181): 셸 · 폴더(cwd 마지막 이름, 홈은 ~). 셸을 아직 모르면 앱 이름, 세션이 없으면 폴더가 없다. */
+    static TabTitle.Auto autoName(PaneState state) {
+        String shell = profileOf(state).map(PaneView::shell).orElse("Tanager");
+        return new TabTitle.Auto(
+                shell,
+                sessionOf(state).flatMap(session -> dirOf(session.state())).map(PaneView::folder));
+    }
+
+    private static Optional<TerminalSession> sessionOf(PaneState state) {
+        return switch (state) {
+            case PaneState.Running(var started) -> Optional.of(started.session());
+            case PaneState.Exited(TerminalSession session) -> Optional.of(session);
+            case PaneState.Launching _,
+                    PaneState.Failed _,
+                    PaneState.Errored _,
+                    PaneState.Picking _,
+                    PaneState.Closed _ -> Optional.empty();
+        };
+    }
+
+    // 드라이브 루트 · / 처럼 이름이 없으면 루트 그대로
+    private static String folder(WorkingDir dir) {
+        return switch (dir) {
+            case WorkingDir.Home _ -> "~";
+            case WorkingDir.At at ->
+                at.path().segments().isEmpty()
+                        ? at.path().root()
+                        : at.path().segments().getLast();
+        };
     }
 
     private static PaneView failed(PaneState.Failed failed) {
