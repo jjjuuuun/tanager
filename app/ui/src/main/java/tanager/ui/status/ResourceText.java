@@ -19,8 +19,9 @@ import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 
 /**
- * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 퍼센트는 정수, GB · MB 는 소수 한 자리다. 단위는 전체 크기로 고른다(1 GB 미만이면
- * MB). 1 GB = 2^30 바이트 — 작업 관리자 · 탐색기와 같은 값이 나온다.
+ * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 이름표(CPU · 메모리 · 디스크 · WSL)를 단다(#269).
+ * 퍼센트는 정수, GB · MB 는 소수 한 자리이고 100 이상이면 정수다. 단위는 전체 크기로 고른다(1 GB 미만이면 MB). 1 GB = 2^30 바이트 — 작업
+ * 관리자 · 탐색기와 같은 값이 나온다.
  */
 final class ResourceText {
     private static final long MIB = 1024L * 1024;
@@ -65,13 +66,13 @@ final class ResourceText {
         }
 
         ItemText cpu(ResourceSample sample, UsageLevel level) {
-            String text = t(Msg.STATUS_CPU, Math.round(sample.cpuLoad() * 100));
+            long percent = Math.round(sample.cpuLoad() * 100);
             return item(
                     MonitorItem.CPU,
-                    text,
+                    t(Msg.STATUS_CPU, percent),
                     level,
                     Optional.empty(),
-                    List.of(t(Msg.STATUS_TIP_CORES, text, sample.cores())));
+                    List.of(t(Msg.STATUS_TIP_CORES, percent, sample.cores())));
         }
 
         ItemText memory(Usage memory, UsageLevel level) {
@@ -82,22 +83,25 @@ final class ResourceText {
 
         ItemText disk(DiskUsage disk, UsageLevel level) {
             Amount a = amount(disk.usage());
-            String text = t(Msg.STATUS_DISK, driveName(disk.root()), a.used(), a.total(), a.unit());
-            List<String> lines = List.of(t(Msg.STATUS_TIP_DRIVE, disk.root()), text, available(a));
+            String text = t(
+                    Msg.STATUS_DISK,
+                    driveName(disk.root()),
+                    Math.round(disk.usage().ratio() * 100));
+            List<String> lines = List.of(t(Msg.STATUS_TIP_DRIVE, disk.root()), used(a), available(a));
             return item(MonitorItem.DISK, text, level, Optional.empty(), lines);
         }
 
         ItemText wslMemory(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.vmMemory());
             String text = t(Msg.STATUS_WSL_MEMORY, wsl.distro(), a.used(), a.total(), a.unit());
-            List<String> lines = List.of(t(Msg.STATUS_TIP_WSL_MEMORY, wsl.distro()), text, available(a));
+            List<String> lines = List.of(t(Msg.STATUS_TIP_WSL_MEMORY, wsl.distro()), used(a), available(a));
             return item(MonitorItem.WSL, text, level, Optional.empty(), lines);
         }
 
         ItemText wslDisk(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.rootDisk());
             String text = t(Msg.STATUS_WSL_DISK, a.used(), a.total(), a.unit());
-            List<String> lines = List.of(t(Msg.STATUS_TIP_WSL_DISK, wsl.distro()), text, available(a));
+            List<String> lines = List.of(t(Msg.STATUS_TIP_WSL_DISK, wsl.distro()), used(a), available(a));
             return item(MonitorItem.WSL, text, level, Optional.empty(), lines);
         }
 
@@ -126,6 +130,10 @@ final class ResourceText {
             return new ItemText(item, text, level, bar, lines);
         }
 
+        String used(Amount a) {
+            return t(Msg.STATUS_TIP_USED, a.used(), a.total(), a.unit());
+        }
+
         String available(Amount a) {
             return t(Msg.STATUS_TIP_AVAILABLE, a.available(), a.unit());
         }
@@ -145,8 +153,10 @@ final class ResourceText {
         return level.orElse(UsageLevel.NORMAL);
     }
 
+    // 100 이상은 소수점이 상태줄 폭만 늘리고 읽는 데 보탬이 안 된다(1006.9 → 1007)
     private static String number(long bytes, long unit) {
-        return String.format(Locale.ROOT, "%.1f", (double) bytes / unit);
+        double value = (double) bytes / unit;
+        return value >= 99.95 ? Long.toString(Math.round(value)) : String.format(Locale.ROOT, "%.1f", value);
     }
 
     // C:\ → C: (상태줄은 짧게, 툴팁은 경로 그대로). WSL 의 / 는 그대로

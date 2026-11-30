@@ -51,7 +51,7 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("메뉴 순서: 분할 ▸ · 다른 프로파일로 분할 ▸ · 교환 ▸ · 새 탭으로 옮기기 · 닫기(테스트 언어는 한국어)")
+    @DisplayName("메뉴 순서: 분할 ▸ · 다른 셸로 분할 ▸ · 교환 ▸ · 새 탭으로 옮기기 · 닫기(테스트 언어는 한국어)")
     void order() {
         // when
         List<PaneMenu.Entry> entries = PaneMenu.entries(TWO, P1, AREA, GAP, Optional.of(CMD), ALL);
@@ -59,7 +59,7 @@ class PaneMenuTest {
         // then
         assertThat(entries).hasSize(5);
         assertThat(entries.get(0)).isEqualTo(submenu(entries, "분할"));
-        assertThat(entries.get(1)).isEqualTo(submenu(entries, "다른 프로파일로 분할"));
+        assertThat(entries.get(1)).isEqualTo(submenu(entries, "다른 셸로 분할"));
         assertThat(entries.get(2)).isEqualTo(submenu(entries, "교환"));
         assertThat(entries.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", true, new PaneMenu.Command.ToNewTab()));
         assertThat(entries.get(4))
@@ -125,10 +125,10 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("다른 프로파일로 분할: 같은 환경의 다른 셸만(탐지 순서), 이 창의 셸은 빠진다")
+    @DisplayName("다른 셸로 분할: 같은 환경의 다른 셸만(탐지 순서), 이 창의 셸은 빠진다")
     void otherProfilesOfSameEnvironment() {
         // when
-        PaneMenu.Submenu others = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), ALL), "다른 프로파일로 분할");
+        PaneMenu.Submenu others = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), ALL), "다른 셸로 분할");
 
         // then
         assertThat(others.enabled()).isTrue();
@@ -137,11 +137,11 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("이 창의 셸을 모르거나(선택 화면) 같은 환경에 다른 셸이 없으면 다른 프로파일로 분할은 비활성")
+    @DisplayName("이 창의 셸을 모르거나(선택 화면) 같은 환경에 다른 셸이 없으면 다른 셸로 분할은 비활성")
     void otherProfilesDisabled() {
         // when
-        PaneMenu.Submenu unknown = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.empty(), ALL), "다른 프로파일로 분할");
-        PaneMenu.Submenu alone = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(UBUNTU), ALL), "다른 프로파일로 분할");
+        PaneMenu.Submenu unknown = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.empty(), ALL), "다른 셸로 분할");
+        PaneMenu.Submenu alone = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(UBUNTU), ALL), "다른 셸로 분할");
 
         // then
         assertThat(unknown.enabled()).isFalse();

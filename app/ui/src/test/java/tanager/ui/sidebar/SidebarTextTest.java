@@ -75,10 +75,10 @@ class SidebarTextTest {
     }
 
     @Test
-    @DisplayName("사라진 경로의 툴팁은 끝에 '이 경로가 더 이상 없다' 를 붙인다(#186)")
+    @DisplayName("사라진 경로의 툴팁은 끝에 '이 폴더가 더 이상 없다' 를 붙인다(#186)")
     void missingFolderTooltip() {
         assertThat(SidebarText.folderTooltip(wsl("/home/old"), Optional.empty(), SEOUL, true))
-                .isEqualTo("/home/old · 이 경로가 더 이상 없다");
+                .isEqualTo("/home/old · 이 폴더가 더 이상 없다");
         assertThat(SidebarText.folderTooltip(wsl("/home/old"), Optional.empty(), SEOUL, false))
                 .isEqualTo("/home/old");
     }

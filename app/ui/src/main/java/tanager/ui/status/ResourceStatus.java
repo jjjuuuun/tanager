@@ -37,6 +37,8 @@ import tanager.ui.theme.ThemeColors;
  */
 public final class ResourceStatus {
     private static final int GAP = 14;
+    // WSL 의 "· 디스크" 처럼 앞 항목에 이어지는 글자는 붙여 한 묶음으로 읽히게 한다(#269)
+    private static final int JOINED_GAP = 4;
 
     private final WatchResourcesUseCase resources;
     private final Locale locale;
@@ -142,7 +144,8 @@ public final class ResourceStatus {
             panel.remove(labels.removeLast());
         }
         for (int i = 0; i < items.size(); i++) {
-            labels.get(i).display(items.get(i));
+            boolean joined = i > 0 && items.get(i - 1).item() == items.get(i).item();
+            labels.get(i).display(items.get(i), joined);
         }
         fit();
     }
@@ -208,8 +211,9 @@ public final class ResourceStatus {
             });
         }
 
-        void display(ItemText text) {
+        void display(ItemText text, boolean joined) {
             item = text.item();
+            setBorder(new EmptyBorder(0, joined ? JOINED_GAP : GAP, 0, 0));
             token = text.level() == UsageLevel.WARN ? ColorToken.WARN : ColorToken.MUTED;
             setText(text.text());
             setForeground(ThemeColors.get(token));

@@ -28,9 +28,9 @@ class KeyHelpTest {
                 .containsExactly(
                         new KeyHelp.Row("오른쪽으로 분할", "Alt+Shift+="),
                         new KeyHelp.Row("아래로 분할", "Alt+Shift+-"),
-                        new KeyHelp.Row("포커스 이동", "Alt+←↑→↓"),
+                        new KeyHelp.Row("다른 창으로 이동", "Alt+←↑→↓"),
                         new KeyHelp.Row("크기 조절(5%)", "Alt+Shift+←↑→↓"),
-                        new KeyHelp.Row("줌 토글", "Ctrl+Shift+Z"),
+                        new KeyHelp.Row("창 크게 보기 · 되돌리기", "Ctrl+Shift+Z"),
                         new KeyHelp.Row("창 닫기", "Ctrl+Shift+W"),
                         new KeyHelp.Row("창 교환", "Ctrl+Shift+←→"));
     }
@@ -45,7 +45,7 @@ class KeyHelpTest {
         assertThat(rows)
                 .containsExactly(
                         new KeyHelp.Row("사이드바 보이기 · 숨기기", "Ctrl+Shift+E"),
-                        new KeyHelp.Row("트리 검색", "Ctrl+Shift+F"),
+                        new KeyHelp.Row("폴더 찾기", "Ctrl+Shift+F"),
                         new KeyHelp.Row("도구함 보이기 · 숨기기", "Ctrl+Shift+K"),
                         new KeyHelp.Row("설정 열기", "Ctrl+,"));
     }
@@ -63,8 +63,8 @@ class KeyHelpTest {
         assertThat(rows)
                 .contains(
                         new KeyHelp.Row("오른쪽으로 분할", "Ctrl+Shift+D"),
-                        new KeyHelp.Row("포커스 이동", "Alt+↑ · Alt+→ · Alt+↓"),
-                        new KeyHelp.Row("줌 토글", "Alt+←"));
+                        new KeyHelp.Row("다른 창으로 이동", "Alt+↑ · Alt+→ · Alt+↓"),
+                        new KeyHelp.Row("창 크게 보기 · 되돌리기", "Alt+←"));
     }
 
     @Test
@@ -77,7 +77,7 @@ class KeyHelpTest {
         List<KeyHelp.Row> rows = KeyHelp.rows(keymap);
 
         // then
-        assertThat(rows).contains(new KeyHelp.Row("창 닫기", "—"), new KeyHelp.Row("줌 토글", "Ctrl+Shift+W"));
+        assertThat(rows).contains(new KeyHelp.Row("창 닫기", "—"), new KeyHelp.Row("창 크게 보기 · 되돌리기", "Ctrl+Shift+W"));
     }
 
     @Test

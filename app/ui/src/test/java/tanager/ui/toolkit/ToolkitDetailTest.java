@@ -128,7 +128,7 @@ class ToolkitDetailTest {
         ToolkitDetail detail = detail(shadowed, Optional.empty());
 
         // then
-        assertThat(detail.shadowedBy()).contains("관리형 설정이 다른 범위를 막는다");
+        assertThat(detail.shadowedBy()).contains("조직이 배포한 설정이 다른 설정보다 앞선다");
     }
 
     @Test

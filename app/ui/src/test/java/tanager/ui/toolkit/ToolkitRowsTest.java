@@ -69,7 +69,7 @@ class ToolkitRowsTest {
         assertThat(Badge.USER.label()).contains("공통");
         assertThat(Badge.LOCAL.label()).contains("로컬");
         assertThat(Badge.PARENT.label()).contains("상위");
-        assertThat(Badge.MANAGED.label()).contains("관리");
+        assertThat(Badge.MANAGED.label()).contains("조직");
         assertThat(Badge.SHADOWED.label()).contains("가려짐");
     }
 

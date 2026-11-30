@@ -76,7 +76,7 @@ class ResourceTextTest {
     }
 
     @Test
-    @DisplayName("CPU 는 정수 퍼센트, 메모리는 사용 / 전체 GB 소수 한 자리다 — 한국어 · 영어")
+    @DisplayName("CPU 는 정수 퍼센트, 메모리는 이름표 뒤에 사용/전체 GB 소수 한 자리다 — 한국어 · 영어")
     void cpuAndMemoryText() {
         // given
         ResourceReport report =
@@ -87,8 +87,8 @@ class ResourceTextTest {
         List<ItemText> en = ResourceText.format(report, Locale.US, UTC);
 
         // then
-        assertThat(texts(ko)).containsExactly("CPU 23%", "메모리 9.1 / 31.8 GB");
-        assertThat(texts(en)).containsExactly("CPU 23%", "Memory 9.1 / 31.8 GB");
+        assertThat(texts(ko)).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
+        assertThat(texts(en)).containsExactly("CPU 23%", "Memory 9.1/31.8 GB");
     }
 
     @Test
@@ -106,7 +106,7 @@ class ResourceTextTest {
         ItemText memory = only(items, MonitorItem.MEMORY);
         assertThat(memory.level()).isEqualTo(UsageLevel.WARN);
         assertThat(memory.bar()).hasValueSatisfying(ratio -> assertThat(ratio).isEqualTo(0.875));
-        assertThat(memory.tooltip()).contains("사용 가능 4.0 GB", "임계값을 넘었다");
+        assertThat(memory.tooltip()).contains("사용 가능 4.0 GB", "사용량이 많다 — 경고 기준을 넘었다");
         assertThat(only(items, MonitorItem.CPU).level()).isEqualTo(UsageLevel.NORMAL);
         assertThat(only(items, MonitorItem.CPU).bar()).isEmpty();
     }
@@ -118,40 +118,60 @@ class ResourceTextTest {
         List<ItemText> items = ResourceText.format(full(), Locale.KOREA, UTC);
 
         // then
-        assertThat(only(items, MonitorItem.CPU).tooltip()).contains("CPU 23% · 코어 8개");
+        assertThat(only(items, MonitorItem.CPU).tooltip()).contains("CPU 사용률 23% · 코어 8개");
         for (ItemText item : items) {
             assertThat(item.tooltip()).as(item.text()).contains("마지막 갱신 14:03:21");
-            assertThat(item.tooltip()).as(item.text()).doesNotContain("임계값을 넘었다");
+            assertThat(item.tooltip()).as(item.text()).doesNotContain("사용량이 많다 — 경고 기준을 넘었다");
         }
     }
 
     @Test
-    @DisplayName("디스크는 드라이브 이름과 사용 / 전체, 툴팁에 드라이브 경로와 사용 가능 용량을 보인다")
+    @DisplayName("디스크는 '디스크' 이름표 · 드라이브 이름 · 사용 비율, 툴팁에 드라이브 경로와 사용/전체 · 사용 가능 용량을 보인다(#269)")
     void diskText() {
         // when
         ItemText disk = only(ResourceText.format(full(), Locale.KOREA, UTC), MonitorItem.DISK);
+        ItemText en = only(ResourceText.format(full(), Locale.US, UTC), MonitorItem.DISK);
 
-        // then
-        assertThat(disk.text()).isEqualTo("C: 210.0 / 476.0 GB");
-        assertThat(disk.tooltip()).contains("드라이브 C:\\", "사용 가능 266.0 GB");
+        // then: 210 / 476 = 44.1%
+        assertThat(disk.text()).isEqualTo("디스크 C: 44%");
+        assertThat(en.text()).isEqualTo("Disk C: 44%");
+        assertThat(disk.tooltip()).contains("드라이브 C:\\", "210/476 GB 사용 중", "사용 가능 266 GB");
         assertThat(disk.bar()).isEmpty();
     }
 
     @Test
-    @DisplayName("포커스 창이 WSL 이면 VM 메모리와 배포판 / 디스크 두 항목이 순서대로 나온다")
+    @DisplayName("포커스 창이 WSL 이면 'WSL 배포판 · 메모리' 와 '· 디스크' 두 항목이 이름표를 달고 순서대로 나온다(#269)")
     void wslItems() {
         // when
         List<ItemText> items = ResourceText.format(full(), Locale.KOREA, UTC);
+        List<ItemText> en = ResourceText.format(full(), Locale.US, UTC);
 
-        // then
+        // then: 100 이상은 정수로 줄인다
         assertThat(texts(items))
                 .containsExactly(
                         "CPU 23%",
-                        "메모리 9.1 / 31.8 GB", "C: 210.0 / 476.0 GB", "Ubuntu 3.2 / 16.0 GB", "/ 41.0 / 1007.0 GB");
+                        "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu · 메모리 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
+        assertThat(texts(en))
+                .containsExactly(
+                        "CPU 23%",
+                        "Memory 9.1/31.8 GB", "Disk C: 44%", "WSL Ubuntu · Memory 3.2/16.0 GB", "· Disk 41.0/1007 GB");
         List<ItemText> wsl =
                 items.stream().filter(i -> i.item() == MonitorItem.WSL).toList();
-        assertThat(wsl.getFirst().tooltip()).contains("WSL VM 메모리 (Ubuntu)", "사용 가능 12.8 GB");
-        assertThat(wsl.getLast().tooltip()).contains("WSL Ubuntu 의 / 디스크");
+        assertThat(wsl.getFirst().tooltip())
+                .contains("WSL 메모리 — 모든 배포판이 함께 쓴다 (이 창: Ubuntu)", "3.2/16.0 GB 사용 중", "사용 가능 12.8 GB");
+        assertThat(wsl.getLast().tooltip()).contains("WSL Ubuntu 의 리눅스 디스크(/)", "41.0/1007 GB 사용 중", "사용 가능 966 GB");
+    }
+
+    @Test
+    @DisplayName("상태줄 글자는 빈 이름표 없이 모두 이름표(CPU · 메모리 · 디스크 · WSL)로 시작하고 '/' 로 시작하지 않는다(#269)")
+    void everyItemIsLabeled() {
+        // when
+        List<String> ko = texts(ResourceText.format(full(), Locale.KOREA, UTC));
+        List<String> en = texts(ResourceText.format(full(), Locale.US, UTC));
+
+        // then
+        assertThat(ko).allSatisfy(text -> assertThat(text).matches("(CPU|메모리|디스크|WSL|· 디스크) .*"));
+        assertThat(en).allSatisfy(text -> assertThat(text).matches("(CPU|Memory|Disk|WSL|· Disk) .*"));
     }
 
     @Test
@@ -185,9 +205,9 @@ class ResourceTextTest {
         ItemText wsl = only(ko, MonitorItem.WSL);
         assertThat(wsl.text()).isEqualTo("WSL —");
         assertThat(wsl.level()).isEqualTo(UsageLevel.NORMAL);
-        assertThat(wsl.tooltip()).contains("WSL 지표를 읽지 못했다: 1000ms 안에 응답이 없다");
+        assertThat(wsl.tooltip()).contains("WSL 사용량을 읽지 못했다 — 1000ms 안에 응답이 없다");
         assertThat(only(en, MonitorItem.WSL).tooltip())
-                .contains("Could not read WSL metrics: no response within 1000 ms");
+                .contains("Could not read WSL usage — no response within 1000 ms");
     }
 
     @Test
@@ -218,9 +238,9 @@ class ResourceTextTest {
         // then
         assertThat(reasons)
                 .containsExactly(
-                        "WSL 지표를 읽지 못했다: 명령이 실패했다 (exit 1)",
-                        "WSL 지표를 읽지 못했다: 출력을 읽을 수 없다 (no MemTotal)",
-                        "WSL 지표를 읽지 못했다: 이 OS 에는 WSL 이 없다");
+                        "WSL 사용량을 읽지 못했다 — 명령이 실패했다 (exit 1)",
+                        "WSL 사용량을 읽지 못했다 — 결과를 알아볼 수 없다 (no MemTotal)",
+                        "WSL 사용량을 읽지 못했다 — 이 운영체제에는 WSL 이 없다");
     }
 
     @Test
@@ -248,7 +268,7 @@ class ResourceTextTest {
         List<ItemText> items = ResourceText.format(report, Locale.US, UTC);
 
         // then: 0.4% 는 0% 로 반올림한다
-        assertThat(texts(items)).containsExactly("CPU 0%", "Memory 100.0 / 512.0 MB");
+        assertThat(texts(items)).containsExactly("CPU 0%", "Memory 100/512 MB");
     }
 
     @Test
@@ -259,7 +279,7 @@ class ResourceTextTest {
 
         // then
         for (ItemText item : items) {
-            assertThat(item.tooltip().getLast()).isEqualTo("누르면 시스템 도구를 연다 · 우클릭하면 항목을 끄고 켠다");
+            assertThat(item.tooltip().getLast()).isEqualTo("누르면 작업 관리자 같은 시스템 도구를 연다 · 오른쪽 클릭으로 보일 항목을 고른다");
         }
     }
 }
