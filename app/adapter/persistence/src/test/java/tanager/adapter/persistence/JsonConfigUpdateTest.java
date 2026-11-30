@@ -114,7 +114,7 @@ class JsonConfigUpdateTest {
     }
 
     @Test
-    @DisplayName("기본값으로 되돌리면 그 키를 지우고 빈 객체는 남긴다")
+    @DisplayName("기본값으로 되돌리면 그 키를 지우고 빈 객체와 그 줄의 주석은 남긴다")
     void resetRemovesKeyAndKeepsEmptyObject() throws IOException {
         // given
         write("{\n  \"terminal\": {\n    \"font\": \"D2Coding\" // 한글\n  },\n  \"x\": 1\n}\n");
@@ -124,7 +124,7 @@ class JsonConfigUpdateTest {
                 repository().update(Map.of(ConfigPath.of("terminal", "font"), Optional.empty()));
 
         // then
-        assertThat(read()).isEqualTo("{\n  \"terminal\": {\n  },\n  \"x\": 1\n}\n");
+        assertThat(read()).isEqualTo("{\n  \"terminal\": {\n    // 한글\n  },\n  \"x\": 1\n}\n");
         assertThat(updated.value().orElseThrow().config().terminal().font())
                 .isEqualTo(AppConfig.defaults().terminal().font());
     }
@@ -145,6 +145,23 @@ class JsonConfigUpdateTest {
                 .isInstanceOfSatisfying(
                         ConfigError.WouldOverwrite.class,
                         e -> assertThat(e.risk()).isEqualTo(ConfigError.Risk.CORRUPT_FILE));
+        assertThat(Files.readAllBytes(file())).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("써야 할 키의 조상 자리에 객체가 아닌 값이 있으면 덮지 않고 그 자리를 알린다(ADR-0009 개정 #272)")
+    void refusesNonObjectAncestor() throws IOException {
+        // given
+        write("{\n  \"terminal\": 5 // 손으로 쓴 값\n}\n");
+        byte[] before = Files.readAllBytes(file());
+
+        // when
+        Result<LoadedConfig, ConfigError> updated =
+                repository().update(set(ConfigPath.of("terminal", "size"), new JsonValue.Int(14)));
+
+        // then
+        assertThat(updated.error())
+                .contains(new ConfigError.WouldOverwrite(ConfigError.Risk.NOT_AN_OBJECT, "terminal"));
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
     }
 

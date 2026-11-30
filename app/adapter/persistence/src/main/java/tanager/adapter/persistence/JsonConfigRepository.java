@@ -335,10 +335,9 @@ public final class JsonConfigRepository implements ConfigRepository {
             String text = from.text();
             for (Map.Entry<ConfigPath, Optional<JsonValue>> change :
                     new TreeMap<>(changesFor.apply(from.root())).entrySet()) {
-                Result<String, String> edited = JsoncEditor.edit(text, change.getKey(), change.getValue());
-                if (edited instanceof Result.Err<String, String>(String reason)) {
-                    // Jackson 은 읽었지만 편집기가 읽지 못했다 — 고칠 자리를 모르니 쓰지 않는다
-                    return Result.err(new ConfigError.WouldOverwrite(ConfigError.Risk.CORRUPT_FILE, reason));
+                Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit(text, change.getKey(), change.getValue());
+                if (edited instanceof Result.Err<String, JsoncEditor.Failure>(JsoncEditor.Failure failure)) {
+                    return Result.err(refusal(failure));
                 }
                 text = edited.value().orElseThrow();
             }
@@ -351,6 +350,16 @@ public final class JsonConfigRepository implements ConfigRepository {
                 return write(result).map(_ -> loaded);
             });
         });
+    }
+
+    private static ConfigError refusal(JsoncEditor.Failure failure) {
+        return switch (failure) {
+            // Jackson 은 읽었지만 편집기가 읽지 못했다 — 고칠 자리를 모르니 쓰지 않는다
+            case JsoncEditor.Failure.Unparsable(String detail) ->
+                new ConfigError.WouldOverwrite(ConfigError.Risk.CORRUPT_FILE, detail);
+            case JsoncEditor.Failure.NotAnObject(ConfigPath at) ->
+                new ConfigError.WouldOverwrite(ConfigError.Risk.NOT_AN_OBJECT, at.toString());
+        };
     }
 
     /** 고칠 글과 그 트리. {@code exists} 는 디스크에 지킬 내용이 있었는지(없거나 빈 파일이면 거짓). */

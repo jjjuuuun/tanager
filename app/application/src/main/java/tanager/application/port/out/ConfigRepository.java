@@ -14,8 +14,9 @@ public interface ConfigRepository {
     /**
      * 키 경로마다 값을 그 자리에서 고친다(#272). 값이 비면 그 키를 지워 기본값으로 되돌린다(빈 객체는 남긴다). 파일의 나머지 글자(주석 ·
      * 공백 · 순서 · 끝 쉼표 · 모르는 키 · BOM · 줄바꿈)는 그대로 두고, 바뀐 글자가 없으면 쓰지 않는다. 파일이 없으면 고칠 값이 있을 때만
-     * schemaVersion 과 함께 만든다. 디스크의 파일이 손상됐거나(UTF-8 아님 포함) 상위 버전(또는 버전을 해석할 수 없음)이면 쓰지 않고 {@link
-     * ConfigError.WouldOverwrite} 를 돌려준다. 돌려주는 값은 고친 뒤 다시 읽은 설정이다.
+     * schemaVersion 과 함께 만든다. 디스크의 파일이 손상됐거나(UTF-8 아님 포함) 상위 버전(또는 버전을 해석할 수 없음)이거나, 써야 할 키의
+     * 조상 자리에 객체가 아닌 값이 있으면({@link ConfigError.Risk#NOT_AN_OBJECT}) 아무것도 쓰지 않고 {@link ConfigError.WouldOverwrite} 를
+     * 돌려준다. 돌려주는 값은 고친 뒤 다시 읽은 설정이다.
      */
     Result<LoadedConfig, ConfigError> update(Map<ConfigPath, Optional<JsonValue>> changes);
 

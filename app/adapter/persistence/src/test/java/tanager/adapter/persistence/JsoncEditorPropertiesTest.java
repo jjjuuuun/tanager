@@ -30,9 +30,10 @@ class JsoncEditorPropertiesTest {
     // 공백뿐인 빈 객체 — 키를 넣을 때 그 공백은 새 줄 · 들여쓰기로 바뀐다
     private static final Pattern BLANK_OBJECT = Pattern.compile("\\{[ \\t\\r\\n]+\\}");
 
-    /** 만든 문서와, 바꿀 수 있는 값(스칼라)의 자리 · 키를 넣을 수 있는 객체 · 지울 수 있는 키의 경로. */
-    private record Doc(String text, List<Leaf> leaves, List<List<String>> objects, List<List<String>> members) {}
+    /** 만든 문서와, 바꿀 수 있는 값(스칼라)의 자리 · 키를 넣을 수 있는 객체 · 지울 수 있는 멤버의 자리. */
+    private record Doc(String text, List<Leaf> leaves, List<List<String>> objects, List<Leaf> members) {}
 
+    /** {@code [start, end)} — 값이면 값의 글자, 멤버면 키부터 값 뒤 쉼표까지(쉼표가 없으면 값 끝까지). */
     private record Leaf(List<String> path, int start, int end) {}
 
     /** 씨앗 하나로 주석 · 공백 · 끝 쉼표를 흩뿌린 문서를 만든다. */
@@ -41,7 +42,7 @@ class JsoncEditorPropertiesTest {
         private final StringBuilder out = new StringBuilder();
         private final List<Leaf> leaves = new ArrayList<>();
         private final List<List<String>> objects = new ArrayList<>();
-        private final List<List<String>> members = new ArrayList<>();
+        private final List<Leaf> members = new ArrayList<>();
         private int comments;
 
         Writer(long seed) {
@@ -78,16 +79,19 @@ class JsoncEditorPropertiesTest {
                 trivia();
                 String key = "k" + i;
                 List<String> child = append(path, key);
-                members.add(child);
+                int keyStart = out.length();
                 out.append('"').append(key).append('"');
                 trivia();
                 out.append(':');
                 trivia();
                 value(child, depth);
+                int end = out.length();
                 trivia();
                 if (i < count - 1 || random.nextBoolean()) {
                     out.append(',');
+                    end = out.length();
                 }
+                members.add(new Leaf(child, keyStart, end));
             }
             trivia();
             out.append('}');
@@ -223,7 +227,7 @@ class JsoncEditorPropertiesTest {
     }
 
     @Property(tries = 300)
-    @Label("키를 지우면 글자를 빼기만 하고 다시 읽으면 그 키만 없다")
+    @Label("키를 지우면 글자를 빼기만 하고, 그 멤버 밖의 주석은 그대로이며, 다시 읽으면 그 키만 없다")
     void removingOnlyDeletesText(@ForAll long seed) {
         // given
         Doc doc = new Writer(seed).document();
@@ -231,7 +235,8 @@ class JsoncEditorPropertiesTest {
         if (doc.members().isEmpty()) {
             return;
         }
-        List<String> path = pick(random, doc.members());
+        Leaf member = pick(random, doc.members());
+        List<String> path = member.path();
 
         // when
         String edited = JsoncEditor.edit(doc.text(), configPath(path), Optional.empty())
@@ -242,6 +247,8 @@ class JsoncEditorPropertiesTest {
         assertThat(isSubsequence(edited, doc.text()))
                 .as("결과가 원문의 부분열\n%s\n---\n%s", doc.text(), edited)
                 .isTrue();
+        String outside = doc.text().substring(0, member.start()) + doc.text().substring(member.end());
+        assertThat(comments(edited)).isEqualTo(comments(outside));
         ObjectNode want = tree(doc.text());
         parentOf(want, path).remove(path.getLast());
         assertThat(tree(edited)).isEqualTo(want);

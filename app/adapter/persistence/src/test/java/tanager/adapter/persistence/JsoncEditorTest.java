@@ -93,13 +93,7 @@ class JsoncEditorTest {
                         "\uFEFF// 머리\n{\n  \"a\": 1\n}",
                         path("a"),
                         integer(2),
-                        "\uFEFF// 머리\n{\n  \"a\": 2\n}"),
-                row(
-                        "중간 키가 객체가 아니면 그 값을 객체로 바꾼다",
-                        "{\n  \"terminal\": 5\n}\n",
-                        path("terminal", "size"),
-                        integer(14),
-                        "{\n  \"terminal\": {\n    \"size\": 14\n  }\n}\n"));
+                        "\uFEFF// 머리\n{\n  \"a\": 2\n}"));
     }
 
     static Stream<Arguments> insertions() {
@@ -178,10 +172,30 @@ class JsoncEditorTest {
     static Stream<Arguments> removals() {
         return Stream.of(
                 removal(
-                        "가운데 줄을 그 줄의 주석과 함께 지운다",
-                        "{\n  \"a\": 1,\n  \"b\": 2, // 비\n  \"c\": 3\n}",
+                        "가운데 줄을 지운다",
+                        "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}",
                         path("b"),
                         "{\n  \"a\": 1,\n  \"c\": 3\n}"),
+                removal(
+                        "지운 키 줄 끝의 주석은 남긴다",
+                        "{\n  \"a\": 1,\n  \"b\": 2, // 비\n  \"c\": 3\n}",
+                        path("b"),
+                        "{\n  \"a\": 1,\n  // 비\n  \"c\": 3\n}"),
+                removal(
+                        "지운 마지막 키 줄 끝의 주석도 남기고 앞 줄의 쉼표는 지운다",
+                        "{\n  \"a\": 1,\n  \"b\": 2 // 비\n}",
+                        path("b"),
+                        "{\n  \"a\": 1\n  // 비\n}"),
+                removal(
+                        "한 줄 객체에서 지운 키 뒤의 주석은 남긴다",
+                        "{ \"a\": 1, /* 가 */ \"b\": 2 }",
+                        path("a"),
+                        "{ /* 가 */ \"b\": 2 }"),
+                removal(
+                        "한 줄 객체에서 지운 마지막 키 앞의 주석은 남긴다",
+                        "{ \"a\": 1, /* 가 */ \"b\": 2 }",
+                        path("b"),
+                        "{ \"a\": 1 /* 가 */ }"),
                 removal("마지막 줄을 지우면 앞 줄의 쉼표도 지운다", "{\n  \"a\": 1,\n  \"b\": 2\n}", path("b"), "{\n  \"a\": 1\n}"),
                 removal("끝 쉼표를 쓰는 파일이면 앞 줄의 쉼표를 둔다", "{\n  \"a\": 1,\n  \"b\": 2,\n}", path("b"), "{\n  \"a\": 1,\n}"),
                 removal(
@@ -216,7 +230,7 @@ class JsoncEditorTest {
     @DisplayName("표: 바꾸기 · 넣기 · 지우기는 그 자리만 고친다")
     void edits(String name, String before, ConfigPath path, Optional<JsonValue> value, String after) {
         // when
-        Result<String, String> edited = JsoncEditor.edit(before, path, value);
+        Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit(before, path, value);
 
         // then
         assertThat(edited.value()).as(name).contains(after);
@@ -244,20 +258,41 @@ class JsoncEditorTest {
     @DisplayName("고칠 수 없는 글(문법 오류 · 루트가 객체가 아님)은 고치지 않고 이유를 돌려준다")
     void refusesUnparsableText(String before) {
         // when
-        Result<String, String> edited = JsoncEditor.edit(before, path("a"), Optional.of(integer(2)));
+        Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit(before, path("a"), Optional.of(integer(2)));
 
         // then
-        assertThat(edited.error()).as(before).isPresent();
-        assertThat(edited.error().orElseThrow()).as(before).isNotBlank();
+        assertThat(edited.error().orElseThrow())
+                .as(before)
+                .isInstanceOfSatisfying(
+                        JsoncEditor.Failure.Unparsable.class,
+                        u -> assertThat(u.detail()).isNotBlank());
+    }
+
+    static Stream<Arguments> nonObjectAncestors() {
+        return Stream.of(
+                Arguments.of("{\n  \"terminal\": 5\n}\n", path("terminal", "size"), path("terminal")),
+                Arguments.of("{ \"a\": { \"b\": [1] } }", path("a", "b", "c", "d"), path("a", "b")),
+                Arguments.of("{ \"a\": null }", path("a", "b"), path("a")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("nonObjectAncestors")
+    @DisplayName("써야 할 키의 조상 자리에 객체가 아닌 값이 있으면 덮지 않고 그 자리를 알린다(ADR-0009 개정 #272)")
+    void refusesNonObjectAncestor(String before, ConfigPath target, ConfigPath blocking) {
+        // when
+        Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit(before, target, Optional.of(integer(14)));
+
+        // then
+        assertThat(edited.error()).contains(new JsoncEditor.Failure.NotAnObject(blocking));
     }
 
     @Test
     @DisplayName("문법 오류의 이유에는 줄:칸 위치가 있다")
     void errorHasLocation() {
         // when
-        Result<String, String> edited = JsoncEditor.edit("{\n  \"a\" 1\n}", path("a"), Optional.empty());
+        Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit("{\n  \"a\" 1\n}", path("a"), Optional.empty());
 
         // then
-        assertThat(edited.error().orElseThrow()).contains("(2:7)");
+        assertThat(edited.error()).contains(new JsoncEditor.Failure.Unparsable("':' 가 필요하다 (2:7)"));
     }
 }

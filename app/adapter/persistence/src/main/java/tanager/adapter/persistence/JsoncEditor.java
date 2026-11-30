@@ -23,19 +23,28 @@ final class JsoncEditor {
 
     private JsoncEditor() {}
 
-    /** {@code value} 가 있으면 쓰고, 비어 있으면 그 키를(겹친 키는 모두) 지운다. 글을 읽지 못하면 이유와 줄:칸. */
-    static Result<String, String> edit(String text, ConfigPath path, Optional<JsonValue> value) {
+    /** 고치지 못한 이유. */
+    sealed interface Failure {
+        /** 글을 읽지 못했다 — 이유와 줄:칸. */
+        record Unparsable(String detail) implements Failure {}
+
+        /** 써야 할 키의 조상 {@code at} 에 객체가 아닌 값이 있다. 사용자가 쓴 값을 말없이 덮지 않는다(ADR-0009 개정 #272). */
+        record NotAnObject(ConfigPath at) implements Failure {}
+    }
+
+    /** {@code value} 가 있으면 쓰고, 비어 있으면 그 키를(겹친 키는 모두) 지운다. 지울 키나 그 조상이 없으면 그대로다. */
+    static Result<String, Failure> edit(String text, ConfigPath path, Optional<JsonValue> value) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(path, "path");
         Objects.requireNonNull(value, "value");
         if (value.isPresent()) {
-            return JsoncSyntax.parse(text).map(root -> new Edit(text, root).set(path.keys(), value.get()));
+            return parse(text).flatMap(root -> new Edit(text, root).set(path.keys(), value.get()));
         }
         String current = text;
         while (true) {
-            Result<Obj, String> parsed = JsoncSyntax.parse(current);
-            if (parsed instanceof Result.Err<Obj, String>(String reason)) {
-                return Result.err(reason);
+            Result<Obj, Failure> parsed = parse(current);
+            if (parsed instanceof Result.Err<Obj, Failure>(Failure failure)) {
+                return Result.err(failure);
             }
             Optional<String> removed = new Edit(current, parsed.value().orElseThrow()).removeLast(path.keys());
             if (removed.isEmpty()) {
@@ -43,6 +52,10 @@ final class JsoncEditor {
             }
             current = removed.get();
         }
+    }
+
+    private static Result<Obj, Failure> parse(String text) {
+        return JsoncSyntax.parse(text).mapError(Failure.Unparsable::new);
     }
 
     /** JSON 표기. 배열 · 객체는 한 줄로 쓴다. */
@@ -103,22 +116,19 @@ final class JsoncEditor {
 
         // ---- 쓰기 ----
 
-        String set(List<String> keys, JsonValue value) {
+        Result<String, Failure> set(List<String> keys, JsonValue value) {
             Obj object = root;
             for (int i = 0; i < keys.size(); i++) {
                 Optional<Member> found = object.last(keys.get(i));
                 if (found.isEmpty()) {
-                    return insert(object, keys.subList(i, keys.size()), value);
+                    return Result.ok(insert(object, keys.subList(i, keys.size()), value));
                 }
                 Member member = found.get();
                 if (i == keys.size() - 1) {
-                    return replace(member.value(), render(value));
+                    return Result.ok(replace(member.value(), render(value)));
                 }
                 if (!(member.value() instanceof Obj inner)) {
-                    // 객체가 아닌 중간 값은 읽을 때도 경고와 함께 무시했다 — 객체로 바꾼다(전의 save 와 같다)
-                    return replace(
-                            member.value(),
-                            nested(keys.subList(i + 1, keys.size()), value, lineIndent(member.keyStart())));
+                    return Result.err(new Failure.NotAnObject(new ConfigPath(keys.subList(0, i + 1))));
                 }
                 object = inner;
             }
@@ -220,35 +230,53 @@ final class JsoncEditor {
             return text.substring(0, from) + text.substring(to);
         }
 
+        // 키 · 값 · 딸린 쉼표만 지운다(ADR-0009 개정 #272). 멤버 밖의 주석은 남긴다. 한 줄에 키 하나였고 그 줄에 남는 것이 없으면 줄째 지운다.
         private String delete(List<Member> members, int index) {
             Member member = members.get(index);
+            int start = member.keyStart();
+            int end = afterMember(member);
+            int afterBlanks = skip(end, false);
+            boolean ownLine = isLineStart(start);
             boolean last = index == members.size() - 1;
-            Optional<Member> previous = index > 0 ? Optional.of(members.get(index - 1)) : Optional.empty();
-            int tail = tailEnd(member);
-            int lineBreak = lineBreakAt(tail);
-            if (isLineStart(member.keyStart()) && lineBreak > 0) {
-                // 한 줄에 키 하나 — 그 줄(같은 줄 주석 포함)을 통째로 지운다. 끝 쉼표를 쓰지 않는 파일이면 앞 줄의 쉼표도 지운다.
-                String withoutLine = cut(lineStart(member.keyStart()), tail + lineBreak);
-                if (last && member.comma().isEmpty() && previous.isPresent()) {
-                    int comma = previous.get().comma().orElseThrow();
-                    return withoutLine.substring(0, comma) + withoutLine.substring(comma + 1);
-                }
-                return withoutLine;
+            // 쉼표 없는 마지막 멤버를 지우면 앞 멤버의 쉼표가 끝 쉼표가 된다 — 끝 쉼표를 쓰지 않던 글이니 그 쉼표도 지운다
+            OptionalInt orphanComma = last && member.comma().isEmpty() && index > 0
+                    ? members.get(index - 1).comma()
+                    : OptionalInt.empty();
+            int lineBreak = lineBreakAt(afterBlanks);
+            if (ownLine && lineBreak > 0) {
+                return withoutComma(cut(lineStart(start), afterBlanks + lineBreak), orphanComma);
             }
             if (!last) {
-                return cut(member.keyStart(), members.get(index + 1).keyStart());
+                return cut(start, skip(end, true));
             }
-            if (previous.isPresent()) {
-                int comma = previous.get().comma().orElseThrow();
-                return member.comma().isPresent()
-                        ? cut(comma + 1, member.comma().getAsInt() + 1)
-                        : cut(comma, member.value().end());
+            if (orphanComma.isPresent()
+                    && !ownLine
+                    && text.substring(orphanComma.getAsInt() + 1, start).isBlank()) {
+                return cut(orphanComma.getAsInt(), end);
             }
-            int end = afterMember(member);
-            while (end < text.length() && isBlank(text.charAt(end))) {
-                end++;
+            return withoutComma(cut(start, afterBlanks), orphanComma);
+        }
+
+        // 지운 자리보다 앞에 있는 쉼표라 위치가 그대로다
+        private static String withoutComma(String edited, OptionalInt comma) {
+            if (comma.isEmpty()) {
+                return edited;
             }
-            return cut(member.keyStart(), end);
+            int at = comma.getAsInt();
+            return edited.substring(0, at) + edited.substring(at + 1);
+        }
+
+        // 공백(줄바꿈까지 넘을지 고른다)을 건너뛴 자리. 주석에서 멈춘다.
+        private int skip(int from, boolean newlines) {
+            int at = from;
+            while (at < text.length()) {
+                char c = text.charAt(at);
+                if (!isBlank(c) && !(newlines && (c == '\r' || c == '\n'))) {
+                    break;
+                }
+                at++;
+            }
+            return at;
         }
 
         // 값 뒤 쉼표까지(쉼표가 없으면 값 끝)
