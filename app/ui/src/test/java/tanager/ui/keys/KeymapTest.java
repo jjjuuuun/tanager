@@ -190,4 +190,13 @@ class KeymapTest {
         assertThat(keymap.actionFor(KeyEvent.VK_T, ALT_SHIFT)).contains(new TabAction.New());
         assertThat(keymap.actionFor(KeyEvent.VK_T, CTRL_SHIFT)).isEmpty();
     }
+
+    @Test
+    @DisplayName("셸 골라 열기(#270)의 기본 키는 Ctrl+Shift+Space 다 — Ctrl+Shift+T 는 그대로 기본 셸의 새 탭")
+    void chooseShellKey() {
+        // then
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_SPACE, CTRL_SHIFT)).contains(new KeyAction.ChooseShell());
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ChooseShell())).contains("Ctrl+Shift+Space");
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_T, CTRL_SHIFT)).contains(new TabAction.New());
+    }
 }

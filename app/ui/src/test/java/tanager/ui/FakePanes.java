@@ -5,14 +5,20 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import tanager.application.port.in.ChooseShellUseCase;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
 import tanager.application.port.in.ManageTabUseCase;
 import tanager.application.port.in.MovePaneUseCase;
+import tanager.application.port.in.OpenError;
+import tanager.application.port.in.Remembered;
+import tanager.application.port.in.Reopened;
 import tanager.application.port.in.ResizePaneUseCase;
+import tanager.application.port.in.ShellChoices;
 import tanager.application.port.in.SplitPaneUseCase;
 import tanager.application.port.in.SwapPaneUseCase;
 import tanager.application.port.in.ZoomPaneUseCase;
+import tanager.application.port.out.ConfigError;
 import tanager.domain.layout.Direction;
 import tanager.domain.layout.DropZone;
 import tanager.domain.layout.LayoutError;
@@ -24,6 +30,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.shared.TabId;
+import tanager.domain.workspace.PaneSpec;
 import tanager.domain.workspace.TabError;
 import tanager.domain.workspace.Workspace;
 
@@ -36,7 +43,8 @@ final class FakePanes
                 SwapPaneUseCase,
                 MovePaneUseCase,
                 ClosePaneUseCase,
-                ManageTabUseCase {
+                ManageTabUseCase,
+                ChooseShellUseCase {
     final List<String> calls = new ArrayList<>();
     Result<Workspace, LayoutError> reply = Result.ok(Workspace.initial());
 
@@ -149,5 +157,30 @@ final class FakePanes
     @Override
     public CompletionStage<Result<Workspace, TabError>> selectIndex(int index) {
         return tab("tab selectIndex " + index);
+    }
+
+    @Override
+    public ShellChoices choices() {
+        calls.add("shells choices");
+        return new ShellChoices(List.of(), Optional.empty());
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> openTab(ShellProfile shell) {
+        calls.add("shells openTab " + shell.id().value());
+        return CompletableFuture.completedFuture(Result.ok(Workspace.initial()));
+    }
+
+    @Override
+    public CompletionStage<Result<Reopened, OpenError>> reopen(PaneId pane, ShellProfile shell) {
+        calls.add("shells reopen " + pane.value() + " " + shell.id().value());
+        return CompletableFuture.completedFuture(Result.ok(
+                new Reopened(new PaneSpec(pane, Optional.of(shell.id()), Optional.empty()), Optional.empty())));
+    }
+
+    @Override
+    public Result<Remembered, ConfigError> makeDefault(ShellProfile shell) {
+        calls.add("shells makeDefault " + shell.id().value());
+        return Result.ok(Remembered.SAVED);
     }
 }

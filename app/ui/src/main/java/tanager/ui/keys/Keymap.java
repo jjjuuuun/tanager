@@ -72,6 +72,8 @@ public final class Keymap {
                 new Binding(KeyEvent.VK_F, CTRL_SHIFT, "Ctrl+Shift+F", new KeyAction.SearchTree()),
                 new Binding(KeyEvent.VK_K, CTRL_SHIFT, "Ctrl+Shift+K", new KeyAction.ToggleToolkit()),
                 new Binding(KeyEvent.VK_COMMA, CTRL, "Ctrl+,", new KeyAction.OpenSettings()),
+                // 셸 골라 열기(#270). Windows Terminal 의 새 탭 드롭다운과 같은 키
+                new Binding(KeyEvent.VK_SPACE, CTRL_SHIFT, "Ctrl+Shift+Space", new KeyAction.ChooseShell()),
                 // 탭(#181). Ctrl+Tab 은 AWT 의 포커스 이동 키지만 키 표가 먼저 가로챈다
                 new Binding(KeyEvent.VK_T, CTRL_SHIFT, "Ctrl+Shift+T", new TabAction.New()),
                 new Binding(KeyEvent.VK_TAB, CTRL, "Ctrl+Tab", new TabAction.Next()),

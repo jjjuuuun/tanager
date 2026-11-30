@@ -28,7 +28,7 @@ import tanager.domain.session.SessionState;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.TerminalSession;
 
-/** 창 상태 기계의 전체 표: 상태 7 × 사건 11. 빈칸 없이 다음 상태와 효과를 적는다. */
+/** 창 상태 기계의 전체 표: 상태 7 × 사건 12. 빈칸 없이 다음 상태와 효과를 적는다. */
 class PaneStateTableTest {
     // 표의 값들(한 번 만들어 모든 칸이 같은 객체를 쓴다 — CloseStream 은 스트림 동일성으로 비교한다)
     private static final Attempt FRESH = new Attempt.Fresh();
@@ -62,6 +62,8 @@ class PaneStateTableTest {
     private static final WorkspacePath REPORTED =
             WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\work").value().orElseThrow();
     private static final PaneEvent CWD = new PaneEvent.CwdReported(REPORTED);
+    private static final Attempt.Chosen OTHER_SHELL = new Attempt.Chosen(UBUNTU, false);
+    private static final PaneEvent REOPEN = new PaneEvent.ReopenRequested(OTHER_SHELL);
 
     private static PaneState reopened(Optional<ProfileId> current, PaneState previous) {
         return new PaneState.Picking(ShellPicker.reopened(SHELLS, current), new PickerExit.ReturnTo(previous));
@@ -163,6 +165,15 @@ class PaneStateTableTest {
         for (PaneState quiet : List.of(LAUNCHING, EXITED_STATE, FAILED, CLOSED, ERRORED, PICKING)) {
             rows.add(cell(quiet, CWD, quiet));
         }
+        // REOPEN(다른 셸로 다시 열기, #270): 띄우는 중 · 닫힌 창은 그대로, 실행 중이면 옛 셸을 닫고 고른 셸을 띄운다
+        PaneState reopening = new PaneState.Launching(OTHER_SHELL);
+        PaneEffect launchOther = new PaneEffect.Launch(OTHER_SHELL);
+        rows.add(cell(LAUNCHING, REOPEN, LAUNCHING));
+        rows.add(cell(RUNNING, REOPEN, reopening, new PaneEffect.CloseStream(RUNNING_SESSION.stream()), launchOther));
+        for (PaneState idle : List.of(EXITED_STATE, FAILED, ERRORED, PICKING)) {
+            rows.add(cell(idle, REOPEN, reopening, launchOther));
+        }
+        rows.add(cell(CLOSED, REOPEN, CLOSED));
         return rows.stream();
     }
 
@@ -179,9 +190,9 @@ class PaneStateTableTest {
     }
 
     @Test
-    @DisplayName("표는 상태 7 × 사건 11 = 77칸을 빠짐없이 덮는다")
+    @DisplayName("표는 상태 7 × 사건 12 = 84칸을 빠짐없이 덮는다")
     void tableIsComplete() {
-        assertThat(table().count()).isEqualTo(77);
+        assertThat(table().count()).isEqualTo(84);
     }
 
     @Test
