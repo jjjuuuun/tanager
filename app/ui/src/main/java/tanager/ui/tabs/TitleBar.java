@@ -17,6 +17,7 @@ import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
+import tanager.ui.brand.TitleBarLogo;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
@@ -28,8 +29,8 @@ import tanager.ui.theme.Themed;
  * 가려지지 않는다. 빈 곳은 모두 창을 끄는 제목 표시줄이다. EDT 에서만 만진다.
  */
 public final class TitleBar {
-    /** 로고 칸 폭(로고는 #114 가 채운다). */
-    static final int LOGO_SLOT = 44;
+    /** 로고 칸 폭(로고 Y6, #114). */
+    static final int LOGO_SLOT = TitleBarLogo.SLOT_WIDTH;
     /** 탭과 검색 사이에 늘 비워 두는 끌 곳. */
     static final int SEARCH_GAP = 8;
     /** 창 버튼 앞에 늘 비워 두는 끌 곳. */
@@ -48,7 +49,7 @@ public final class TitleBar {
     private final TabBar tabs;
     private final TitleSearch search;
     private final JComponent settings;
-    private final JComponent logo = captionSpace(LOGO_SLOT);
+    private final JComponent logo = logo();
     private final JComponent beforeSearch = glue();
     private final JComponent afterSearch = glue();
     private final JComponent reserve = captionSpace(CAPTION_RESERVE);
@@ -93,6 +94,13 @@ public final class TitleBar {
         // 가운데가 먼저, 그다음 설정을 덮지 않기, 마지막으로 탭 끝 + 끌 곳(가장 강하다)
         int searchX = Math.max(tabsSpan.end() + SEARCH_GAP, Math.min(center - searchWidth / 2, searchMax));
         return new Placement(tabsSpan, new Span(searchX, searchWidth), settingsSpan);
+    }
+
+    // 로고 칸도 빈칸처럼 창을 끌 수 있다
+    private static JComponent logo() {
+        TitleBarLogo logo = new TitleBarLogo(TabBar.HEIGHT);
+        logo.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
+        return logo;
     }
 
     // 창을 끌 수 있는 고정 폭 빈칸

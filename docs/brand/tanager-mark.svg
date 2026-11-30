@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tanager 로고 Y6 의 단독 기호 (#114) — 창 없이 한 획 t 만. 글자 로고 옆 · 파비콘 · 단색 인쇄용.
+  원본 판의 기호 경로를 translate(-30 -26) scale(1.35), 굵기 7.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Tanager">
+  <style>
+    .mark { fill: none; stroke: #7AA2F7; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: light) {
+      .mark { stroke: #2F6B5C; }
+    }
+  </style>
+  <path class="mark" transform="translate(-30 -26) scale(1.35)" stroke-width="7" d="M46 26 L46 40 L62 45 L46 50 L46 70 C46 79 51 83.5 60 83.5 L76 83.5"/>
+</svg>

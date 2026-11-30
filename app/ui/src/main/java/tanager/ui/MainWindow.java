@@ -70,6 +70,7 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
+import tanager.ui.brand.AppIcon;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
@@ -277,6 +278,8 @@ final class MainWindow {
             }
         });
         // 최소 크기를 먼저 정해야 저장된 자리가 그보다 작을 때 늘려 놓는다
+        // 작업 표시줄 · Alt+Tab 아이콘(#114). 화면 배율에 맞는 크기를 OS 가 고른다
+        frame.setIconImages(AppIcon.images());
         frame.setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
         this.windowTracker = WindowTracker.place(
                 frame,

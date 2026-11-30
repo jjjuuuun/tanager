@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Tanager 로고 Y6 (#114, 사용자 결정 2026-11-27) — 원본 판(25px 이상)
+  겹친 창 세 장(뒤 → 앞) + 맨 앞 창 위의 한 획 t (| > | _).
+  색: 다크(Midnight)가 기본, 라이트(Paper)는 prefers-color-scheme. 앱은 같은 경로 · 변환 · 굵기를
+  Java2D 로 그린다(app/ui tanager.ui.brand.LogoArt) — BrandSvgTest 가 이 파일과 글자를 대조한다.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Tanager">
+  <style>
+    .back { fill: #4A5162; }
+    .middle { fill: #2E3340; }
+    .front { fill: #1B1E26; }
+    .mark { fill: none; stroke: #7AA2F7; stroke-linecap: round; stroke-linejoin: round; }
+    @media (prefers-color-scheme: light) {
+      .back { fill: #C4BDB1; }
+      .middle { fill: #DCD7CD; }
+      .front { fill: #FFFFFF; }
+      .mark { stroke: #2F6B5C; }
+    }
+  </style>
+  <path class="back" transform="translate(-14 -16) rotate(-5 60 60) scale(0.72) translate(23 23)" d="M21 15.5 C40 14.6 80 14.4 99.5 15.8 C104.2 16.1 106.6 19 106.8 23.5 C107.6 47 107.4 75 106.5 97 C106.3 101.8 103.4 104.6 98.5 104.8 C76 105.6 44 105.5 21.5 104.6 C16.8 104.4 14.1 101.5 13.9 96.8 C13 74 13.1 46 13.8 23.2 C14 18.6 16.6 15.7 21 15.5 Z"/>
+  <path class="middle" transform="translate(-2 -3) rotate(-1.5 60 60) scale(0.72) translate(23 23)" d="M21 15.5 C40 14.6 80 14.4 99.5 15.8 C104.2 16.1 106.6 19 106.8 23.5 C107.6 47 107.4 75 106.5 97 C106.3 101.8 103.4 104.6 98.5 104.8 C76 105.6 44 105.5 21.5 104.6 C16.8 104.4 14.1 101.5 13.9 96.8 C13 74 13.1 46 13.8 23.2 C14 18.6 16.6 15.7 21 15.5 Z"/>
+  <path class="front" transform="translate(12 12) rotate(3 60 60) scale(0.72) translate(23 23)" d="M21 15.5 C40 14.6 80 14.4 99.5 15.8 C104.2 16.1 106.6 19 106.8 23.5 C107.6 47 107.4 75 106.5 97 C106.3 101.8 103.4 104.6 98.5 104.8 C76 105.6 44 105.5 21.5 104.6 C16.8 104.4 14.1 101.5 13.9 96.8 C13 74 13.1 46 13.8 23.2 C14 18.6 16.6 15.7 21 15.5 Z"/>
+  <path class="mark" transform="translate(12 12) rotate(3 60 60)" stroke-width="6.5" d="M46 26 L46 40 L62 45 L46 50 L46 70 C46 79 51 83.5 60 83.5 L76 83.5"/>
+</svg>
