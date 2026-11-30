@@ -92,6 +92,7 @@ public final class InMemoryConfigRepository implements ConfigRepository {
         LoadedConfig before = current.value().orElseThrow();
         LoadedConfig after = new LoadedConfig(applied(before.config(), copy), before.warnings());
         stored = after.config();
+        saves.add(after.config());
         if (loadOverride.isPresent()) {
             loadOverride = Optional.of(Result.ok(after));
         }
@@ -125,7 +126,10 @@ public final class InMemoryConfigRepository implements ConfigRepository {
         return Result.ok(location());
     }
 
-    /** {@code save} 에 넘어온 값들(실패한 호출 포함, 불변 사본). */
+    /**
+     * 쓴 설정들 — {@code save} 에 넘어온 값(실패한 호출 포함)과 성공한 {@code update} 뒤의 설정을 차례로(불변 사본). 쓰기를 세는 테스트가
+     * 두 길을 같게 보게 한다(#272 에서 기본 셸 기억이 update 로 옮겨 갔다).
+     */
     public synchronized List<AppConfig> saves() {
         return List.copyOf(saves);
     }

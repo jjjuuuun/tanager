@@ -148,6 +148,5 @@ class DefaultProfileMemoryTest {
 
         // then
         assertThat(config.updates()).containsExactly(rememberOnly(WSL_B));
-        assertThat(config.saves()).isEmpty();
     }
 }
