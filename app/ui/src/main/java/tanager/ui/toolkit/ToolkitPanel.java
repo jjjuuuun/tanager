@@ -806,6 +806,11 @@ public final class ToolkitPanel {
         return progress.isVisible();
     }
 
+    /** 진행 표시가 도는 중인가(스피너 타이머). */
+    boolean spinning() {
+        return spinner.isRunning();
+    }
+
     // ---- 부품 ----
 
     /** 줄들을 위에서부터 쌓는다. 폭은 보이는 칸에 맞춘다(가로 스크롤 없음). */

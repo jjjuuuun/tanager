@@ -31,4 +31,9 @@ final class ManualDelay implements ToolkitController.Delay {
         }
         now = until;
     }
+
+    /** 걸려 있고 아직 부르지 않은 일 수. */
+    int pending() {
+        return due.size();
+    }
 }

@@ -1,5 +1,6 @@
 package tanager.ui.toolkit;
 
+import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -23,6 +24,8 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
 
     private final List<Call> calls = new ArrayList<>();
     private final Map<WorkspacePath, CompletableFuture<ToolkitView>> pending = new HashMap<>();
+    // 돌려준 future 전부(약한 참조) — 끝난 조회가 콜백과 함께 수거되는지 본다
+    private final List<WeakReference<CompletableFuture<ToolkitView>>> issued = new ArrayList<>();
     private final Map<SourceRef, Instant> modified = new HashMap<>();
     private final Map<SourceRef, Path> hosts = new HashMap<>();
 
@@ -31,6 +34,7 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
         calls.add(new Call(path, freshness));
         CompletableFuture<ToolkitView> future = new CompletableFuture<>();
         pending.put(path, future);
+        issued.add(new WeakReference<>(future));
         return future;
     }
 
@@ -76,5 +80,15 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
 
     List<Call> calls() {
         return List.copyOf(calls);
+    }
+
+    /** 아직 끝내지 않은 조회 수. */
+    int pendingCount() {
+        return pending.size();
+    }
+
+    /** 지금까지 돌려준 future(약한 참조). */
+    List<WeakReference<CompletableFuture<ToolkitView>>> issued() {
+        return List.copyOf(issued);
     }
 }
