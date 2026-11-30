@@ -139,7 +139,9 @@ sealed interface PaneState {
                     PaneEvent.TabPressed _,
                     PaneEvent.PickerInput _,
                     PaneEvent.ShellsListed _,
-                    PaneEvent.CwdReported _ -> Transition.stay(state);
+                    PaneEvent.CwdReported _,
+                    // 띄우는 중에는 다시 열지 않는다 — 뜨는 셸의 스트림을 아직 받지 못했다
+                    PaneEvent.ReopenRequested _ -> Transition.stay(state);
         };
     }
 
@@ -160,6 +162,10 @@ sealed interface PaneState {
                                 error -> Transition.stay(state));
             case PaneEvent.CloseRequested _ ->
                 new Transition(new Closed(), List.of(new PaneEffect.CloseStream(state.session().stream())));
+            case PaneEvent.ReopenRequested(Attempt.Chosen chosen) ->
+                new Transition(
+                        new Launching(chosen),
+                        List.of(new PaneEffect.CloseStream(state.session().stream()), new PaneEffect.Launch(chosen)));
             case PaneEvent.Started _,
                     PaneEvent.StartFailed _,
                     PaneEvent.StartErrored _,
@@ -182,6 +188,7 @@ sealed interface PaneState {
             case PaneEvent.TabPressed _ -> listShells(state);
             case PaneEvent.ShellsListed(List<ShellProfile> shells) ->
                 reopen(state, shells, Optional.of(state.session().profile().id()));
+            case PaneEvent.ReopenRequested(Attempt.Chosen chosen) -> launch(chosen);
             case PaneEvent.Started _,
                     PaneEvent.StartFailed _,
                     PaneEvent.StartErrored _,
@@ -203,6 +210,7 @@ sealed interface PaneState {
             case PaneEvent.TabPressed _ -> state.retryable() ? listShells(state) : Transition.stay(state);
             case PaneEvent.ShellsListed(List<ShellProfile> shells) ->
                 state.retryable() ? reopen(state, shells, failedProfile(state)) : Transition.stay(state);
+            case PaneEvent.ReopenRequested(Attempt.Chosen chosen) -> launch(chosen);
             case PaneEvent.Started _,
                     PaneEvent.StartFailed _,
                     PaneEvent.StartErrored _,
@@ -221,6 +229,7 @@ sealed interface PaneState {
             case PaneEvent.TabPressed _ -> listShells(state);
             case PaneEvent.ShellsListed(List<ShellProfile> shells) ->
                 reopen(state, shells, state.retry().knownProfile().map(ShellProfile::id));
+            case PaneEvent.ReopenRequested(Attempt.Chosen chosen) -> launch(chosen);
             case PaneEvent.Started _,
                     PaneEvent.StartFailed _,
                     PaneEvent.StartErrored _,
@@ -246,6 +255,7 @@ sealed interface PaneState {
                     case PickerExit.ReturnTo(PaneState previous) -> Transition.stay(previous);
                 };
             case PaneEvent.CloseRequested _ -> Transition.stay(new Closed());
+            case PaneEvent.ReopenRequested(Attempt.Chosen chosen) -> launch(chosen);
             case PaneEvent.Started _,
                     PaneEvent.StartFailed _,
                     PaneEvent.StartErrored _,

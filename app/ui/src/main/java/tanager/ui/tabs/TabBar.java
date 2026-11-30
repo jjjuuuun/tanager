@@ -25,7 +25,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.AbstractAction;
 import javax.swing.JButton;
@@ -45,6 +44,7 @@ import javax.swing.text.DocumentFilter;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.TabId;
 import tanager.domain.workspace.TabName;
+import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
@@ -53,7 +53,7 @@ import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
 
 /**
- * 제목 표시줄의 탭 막대(#181, FR-LAY-07 · 09 · 12, ADR-0006 개정 시안 A). 상태를 갖지 않고 {@link #show} 로 받은 탭을 그린다 — 바꾸는 일은
+ * 터미널 영역 위 탭 줄(#181 · #273, FR-LAY-07 · 09 · 12, ADR-0006 개정 시안 A · 창 구성 A). 상태를 갖지 않고 {@link #show} 로 받은 탭을 그린다 — 바꾸는 일은
  * {@link Actions} 로 넘기고 결과는 다음 {@link #show} 로 돌아온다. EDT 에서만 만진다.
  *
  * <ul>
@@ -61,16 +61,17 @@ import tanager.ui.theme.Themed;
  *   <li>{@value TabStrip#ARROW}px ‹ › · 휠 = 탭 하나씩 스크롤(넘칠 때만). 활성 탭은 늘 보이게 스크롤한다.
  *   <li>{@value #DRAG_THRESHOLD}px 넘게 끌면 순서 바꾸기 — 탭 사이 막대가 끼울 자리이고, 놓을 때 한 번 옮긴다. Esc 는 {@link #cancelDrag}.
  *   <li>창 머리줄을 끌어 오면({@link #hoverPane}) 대상 탭을 강조하고, 놓으면({@link #dropPane}) 그 탭으로 · + 면 새 탭으로 옮긴다.
- *   <li>탭 · 버튼이 없는 빈 곳은 FlatLaf 제목 표시줄처럼 창을 끈다.
+ *   <li>+ 는 기본 셸로 새 탭, ▾ 는 셸 목록({@link Actions#chooseShell})이다.
  * </ul>
  */
 public final class TabBar {
-    /** 제목 표시줄 높이. */
-    public static final int HEIGHT = 40;
+    /** 탭 줄 높이(터미널 영역 위, #273). */
+    public static final int HEIGHT = 34;
     /** 순서 바꾸기가 시작되는 끌기 거리. */
     static final int DRAG_THRESHOLD = 4;
 
-    private static final int TAB_TOP = 6;
+    // 탭 면은 30 — 줄 아래 면에 붙는다(ADR-0006 개정 창 구성 A "탭 줄")
+    private static final int TAB_TOP = 4;
     private static final int TAB_HEIGHT = HEIGHT - TAB_TOP;
     private static final int BUTTON_HEIGHT = 28;
     private static final int BUTTON_TOP = TAB_TOP + (TAB_HEIGHT - BUTTON_HEIGHT) / 2;
@@ -83,6 +84,7 @@ public final class TabBar {
     private static final float DRAGGED_ALPHA = 0.45f;
     private static final String ACTIVE_FACE = "Tanager.tab.active";
     private static final String HOVER_FACE = "Tanager.tab.hover";
+    private static final String ROW_FACE = "Tanager.tabRow.background";
 
     /** 탭 막대가 부르는 조작. 모두 EDT 에서 불린다. */
     public interface Actions {
@@ -109,6 +111,9 @@ public final class TabBar {
 
         /** 이름 칸을 닫았다(확정 · 취소) — 키보드 포커스를 터미널로 돌려줄 때다. */
         void editingEnded();
+
+        /** ▾ 를 눌렀다 — {@code invoker} 아래에 셸 목록을 연다(#273). */
+        void chooseShell(JComponent invoker);
     }
 
     /** 탭 하나. */
@@ -130,6 +135,7 @@ public final class TabBar {
     private final JButton left = button("‹", Msg.TAB_SCROLL_LEFT);
     private final JButton right = button("›", Msg.TAB_SCROLL_RIGHT);
     private final JButton plus = button("+", Msg.TAB_NEW);
+    private final JButton shells = shellsButton(Msg.TAB_SHELLS);
     private final Animator scroll;
     private List<Entry> tabs = List.of();
     private int active;
@@ -150,23 +156,24 @@ public final class TabBar {
             strip.revalidate();
             strip.repaint();
         });
-        strip.setOpaque(false);
+        // 탭 줄 바탕(새 별칭, #273). 테마를 바꾸면 FlatLaf 가 UIResource 색을 새 값으로 바꾼다
+        strip.setOpaque(true);
+        strip.setBackground(UIManager.getColor(ROW_FACE));
         strip.setLayout(null);
         strip.setFont(UIManager.getFont("Label.font"));
         strip.add(left);
         strip.add(right);
         strip.add(plus);
+        strip.add(shells);
         left.addActionListener(e -> scrollBy(-1));
         right.addActionListener(e -> scrollBy(1));
         plus.addActionListener(e -> actions.create());
+        shells.addActionListener(e -> actions.chooseShell(shells));
         MouseAdapter mouse = new Mouse();
         strip.addMouseListener(mouse);
         strip.addMouseMotionListener(mouse);
         strip.addMouseWheelListener(mouse);
         ToolTipManager.sharedInstance().registerComponent(strip);
-        // 탭 · 버튼 · 이름 칸이 없는 곳은 창을 끄는 제목 표시줄이다(FlatLaf 3.4+ 의 점 판정)
-        strip.putClientProperty(
-                FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, (Function<Point, Boolean>) p -> !interactiveAt(p));
     }
 
     /** 제목 표시줄에 놓을 컴포넌트. */
@@ -284,6 +291,11 @@ public final class TabBar {
         return plus;
     }
 
+    /** ▾ (테스트용). */
+    JButton shellsButton() {
+        return shells;
+    }
+
     JButton leftArrow() {
         return left;
     }
@@ -322,18 +334,6 @@ public final class TabBar {
             return Optional.of(tabs.size());
         }
         return row().hit(p.x, offset).filter(i -> !tabs.get(i).id().equals(from));
-    }
-
-    private boolean interactiveAt(Point p) {
-        if (editing.isPresent()) {
-            return true;
-        }
-        for (Component child : strip.getComponents()) {
-            if (child.isVisible() && child.getBounds().contains(p)) {
-                return true;
-            }
-        }
-        return p.y >= TAB_TOP && row().hit(p.x, offset).isPresent();
     }
 
     private void scrollBy(int direction) {
@@ -460,6 +460,16 @@ public final class TabBar {
 
     // ---- 버튼 ----
 
+    // ▾ 는 글꼴의 삼각형 대신 그린 꺾쇠(#273). 포커스를 받지 않는다
+    private static JButton shellsButton(Msg tooltip) {
+        JButton button = new JButton(new ChromeIcon(ChromeIcon.Shape.CHEVRON_DOWN, 14));
+        button.setToolTipText(tooltip.text());
+        button.setFocusable(false);
+        button.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_TOOLBAR_BUTTON);
+        button.setMargin(new Insets(0, 0, 0, 0));
+        return button;
+    }
+
     // 포커스를 받지 않아 눌러도 키보드 포커스가 터미널에 남는다
     private static JButton button(String glyph, Msg tooltip) {
         JButton button = new JButton(glyph);
@@ -476,13 +486,15 @@ public final class TabBar {
         public Dimension getPreferredSize() {
             int width = TabStrip.layout(labels(), Integer.MAX_VALUE, TabBar.this::textWidth)
                     .preferredWidth();
-            return new Dimension(width, HEIGHT);
+            return new Dimension(width, TabBar.HEIGHT);
         }
 
         // 넘쳐도 탭 하나와 ‹ › + 는 들어가게
         @Override
         public Dimension getMinimumSize() {
-            return new Dimension(TabStrip.ARROW * 2 + TabStrip.MIN_WIDTH + TabStrip.PLUS_GAP + TabStrip.PLUS, HEIGHT);
+            return new Dimension(
+                    TabStrip.ARROW * 2 + TabStrip.MIN_WIDTH + TabStrip.PLUS_GAP + TabStrip.PLUS + TabStrip.SHELLS,
+                    TabBar.HEIGHT);
         }
 
         @Override
@@ -502,6 +514,7 @@ public final class TabBar {
             left.setBounds(0, BUTTON_TOP, TabStrip.ARROW, BUTTON_HEIGHT);
             right.setBounds(row.rightArrowX(), BUTTON_TOP, TabStrip.ARROW, BUTTON_HEIGHT);
             plus.setBounds(row.plusX(), BUTTON_TOP, TabStrip.PLUS, BUTTON_HEIGHT);
+            shells.setBounds(row.shellsX(), BUTTON_TOP, TabStrip.SHELLS, BUTTON_HEIGHT);
             editing.ifPresent(edit -> indexOf(edit.tab()).ifPresent(index -> {
                 TabStrip.Slot slot = row.slots().get(index);
                 edit.field()

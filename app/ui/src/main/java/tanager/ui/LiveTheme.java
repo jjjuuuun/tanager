@@ -4,6 +4,7 @@ import com.formdev.flatlaf.FlatLaf;
 import java.awt.Component;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import tanager.application.port.in.ResolvedAppearance;
@@ -33,6 +34,7 @@ final class LiveTheme {
     private final Fade fade;
     private final Supplier<List<Component>> roots;
     private final Runnable afterSwitch;
+    private final Function<SoftTheme, JediTermColors> terminalColors;
     private SoftTheme current;
 
     /**
@@ -46,6 +48,18 @@ final class LiveTheme {
             Fade fade,
             Supplier<List<Component>> roots,
             Runnable afterSwitch) {
+        this(installed, terminal, fade, roots, afterSwitch, JediTermColors::of);
+    }
+
+    /** @param terminalColors 테마마다 터미널에 쓸 색 — 고른 색 구성표(#274). 위 생성자는 테마의 원래 터미널 색이다 */
+    LiveTheme(
+            SoftTheme installed,
+            TerminalSettings terminal,
+            Fade fade,
+            Supplier<List<Component>> roots,
+            Runnable afterSwitch,
+            Function<SoftTheme, JediTermColors> terminalColors) {
+        this.terminalColors = Objects.requireNonNull(terminalColors, "terminalColors");
         this.current = Objects.requireNonNull(installed, "installed");
         this.terminal = Objects.requireNonNull(terminal, "terminal");
         this.fade = Objects.requireNonNull(fade, "fade");
@@ -82,7 +96,7 @@ final class LiveTheme {
             SwingUtilities.updateComponentTreeUI(root);
             Themed.recolor(root);
         }
-        terminal.colors(JediTermColors.of(next));
+        terminal.colors(terminalColors.apply(next));
         afterSwitch.run();
         if (animate) {
             fade.reveal();

@@ -1,6 +1,8 @@
 package tanager.ui.keys;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -12,6 +14,7 @@ import tanager.domain.layout.Orientation;
  * {@code tab.new} · {@code tab.next} · {@code tab.prev} · {@code tab.select1…10}(#181). 10 은 기본 키가 없고 prefix {@code 0} 이 부른다.
  */
 public final class ActionIds {
+    private static final List<KeyAction> ALL = ordered();
     private static final Map<String, KeyAction> BY_ID = table();
 
     private ActionIds() {}
@@ -20,6 +23,11 @@ public final class ActionIds {
     public static Optional<KeyAction> actionOf(String id) {
         Objects.requireNonNull(id, "id");
         return Optional.ofNullable(BY_ID.get(id));
+    }
+
+    /** 모든 동작(SDD §8.2 표 순서). 설정 창의 키 섹션이 이 순서로 줄을 놓는다(#274). */
+    public static List<KeyAction> all() {
+        return ALL;
     }
 
     /** {@code action} 의 id. */
@@ -37,6 +45,14 @@ public final class ActionIds {
             case KeyAction.SearchTree search -> "tree.search";
             case KeyAction.ToggleToolkit toggle -> "toolkit.toggle";
             case KeyAction.OpenSettings open -> "settings.open";
+            case KeyAction.ChooseShell choose -> "shell.choose";
+            case KeyAction.OpenSettingsFile open -> "settings.openJson";
+            case KeyAction.OpenFolder open -> "folder.open";
+            case KeyAction.FontBigger bigger -> "font.bigger";
+            case KeyAction.FontSmaller smaller -> "font.smaller";
+            case KeyAction.FontReset reset -> "font.reset";
+            case KeyAction.CommandPalette palette -> "palette.open";
+            case KeyAction.ToggleStatusBar toggle -> "statusBar.toggle";
             case TabAction.New create -> "tab.new";
             case TabAction.Next next -> "tab.next";
             case TabAction.Previous previous -> "tab.prev";
@@ -53,27 +69,47 @@ public final class ActionIds {
         };
     }
 
-    private static Map<String, KeyAction> table() {
-        Map<String, KeyAction> table = new LinkedHashMap<>();
+    private static List<KeyAction> ordered() {
+        List<KeyAction> actions = new ArrayList<>();
         for (Orientation orientation : Orientation.values()) {
-            put(table, new LayoutAction.Split(orientation));
+            actions.add(new LayoutAction.Split(orientation));
         }
         for (Direction direction : Direction.values()) {
-            put(table, new LayoutAction.Focus(direction));
-            put(table, new LayoutAction.Resize(direction));
-            put(table, new LayoutAction.Swap(direction));
+            actions.add(new LayoutAction.Focus(direction));
         }
-        put(table, new LayoutAction.Zoom());
-        put(table, new LayoutAction.Close());
-        put(table, new KeyAction.ToggleSidebar());
-        put(table, new KeyAction.SearchTree());
-        put(table, new KeyAction.ToggleToolkit());
-        put(table, new KeyAction.OpenSettings());
-        put(table, new TabAction.New());
-        put(table, new TabAction.Next());
-        put(table, new TabAction.Previous());
+        for (Direction direction : Direction.values()) {
+            actions.add(new LayoutAction.Resize(direction));
+        }
+        for (Direction direction : Direction.values()) {
+            actions.add(new LayoutAction.Swap(direction));
+        }
+        actions.add(new LayoutAction.Zoom());
+        actions.add(new LayoutAction.Close());
+        actions.add(new TabAction.New());
+        actions.add(new TabAction.Next());
+        actions.add(new TabAction.Previous());
         for (int number = 1; number <= TabAction.Select.MAX_NUMBER; number++) {
-            put(table, new TabAction.Select(number));
+            actions.add(new TabAction.Select(number));
+        }
+        actions.add(new KeyAction.ToggleSidebar());
+        actions.add(new KeyAction.SearchTree());
+        actions.add(new KeyAction.ToggleToolkit());
+        actions.add(new KeyAction.ToggleStatusBar());
+        actions.add(new KeyAction.OpenFolder());
+        actions.add(new KeyAction.ChooseShell());
+        actions.add(new KeyAction.CommandPalette());
+        actions.add(new KeyAction.FontBigger());
+        actions.add(new KeyAction.FontSmaller());
+        actions.add(new KeyAction.FontReset());
+        actions.add(new KeyAction.OpenSettings());
+        actions.add(new KeyAction.OpenSettingsFile());
+        return List.copyOf(actions);
+    }
+
+    private static Map<String, KeyAction> table() {
+        Map<String, KeyAction> table = new LinkedHashMap<>();
+        for (KeyAction action : ALL) {
+            put(table, action);
         }
         return Map.copyOf(table);
     }

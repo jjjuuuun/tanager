@@ -143,6 +143,19 @@ class PaneCommandsTest {
         assertThat(panes.calls).containsExactly("focus p1", "split ROW powershell");
     }
 
+    @Test
+    @DisplayName("셸 골라 아래에 열기(#270): 그 창에 포커스한 뒤 그 셸로 아래 분할")
+    void splitDownWithShell() {
+        // given
+        FakePanes panes = new FakePanes();
+
+        // when
+        panes.commands().splitWith(new PaneId("p1"), Orientation.COLUMN, POWERSHELL);
+
+        // then
+        assertThat(panes.calls).containsExactly("focus p1", "split COLUMN powershell");
+    }
+
     static Stream<Arguments> tabActions() {
         return Stream.of(
                 Arguments.of(new TabAction.New(), "tab create"),

@@ -43,7 +43,7 @@ class FontChoiceTest {
     }
 
     @Test
-    @DisplayName("한글 글리프가 없는 글꼴이면 번들 D2Coding 을 유지하고 '한글 글리프가 없어 D2Coding 을 쓴다' 고 경고한다")
+    @DisplayName("한글 글리프가 없는 글꼴이면 번들 D2Coding 을 유지하고 '한글이 없어 D2Coding 로 보인다' 고 경고한다")
     void fontWithoutHangulKeepsBundled() {
         // when
         FontChoice choice = TerminalFonts.choose("Consolas", BUNDLED, name -> Optional.of(CONSOLAS), font -> false);
@@ -53,7 +53,7 @@ class FontChoiceTest {
         assertThat(choice.fallback()).contains(new FontFallback("Consolas", "D2Coding", FontFallback.Reason.NO_HANGUL));
         assertThat(choice.fallback().orElseThrow().message())
                 .contains("Consolas")
-                .contains("한글 글리프가 없어")
+                .contains("한글이 없어")
                 .contains("D2Coding");
     }
 

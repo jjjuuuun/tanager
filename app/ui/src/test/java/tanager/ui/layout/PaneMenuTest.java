@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.in.ShellChoices;
+import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.layout.Direction;
 import tanager.domain.layout.LayoutNode;
@@ -17,6 +19,7 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
+import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
 class PaneMenuTest {
@@ -30,6 +33,7 @@ class PaneMenuTest {
     private static final ShellProfile UBUNTU =
             profile("wsl:Ubuntu", ShellKind.BASH, new ShellEnvironment.Wsl("Ubuntu"));
     private static final List<ShellProfile> ALL = List.of(UBUNTU, POWERSHELL, CMD);
+    private static final ShellChoices CHOICES = new ShellChoices(ALL, Optional.of(POWERSHELL.id()));
 
     private static ShellProfile profile(String id, ShellKind kind, ShellEnvironment env) {
         return new ShellProfile(
@@ -51,20 +55,32 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("메뉴 순서: 분할 ▸ · 다른 프로파일로 분할 ▸ · 교환 ▸ · 새 탭으로 옮기기 · 닫기(테스트 언어는 한국어)")
+    @DisplayName("메뉴 순서: 분할 ▸ · 셸 골라 열기 ▸ · 교환 ▸ · 새 탭으로 옮기기 · 다른 셸로 다시 열기 ▸ · 기본 셸로 지정 · 닫기(테스트 언어는 한국어)")
     void order() {
         // when
         List<PaneMenu.Entry> entries = PaneMenu.entries(TWO, P1, AREA, GAP, Optional.of(CMD), ALL);
 
         // then
-        assertThat(entries).hasSize(5);
+        assertThat(entries).hasSize(7);
         assertThat(entries.get(0)).isEqualTo(submenu(entries, "분할"));
-        assertThat(entries.get(1)).isEqualTo(submenu(entries, "다른 프로파일로 분할"));
+        assertThat(entries.get(1)).isEqualTo(group(entries, "셸 골라 열기 (Ctrl+Shift+Space)"));
         assertThat(entries.get(2)).isEqualTo(submenu(entries, "교환"));
         assertThat(entries.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", true, new PaneMenu.Command.ToNewTab()));
-        assertThat(entries.get(4))
+        assertThat(entries.get(4)).isEqualTo(submenu(entries, "다른 셸로 다시 열기"));
+        assertThat(entries.get(5))
+                .isEqualTo(new PaneMenu.Item("기본 셸로 지정", true, new PaneMenu.Command.MakeDefault(CMD)));
+        assertThat(entries.get(6))
                 .isEqualTo(new PaneMenu.Item(
                         "창 닫기 (Ctrl+Shift+W)", true, new PaneMenu.Command.Act(new LayoutAction.Close())));
+    }
+
+    private static PaneMenu.Group group(List<PaneMenu.Entry> entries, String label) {
+        return entries.stream()
+                .filter(PaneMenu.Group.class::isInstance)
+                .map(PaneMenu.Group.class::cast)
+                .filter(group -> group.label().equals(label))
+                .findFirst()
+                .orElseThrow();
     }
 
     @Test
@@ -125,28 +141,94 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("다른 프로파일로 분할: 같은 환경의 다른 셸만(탐지 순서), 이 창의 셸은 빠진다")
-    void otherProfilesOfSameEnvironment() {
+    @DisplayName("셸 골라 열기 ▸ 오른쪽에 · 아래에 · 새 탭에 — 각각 탐지한 모든 셸(환경이 달라도, 탐지 순서), 기본 셸에는 표시(#270)")
+    void openWithAnyShell() {
         // when
-        PaneMenu.Submenu others = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), ALL), "다른 프로파일로 분할");
+        PaneMenu.Group open = group(
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), CHOICES, Keymap.defaults()),
+                "셸 골라 열기 (Ctrl+Shift+Space)");
 
         // then
-        assertThat(others.enabled()).isTrue();
-        assertThat(others.items())
-                .containsExactly(new PaneMenu.Item("powershell", true, new PaneMenu.Command.SplitWith(POWERSHELL)));
+        assertThat(open.enabled()).isTrue();
+        assertThat(open.submenus()).extracting(PaneMenu.Submenu::label).containsExactly("오른쪽에", "아래에", "새 탭에");
+        assertThat(open.submenus().get(0).items())
+                .containsExactly(
+                        new PaneMenu.Item(
+                                "wsl:Ubuntu", true, new PaneMenu.Command.OpenWith(OpenPlacement.RIGHT, UBUNTU)),
+                        new PaneMenu.Item(
+                                "powershell (기본)",
+                                true,
+                                new PaneMenu.Command.OpenWith(OpenPlacement.RIGHT, POWERSHELL)),
+                        new PaneMenu.Item("cmd", true, new PaneMenu.Command.OpenWith(OpenPlacement.RIGHT, CMD)));
+        assertThat(open.submenus().get(1).items())
+                .extracting(PaneMenu.Item::command)
+                .containsExactly(
+                        new PaneMenu.Command.OpenWith(OpenPlacement.DOWN, UBUNTU),
+                        new PaneMenu.Command.OpenWith(OpenPlacement.DOWN, POWERSHELL),
+                        new PaneMenu.Command.OpenWith(OpenPlacement.DOWN, CMD));
+        assertThat(open.submenus().get(2).items())
+                .extracting(PaneMenu.Item::command)
+                .containsExactly(
+                        new PaneMenu.Command.OpenWith(OpenPlacement.NEW_TAB, UBUNTU),
+                        new PaneMenu.Command.OpenWith(OpenPlacement.NEW_TAB, POWERSHELL),
+                        new PaneMenu.Command.OpenWith(OpenPlacement.NEW_TAB, CMD));
     }
 
     @Test
-    @DisplayName("이 창의 셸을 모르거나(선택 화면) 같은 환경에 다른 셸이 없으면 다른 프로파일로 분할은 비활성")
-    void otherProfilesDisabled() {
+    @DisplayName("셸 골라 열기는 이 창의 셸을 몰라도(선택 화면 · 기동 중) 쓸 수 있다")
+    void openWithWhileShellUnknown() {
         // when
-        PaneMenu.Submenu unknown = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.empty(), ALL), "다른 프로파일로 분할");
-        PaneMenu.Submenu alone = submenu(PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(UBUNTU), ALL), "다른 프로파일로 분할");
+        PaneMenu.Group open = group(
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.empty(), CHOICES, Keymap.defaults()),
+                "셸 골라 열기 (Ctrl+Shift+Space)");
 
         // then
-        assertThat(unknown.enabled()).isFalse();
-        assertThat(unknown.items()).isEmpty();
-        assertThat(alone.enabled()).isFalse();
+        assertThat(open.enabled()).isTrue();
+    }
+
+    @Test
+    @DisplayName("다른 셸로 다시 열기 ▸ 는 이 창의 셸을 뺀 모든 셸(다른 환경 포함, 탐지 순서)이다(#270)")
+    void reopenWithOtherShells() {
+        // when
+        PaneMenu.Submenu reopen = submenu(
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(UBUNTU), CHOICES, Keymap.defaults()), "다른 셸로 다시 열기");
+
+        // then
+        assertThat(reopen.enabled()).isTrue();
+        assertThat(reopen.items())
+                .containsExactly(
+                        new PaneMenu.Item("powershell (기본)", true, new PaneMenu.Command.ReopenWith(POWERSHELL)),
+                        new PaneMenu.Item("cmd", true, new PaneMenu.Command.ReopenWith(CMD)));
+    }
+
+    @Test
+    @DisplayName("이 창의 셸을 모르면(선택 화면 · 기동 중) 다른 셸로 다시 열기 · 기본 셸로 지정은 비활성")
+    void reopenAndMakeDefaultDisabledWhileUnknown() {
+        // when
+        List<PaneMenu.Entry> entries =
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.empty(), CHOICES, Keymap.defaults());
+        PaneMenu.Submenu reopen = submenu(entries, "다른 셸로 다시 열기");
+
+        // then
+        assertThat(reopen.enabled()).isFalse();
+        assertThat(reopen.items()).isEmpty();
+        assertThat(entries.get(5)).isEqualTo(new PaneMenu.Item("기본 셸로 지정", false, new PaneMenu.Command.Nothing()));
+    }
+
+    @Test
+    @DisplayName("이 창의 셸이 이미 기본 셸이면 기본 셸로 지정은 비활성, 아니면 그 셸을 기본으로 지정한다")
+    void makeDefaultFollowsCurrentShell() {
+        // when
+        List<PaneMenu.Entry> onDefault =
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(POWERSHELL), CHOICES, Keymap.defaults());
+        List<PaneMenu.Entry> onOther =
+                PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(UBUNTU), CHOICES, Keymap.defaults());
+
+        // then
+        assertThat(onDefault.get(5))
+                .isEqualTo(new PaneMenu.Item("기본 셸로 지정", false, new PaneMenu.Command.MakeDefault(POWERSHELL)));
+        assertThat(onOther.get(5))
+                .isEqualTo(new PaneMenu.Item("기본 셸로 지정", true, new PaneMenu.Command.MakeDefault(UBUNTU)));
     }
 
     @Test

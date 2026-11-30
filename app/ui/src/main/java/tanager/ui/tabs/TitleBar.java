@@ -8,6 +8,7 @@ import java.awt.Insets;
 import java.awt.LayoutManager;
 import java.awt.Point;
 import java.awt.Window;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import javax.swing.Box;
@@ -22,19 +23,24 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
 /**
- * 제목 표시줄 한 줄(#181 · #255, ADR-0006 개정 시안 A): 로고 칸 {@value #LOGO_SLOT} · 탭 막대 · 끌 곳 {@value #SEARCH_GAP} · 검색 · 설정 ·
- * 끌 곳 {@value #CAPTION_RESERVE}. FlatLaf 창 장식이 이 메뉴 막대를 제목 표시줄 안에 끼우고, 가로 글루가 있어 막대를 창 버튼까지 늘린다.
+ * 제목 표시줄 한 줄(#273, ADR-0006 개정 창 구성 A): 로고 칸 {@value #LOGO_SLOT} → 메뉴 단어 → (창 가운데) 찾기 상자 → 패널 토글 → 창 버튼 앞
+ * {@value #CAPTION_GAP}. 탭은 터미널 영역 위 탭 줄로 내려갔고, "Tanager" 글자는 OS 창 제목(작업 표시줄 · Alt+Tab)에만 남는다. FlatLaf 창
+ * 장식이 이 메뉴 막대를 제목 표시줄 안에 끼우고, 가로 글루가 있어 막대를 창 버튼까지 늘린다.
  *
- * <p>검색은 창 가운데에 둔다. 탭이 밀고 들어오면 오른쪽으로 비켜나고, 탭이 넘치면 탭 막대만 줄어든다(‹ › 스크롤) — 검색 · 설정 · 끌 곳 · 창 버튼은
- * 가려지지 않는다. 빈 곳은 모두 창을 끄는 제목 표시줄이다. EDT 에서만 만진다.
+ * <p>찾기 상자는 창 가운데에 둔다. 메뉴가 밀고 들어오면 오른쪽으로 비켜나고, 토글 앞 {@value #SEARCH_GAP} 은 늘 남긴다. 빈 곳은 모두 창을 끄는
+ * 제목 표시줄이다. EDT 에서만 만진다.
  */
 public final class TitleBar {
+    /** 제목 표시줄 높이. */
+    public static final int HEIGHT = 40;
     /** 로고 칸 폭(로고 Y6, #114). */
     static final int LOGO_SLOT = TitleBarLogo.SLOT_WIDTH;
-    /** 탭과 검색 사이에 늘 비워 두는 끌 곳. */
+    /** 찾기 상자 양옆에 늘 비워 두는 끌 곳. */
     static final int SEARCH_GAP = 8;
-    /** 창 버튼 앞에 늘 비워 두는 끌 곳. */
-    static final int CAPTION_RESERVE = 48;
+    /** 패널 토글과 창 버튼 사이. */
+    static final int CAPTION_GAP = 8;
+    /** 메뉴 칸 높이. */
+    static final int MENU_HEIGHT = 28;
 
     /** 가로 한 구간(막대 좌표). */
     record Span(int x, int width) {
@@ -43,21 +49,22 @@ public final class TitleBar {
         }
     }
 
-    /** 탭 막대 · 검색 · 설정의 자리. */
-    record Placement(Span tabs, Span search, Span settings) {}
+    /** 메뉴 · 찾기 · 토글의 자리. */
+    record Placement(Span menus, Span search, Span toggles) {}
 
-    private final TabBar tabs;
+    private final List<JComponent> menus;
     private final TitleSearch search;
-    private final JComponent settings;
+    private final JComponent toggles;
     private final JComponent logo = logo();
     private final JComponent beforeSearch = glue();
     private final JComponent afterSearch = glue();
-    private final JComponent reserve = captionSpace(CAPTION_RESERVE);
+    private final JComponent reserve = captionSpace(CAPTION_GAP);
 
-    public TitleBar(TabBar tabs, TitleSearch search, JComponent settings) {
-        this.tabs = Objects.requireNonNull(tabs, "tabs");
+    /** @param menus 메뉴 단어(왼쪽부터) */
+    public TitleBar(List<JComponent> menus, TitleSearch search, JComponent toggles) {
+        this.menus = List.copyOf(menus);
         this.search = Objects.requireNonNull(search, "search");
-        this.settings = Objects.requireNonNull(settings, "settings");
+        this.toggles = Objects.requireNonNull(toggles, "toggles");
     }
 
     /** 창의 메뉴 막대로 놓을 제목 표시줄. 한 번 부른다. */
@@ -67,11 +74,13 @@ public final class TitleBar {
         bar.setBorder(new EmptyBorder(0, 0, 0, 0));
         bar.setLayout(new Layout());
         bar.add(logo);
-        bar.add(tabs.component());
+        for (JComponent menu : menus) {
+            bar.add(menu);
+        }
         bar.add(beforeSearch);
         bar.add(search.component());
         bar.add(afterSearch);
-        bar.add(settings);
+        bar.add(toggles);
         bar.add(reserve);
         return bar;
     }
@@ -86,26 +95,25 @@ public final class TitleBar {
      *
      * @param center 창 가운데(막대 좌표)
      */
-    static Placement place(int width, int center, int tabsPreferred, int searchWidth, int settingsWidth) {
-        Span settingsSpan = new Span(width - CAPTION_RESERVE - settingsWidth, settingsWidth);
-        int searchMax = settingsSpan.x() - searchWidth;
-        int tabsWidth = Math.max(0, Math.min(tabsPreferred, searchMax - SEARCH_GAP - LOGO_SLOT));
-        Span tabsSpan = new Span(LOGO_SLOT, tabsWidth);
-        // 가운데가 먼저, 그다음 설정을 덮지 않기, 마지막으로 탭 끝 + 끌 곳(가장 강하다)
-        int searchX = Math.max(tabsSpan.end() + SEARCH_GAP, Math.min(center - searchWidth / 2, searchMax));
-        return new Placement(tabsSpan, new Span(searchX, searchWidth), settingsSpan);
+    static Placement place(int width, int center, int menusWidth, int searchWidth, int togglesWidth) {
+        Span menuSpan = new Span(LOGO_SLOT, menusWidth);
+        Span toggleSpan = new Span(width - CAPTION_GAP - togglesWidth, togglesWidth);
+        int searchMax = toggleSpan.x() - SEARCH_GAP - searchWidth;
+        // 가운데가 먼저, 그다음 토글 앞 끌 곳, 마지막으로 메뉴 끝 + 끌 곳(가장 강하다)
+        int searchX = Math.max(menuSpan.end() + SEARCH_GAP, Math.min(center - searchWidth / 2, searchMax));
+        return new Placement(menuSpan, new Span(searchX, searchWidth), toggleSpan);
     }
 
     // 로고 칸도 빈칸처럼 창을 끌 수 있다
     private static JComponent logo() {
-        TitleBarLogo logo = new TitleBarLogo(TabBar.HEIGHT);
+        TitleBarLogo logo = new TitleBarLogo(HEIGHT);
         logo.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
         return logo;
     }
 
     // 창을 끌 수 있는 고정 폭 빈칸
     private static JComponent captionSpace(int width) {
-        JComponent space = (JComponent) Box.createRigidArea(new Dimension(width, TabBar.HEIGHT));
+        JComponent space = (JComponent) Box.createRigidArea(new Dimension(width, HEIGHT));
         space.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
         return space;
     }
@@ -115,6 +123,14 @@ public final class TitleBar {
         JComponent glue = (JComponent) Box.createHorizontalGlue();
         glue.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
         return glue;
+    }
+
+    private int menusWidth() {
+        int width = 0;
+        for (JComponent menu : menus) {
+            width += menu.getPreferredSize().width;
+        }
+        return width;
     }
 
     /** {@link #place} 대로 놓는다. 창 폭은 창에서(없으면 막대 폭), 창 가운데는 루트 기준으로 구한다. */
@@ -128,13 +144,14 @@ public final class TitleBar {
         @Override
         public Dimension preferredLayoutSize(Container parent) {
             int width = LOGO_SLOT
-                    + tabs.component().getPreferredSize().width
+                    + menusWidth()
                     + SEARCH_GAP
                     + search.component().getPreferredSize().width
-                    + settings.getPreferredSize().width
-                    + CAPTION_RESERVE;
+                    + SEARCH_GAP
+                    + toggles.getPreferredSize().width
+                    + CAPTION_GAP;
             Insets in = parent.getInsets();
-            return new Dimension(width + in.left + in.right, TabBar.HEIGHT + in.top + in.bottom);
+            return new Dimension(width + in.left + in.right, HEIGHT + in.top + in.bottom);
         }
 
         @Override
@@ -145,26 +162,36 @@ public final class TitleBar {
         @Override
         public void layoutContainer(Container parent) {
             int width = parent.getWidth();
-            int height = TabBar.HEIGHT;
             search.fit(Optional.ofNullable(SwingUtilities.getWindowAncestor(parent))
                     .map(Window::getWidth)
                     .orElse(width));
+            Dimension toggleSize = toggles.getPreferredSize();
             Placement at = place(
-                    width,
-                    center(parent),
-                    tabs.component().getPreferredSize().width,
-                    search.component().getPreferredSize().width,
-                    settings.getPreferredSize().width);
-            int searchY = (height - TitleSearch.HEIGHT) / 2;
-            logo.setBounds(0, 0, LOGO_SLOT, height);
-            tabs.component().setBounds(at.tabs().x(), 0, at.tabs().width(), height);
+                    width, center(parent), menusWidth(), search.component().getPreferredSize().width, toggleSize.width);
+            logo.setBounds(0, 0, LOGO_SLOT, HEIGHT);
+            int x = at.menus().x();
+            int menuY = (HEIGHT - MENU_HEIGHT) / 2;
+            for (JComponent menu : menus) {
+                int menuWidth = menu.getPreferredSize().width;
+                menu.setBounds(x, menuY, menuWidth, MENU_HEIGHT);
+                x += menuWidth;
+            }
             beforeSearch.setBounds(
-                    at.tabs().end(), 0, at.search().x() - at.tabs().end(), height);
-            search.component().setBounds(at.search().x(), searchY, at.search().width(), TitleSearch.HEIGHT);
+                    at.menus().end(), 0, at.search().x() - at.menus().end(), HEIGHT);
+            search.component()
+                    .setBounds(
+                            at.search().x(),
+                            (HEIGHT - TitleSearch.HEIGHT) / 2,
+                            at.search().width(),
+                            TitleSearch.HEIGHT);
             afterSearch.setBounds(
-                    at.search().end(), 0, at.settings().x() - at.search().end(), height);
-            settings.setBounds(at.settings().x(), 0, at.settings().width(), height);
-            reserve.setBounds(at.settings().end(), 0, CAPTION_RESERVE, height);
+                    at.search().end(), 0, at.toggles().x() - at.search().end(), HEIGHT);
+            toggles.setBounds(
+                    at.toggles().x(),
+                    (HEIGHT - toggleSize.height) / 2,
+                    at.toggles().width(),
+                    toggleSize.height);
+            reserve.setBounds(at.toggles().end(), 0, CAPTION_GAP, HEIGHT);
         }
 
         // 막대는 창 왼쪽(아이콘 칸)에서 조금 떨어져 시작한다 — 창 가운데를 막대 좌표로 바꾼다

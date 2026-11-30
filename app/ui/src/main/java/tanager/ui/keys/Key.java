@@ -31,7 +31,7 @@ public record Key(int keyCode, int modifiers) {
     }
 
     /** 눌린 키. 마우스 버튼 비트는 버린다. */
-    static Key pressed(int keyCode, int modifiersEx) {
+    public static Key pressed(int keyCode, int modifiersEx) {
         return new Key(keyCode, modifiersEx & KEYBOARD_MODIFIERS);
     }
 
@@ -76,6 +76,27 @@ public record Key(int keyCode, int modifiers) {
         append(text, InputEvent.SHIFT_DOWN_MASK, "Shift");
         append(text, InputEvent.META_DOWN_MASK, "Meta");
         return text.append(name(keyCode)).toString();
+    }
+
+    /**
+     * 설정 파일에 쓸 원문({@link KeyStroke#getKeyStroke(String)} 형식, 예 {@code "ctrl shift D"}) — {@link #parse} 로 같은 키로 돌아온다(#274). 수식키는
+     * ctrl · alt · altGraph · shift · meta 순서다.
+     */
+    public String raw() {
+        StringBuilder raw = new StringBuilder();
+        appendRaw(raw, InputEvent.CTRL_DOWN_MASK, "ctrl");
+        appendRaw(raw, InputEvent.ALT_DOWN_MASK, "alt");
+        appendRaw(raw, InputEvent.ALT_GRAPH_DOWN_MASK, "altGraph");
+        appendRaw(raw, InputEvent.SHIFT_DOWN_MASK, "shift");
+        appendRaw(raw, InputEvent.META_DOWN_MASK, "meta");
+        return raw.append(AWTKeyStroke.getAWTKeyStroke(keyCode, 0).toString().replace("pressed ", ""))
+                .toString();
+    }
+
+    private void appendRaw(StringBuilder raw, int mask, String name) {
+        if (has(mask)) {
+            raw.append(name).append(' ');
+        }
     }
 
     /** {@code mask} 의 수식키가 모두 눌렸다. */

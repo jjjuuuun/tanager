@@ -107,7 +107,7 @@ class PaneOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("openSame p9 DOWN");
-        assertThat(notices).containsExactly(List.of("창 p9 에 세션이 없다"));
+        assertThat(notices).containsExactly(List.of("창 p9 에 실행 중인 셸이 없다"));
         assertThat(threads).containsExactly("background", "ui");
     }
 
@@ -123,7 +123,7 @@ class PaneOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("openAt C:\\a " + zone);
-        assertThat(notices).containsExactly(List.of("창 p2 에 세션이 없다"));
+        assertThat(notices).containsExactly(List.of("창 p2 에 실행 중인 셸이 없다"));
         assertThat(threads).containsExactly("background", "ui");
     }
 

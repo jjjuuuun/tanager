@@ -54,7 +54,7 @@ class ToolkitRowsTest {
     }
 
     @Test
-    @DisplayName("범위 배지: 이 프로젝트는 없음, USER 공통 · LOCAL 로컬 · PARENT 상위 · MANAGED 관리, 가려지면 가려짐")
+    @DisplayName("범위 배지: 이 프로젝트는 없음, USER 공통 · LOCAL 로컬 · PARENT 상위 · MANAGED 조직, 가려지면 가려짐")
     void scopeBadges() {
         // then
         assertThat(Badge.of(item(ToolkitKind.SKILL, "a", ToolkitScope.PROJECT))).isEqualTo(Badge.NONE);
@@ -69,7 +69,7 @@ class ToolkitRowsTest {
         assertThat(Badge.USER.label()).contains("공통");
         assertThat(Badge.LOCAL.label()).contains("로컬");
         assertThat(Badge.PARENT.label()).contains("상위");
-        assertThat(Badge.MANAGED.label()).contains("관리");
+        assertThat(Badge.MANAGED.label()).contains("조직");
         assertThat(Badge.SHADOWED.label()).contains("가려짐");
     }
 

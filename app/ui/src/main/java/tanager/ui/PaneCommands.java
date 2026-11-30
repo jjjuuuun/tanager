@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
+import tanager.application.port.in.ChooseShellUseCase;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
 import tanager.application.port.in.ManageTabUseCase;
@@ -26,7 +27,7 @@ import tanager.ui.keys.LayoutAction;
 import tanager.ui.keys.TabAction;
 
 /**
- * 창 배치 · 탭을 바꾸는 유스케이스 묶음(#148 · #181). 키보드 · 마우스가 같은 {@link #run} · {@link #runTab} 으로 부른다(FR-LAY-09). 유스케이스는
+ * 창 배치 · 탭 · 셸 고르기(#270)를 바꾸는 유스케이스 묶음(#148 · #181). 키보드 · 마우스가 같은 {@link #run} · {@link #runTab} 으로 부른다(FR-LAY-09). 유스케이스는
  * 상태 실행기에 넣기만 해서 EDT 에서 불러도 된다 — 결과는 {@code LayoutChanged} 로 화면에 온다.
  */
 public record PaneCommands(
@@ -37,7 +38,8 @@ public record PaneCommands(
         SwapPaneUseCase swap,
         MovePaneUseCase move,
         ClosePaneUseCase close,
-        ManageTabUseCase tabs) {
+        ManageTabUseCase tabs,
+        ChooseShellUseCase shells) {
     public PaneCommands {
         Objects.requireNonNull(split, "split");
         Objects.requireNonNull(resize, "resize");
@@ -47,15 +49,16 @@ public record PaneCommands(
         Objects.requireNonNull(move, "move");
         Objects.requireNonNull(close, "close");
         Objects.requireNonNull(tabs, "tabs");
+        Objects.requireNonNull(shells, "shells");
     }
 
     /** 모든 창 · 탭 유스케이스를 구현한 하나(조립 루트의 {@code PaneManager})로 묶는다. */
     public static <
                     T extends
                             SplitPaneUseCase & ResizePaneUseCase & FocusPaneUseCase & ZoomPaneUseCase & SwapPaneUseCase
-                                    & MovePaneUseCase & ClosePaneUseCase & ManageTabUseCase>
+                                    & MovePaneUseCase & ClosePaneUseCase & ManageTabUseCase & ChooseShellUseCase>
             PaneCommands of(T panes) {
-        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes, panes);
+        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes, panes, panes);
     }
 
     /** 탭 키(#181): 새 탭 = 맨 뒤에 만들기, 다음 · 이전 = 옆 탭(양 끝에서 돈다), 번호 n = n − 1 번째(0 부터). 없는 번호는 결과 값으로 온다. */
@@ -116,10 +119,17 @@ public record PaneCommands(
                                 created, opened -> move.move(opened.tab().focused(), new DropZone.Side(pane, edge)))));
     }
 
-    /** {@code pane} 오른쪽에 {@code shell} 셸로 새 창(메뉴 ▸ 다른 프로파일로 분할). */
+    /** {@code pane} 오른쪽에 {@code shell} 셸로 새 창. */
     CompletionStage<Result<Workspace, LayoutError>> splitWith(PaneId pane, ShellProfile shell) {
+        return splitWith(pane, Orientation.ROW, shell);
+    }
+
+    /** {@code pane} 옆({@code orientation} — ROW 오른쪽, COLUMN 아래)에 {@code shell} 셸로 새 창(메뉴 ▸ 셸 골라 열기, #270). */
+    CompletionStage<Result<Workspace, LayoutError>> splitWith(
+            PaneId pane, Orientation orientation, ShellProfile shell) {
+        Objects.requireNonNull(orientation, "orientation");
         Objects.requireNonNull(shell, "shell");
-        return afterFocus(pane, _ -> split.split(Orientation.ROW, shell));
+        return afterFocus(pane, _ -> split.split(orientation, shell));
     }
 
     private CompletionStage<Result<Workspace, LayoutError>> afterFocus(

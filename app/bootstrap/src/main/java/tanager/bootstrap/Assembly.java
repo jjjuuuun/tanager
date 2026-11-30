@@ -17,11 +17,13 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import tanager.adapter.persistence.JsonColorSchemeStore;
 import tanager.adapter.persistence.JsonConfigRepository;
 import tanager.adapter.persistence.JsonStateRepository;
 import tanager.adapter.persistence.WatchServiceConfigWatch;
 import tanager.application.port.in.ApplyThemeUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
@@ -31,6 +33,7 @@ import tanager.application.port.in.RecordEnvironmentsUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.ResolvedAppearance;
 import tanager.application.port.in.ResumeConversationUseCase;
+import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
@@ -43,13 +46,16 @@ import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.PtyLauncher;
 import tanager.application.port.out.ResourceProbe;
+import tanager.application.port.out.SettingsContributor;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.service.AppearanceWatcher;
+import tanager.application.service.ColorSchemeLibrary;
 import tanager.application.service.ConversationImporter;
 import tanager.application.service.ConversationResumer;
+import tanager.application.service.CoreSettings;
 import tanager.application.service.DefaultProfileMemory;
 import tanager.application.service.EnvironmentRecorder;
 import tanager.application.service.HistoryManager;
@@ -61,6 +67,7 @@ import tanager.application.service.PaneManager;
 import tanager.application.service.ProfileCatalog;
 import tanager.application.service.ResourceWatcher;
 import tanager.application.service.SessionStarter;
+import tanager.application.service.SettingsCatalog;
 import tanager.application.service.SettingsReloader;
 import tanager.application.service.StartupCommands;
 import tanager.application.service.ToolkitQueryService;
@@ -89,6 +96,7 @@ final class Assembly {
     private static final System.Logger LOG = System.getLogger(Assembly.class.getName());
     private static final String CONFIG_FILE = "config.json";
     private static final String STATE_FILE = "state.json";
+    private static final String SCHEMES_DIR = "schemes";
     // 종료 때 남은 명령을 처리할 시간과 미저장 이력을 쓸 시간(ADR-0011 · 0012)
     private static final Duration DRAIN_TIMEOUT = Duration.ofSeconds(1);
     private static final Duration FLUSH_TIMEOUT = Duration.ofSeconds(2);
@@ -113,6 +121,8 @@ final class Assembly {
     private final ToolkitQueryService toolkit;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
+    private final SettingsRegistry settingsRegistry;
+    private final ColorSchemesUseCase colorSchemes;
     private volatile Subscription watchingSettings = () -> {};
 
     private Assembly(
@@ -134,7 +144,9 @@ final class Assembly {
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
             ConversationImporter conversations,
-            ConversationResumer resumer) {
+            ConversationResumer resumer,
+            SettingsRegistry settingsRegistry,
+            ColorSchemesUseCase colorSchemes) {
         this.profiles = profiles;
         this.sessions = sessions;
         this.state = state;
@@ -154,6 +166,8 @@ final class Assembly {
         this.toolkit = toolkit;
         this.conversations = conversations;
         this.resumer = resumer;
+        this.settingsRegistry = settingsRegistry;
+        this.colorSchemes = colorSchemes;
     }
 
     /**
@@ -294,7 +308,17 @@ final class Assembly {
                 missingPaths,
                 toolkit,
                 conversations,
-                resumer);
+                resumer,
+                collectSettings(),
+                new ColorSchemeLibrary(new JsonColorSchemeStore(appData.resolve(SCHEMES_DIR))));
+    }
+
+    // 앱 섹션 + 등록된 기여자들(화면의 키 섹션 · toolkit 어댑터의 위치 섹션 등, #274)
+    private static SettingsRegistry collectSettings() {
+        List<SettingsContributor> contributors = new ArrayList<>();
+        contributors.add(new CoreSettings());
+        contributors.addAll(loadAll(SettingsContributor.class, "설정 섹션 기여자"));
+        return new SettingsCatalog(contributors);
     }
 
     /** 공급자마다 config {@code toolkit.paths.<id>} 에서 읽는 키(#251). 키가 없는 공급자는 뺀다 — 저장소가 그 공급자의 키를 검사하지 않는다. */
@@ -374,9 +398,19 @@ final class Assembly {
         return state;
     }
 
-    /** 지금 설정과 설정 파일(FR-CFG-03). */
+    /** 지금 설정과 설정 파일(FR-CFG-03) · 설정 창의 바로 적용(#274). */
     SettingsUseCase settings() {
         return settings;
+    }
+
+    /** 설정 창의 섹션 · 항목(#274). */
+    SettingsRegistry settingsRegistry() {
+        return settingsRegistry;
+    }
+
+    /** 사용자 터미널 색 구성표(앱 폴더의 schemes/, #274). */
+    ColorSchemesUseCase colorSchemes() {
+        return colorSchemes;
     }
 
     /**

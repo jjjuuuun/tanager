@@ -27,6 +27,8 @@ public final class TabStrip {
     static final int CLOSE_BOX = 20;
     /** + 버튼 폭. */
     static final int PLUS = 28;
+    /** ▾ 셸 고르기 버튼 폭(+ 바로 오른쪽, #273). */
+    static final int SHELLS = 20;
     /** + 앞 간격(마지막 탭 · › 뒤). */
     static final int PLUS_GAP = 6;
     /** ‹ › 버튼 폭. */
@@ -100,9 +102,14 @@ public final class TabStrip {
             return viewportX + viewportWidth;
         }
 
-        /** 넘치지 않고 다 보이는 폭(탭 + 간격 + +). */
+        /** ▾ 의 시작(막대 좌표). + 바로 오른쪽이다. */
+        public int shellsX() {
+            return plusX + PLUS;
+        }
+
+        /** 넘치지 않고 다 보이는 폭(탭 + 간격 + + ▾). */
         public int preferredWidth() {
-            return contentWidth() + PLUS_GAP + PLUS;
+            return contentWidth() + PLUS_GAP + PLUS + SHELLS;
         }
 
         /** 막대 좌표 {@code x} 의 탭. 보이는 영역 밖 · 탭 사이 간격이면 비어 있다. */
@@ -209,11 +216,11 @@ public final class TabStrip {
             x += tab + GAP;
         }
         int content = slots.isEmpty() ? 0 : slots.getLast().end();
-        if (content + PLUS_GAP + PLUS <= width) {
+        if (content + PLUS_GAP + PLUS + SHELLS <= width) {
             return new Row(slots, width, false, 0, content, content + PLUS_GAP);
         }
-        int viewport = Math.max(0, width - ARROW - ARROW - PLUS_GAP - PLUS);
-        return new Row(slots, width, true, ARROW, viewport, width - PLUS);
+        int viewport = Math.max(0, width - ARROW - ARROW - PLUS_GAP - PLUS - SHELLS);
+        return new Row(slots, width, true, ARROW, viewport, width - PLUS - SHELLS);
     }
 
     /** 끼울 자리 {@code insertAt}(0 ~ 탭 수)에 탭 {@code from} 을 놓을 때 {@code moveTab} 의 toIndex. 자기 뒤 자리면 하나 당긴다. */

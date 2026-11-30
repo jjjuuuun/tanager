@@ -384,6 +384,80 @@ class PaneControllerTest {
         assertThat(onEdt(controller::state)).isInstanceOf(PaneState.Running.class);
     }
 
+    // ---- 다른 셸로 다시 열기(#270) ----
+
+    @Test
+    @DisplayName("실행 중인 창을 다른 셸로 다시 열면 옛 셸 스트림을 닫고 고른 셸을 그 경로에서 새 위젯으로 띄운다 — 기본으로 저장하지 않는다")
+    void reopenClosesOldShellAndStartsChosen() {
+        // given
+        startAndConnect();
+        ScriptedTerminalStream old = sessions.streams.getFirst();
+        TanagerTermWidget oldWidget = onEdt(controller::widget);
+        WorkspacePath home = WorkspacePath.of(new ShellEnvironment.Wsl("Ubuntu"), "/home/me")
+                .value()
+                .orElseThrow();
+
+        // when
+        onEdt(() -> {
+            controller.reopen(PaneFixtures.UBUNTU, Optional.of(home));
+            return null;
+        });
+        drain();
+
+        // then
+        assertThat(old.isClosed()).isTrue();
+        StartRequest request = lastRequest();
+        assertThat(request.pane()).isEqualTo(new PaneId("p1"));
+        assertThat(request.profile()).contains(PaneFixtures.UBUNTU.id());
+        assertThat(request.dir()).contains(new WorkingDir.At(home));
+        assertThat(request.rememberAsDefault()).isFalse();
+        assertThat(onEdt(controller::widget)).isNotSameAs(oldWidget);
+        assertThat(onEdt(controller::state)).isInstanceOf(PaneState.Running.class);
+        assertThat(sessions.streams).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("다시 연 뒤 옛 셸의 종료가 늦게 와도 새 셸 창은 실행 중 그대로다(#270)")
+    void lateExitOfReplacedShellIsIgnored() {
+        // given — 옛 셸은 닫아도 바로 끝나지 않는다(ConPTY 는 프로세스가 끝나기까지 시간이 걸린다)
+        sessions.lateExits = true;
+        startAndConnect();
+        onEdt(() -> {
+            controller.reopen(PaneFixtures.CMD, Optional.empty());
+            return null;
+        });
+        drain();
+        PaneState reopened = onEdt(controller::state);
+        assertThat(reopened).isInstanceOf(PaneState.Running.class);
+
+        // when
+        sessions.finishExit(0, 0);
+        drain();
+
+        // then
+        assertThat(onEdt(controller::state)).isEqualTo(reopened);
+    }
+
+    @Test
+    @DisplayName("끝난 창도 다른 셸로 다시 열 수 있다 — restart 가 아니라 고른 셸의 새 시작 요청이다")
+    void reopenExitedPane() {
+        // given
+        exitShell();
+
+        // when
+        onEdt(() -> {
+            controller.reopen(PaneFixtures.UBUNTU, Optional.empty());
+            return null;
+        });
+        drain();
+
+        // then
+        assertThat(sessions.restarts).isEmpty();
+        assertThat(lastRequest().profile()).contains(PaneFixtures.UBUNTU.id());
+        assertThat(lastRequest().dir()).isEmpty();
+        assertThat(onEdt(controller::state)).isInstanceOf(PaneState.Running.class);
+    }
+
     // ---- 셸 선택 화면(#70) ----
 
     private void startPicking() {
@@ -761,6 +835,76 @@ class PaneControllerTest {
     }
 
     @Test
+    @DisplayName("머리줄 ⋯ 를 누르면 그 버튼 아래에 이 창의 메뉴를 연다 — 툴팁 '더 보기', 포커스는 받지 않는다(#273)")
+    void moreButtonOpensMenu() {
+        // when
+        onEdt(() -> {
+            controller.moreButton().doClick();
+            return null;
+        });
+
+        // then
+        assertThat(host.menus).containsExactly(Optional.empty());
+        assertThat(host.menuInvokers).containsExactly(onEdt(controller::moreButton));
+        assertThat(onEdt(() -> controller.moreButton().getToolTipText())).isEqualTo("더 보기");
+        assertThat(onEdt(() -> controller.moreButton().isFocusable())).isFalse();
+    }
+
+    @Test
+    @DisplayName("포커스 창이 아니면 분할 · 줌 버튼을 숨기고 ⋯ · × 만 — 마우스를 머리줄에 올리면 다시 보인다(#273)")
+    void unfocusedPaneShowsOnlyMoreAndClose() {
+        // given
+        host.focused = false;
+
+        // when
+        onEdt(() -> {
+            controller.workspaceFocusChanged();
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.ROW))
+                        .isVisible()))
+                .isFalse();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Zoom()).isVisible()))
+                .isFalse();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Close()).isVisible()))
+                .isTrue();
+        assertThat(onEdt(() -> controller.moreButton().isVisible())).isTrue();
+
+        // when: 마우스를 머리줄에 올린다
+        onEdt(() -> {
+            JComponent header = controller.header();
+            header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_ENTERED, 0, 0, 5, 5, 0, false));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.ROW))
+                        .isVisible()))
+                .isTrue();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Zoom()).isVisible()))
+                .isTrue();
+
+        // when: 포커스 창이 된다
+        host.focused = true;
+        onEdt(() -> {
+            JComponent header = controller.header();
+            header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_EXITED, 0, 0, -5, -5, 0, false));
+            controller.workspaceFocusChanged();
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.COLUMN))
+                        .isVisible()))
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("머리줄 더블클릭은 줌을 알린다, 한 번 클릭은 알리지 않는다(#149)")
     void headerDoubleClickRequestsZoom() {
         // when
@@ -917,6 +1061,9 @@ class PaneControllerTest {
         final List<StartRequest> requests = new CopyOnWriteArrayList<>();
         volatile Optional<ProfileResolution.Choose> choiceOnRemembered = Optional.empty();
         volatile boolean noShell;
+        // 켜면 스트림이 닫혀도 세션 종료는 finishExit 로 알릴 때까지 오지 않는다
+        volatile boolean lateExits;
+        final List<java.util.concurrent.CompletableFuture<TerminalSession>> exits = new CopyOnWriteArrayList<>();
         final AtomicInteger starts = new AtomicInteger();
         final java.util.concurrent.atomic.AtomicBoolean failNextStart = new java.util.concurrent.atomic.AtomicBoolean();
 
@@ -945,7 +1092,23 @@ class PaneControllerTest {
         private StartedSession launch() {
             ScriptedTerminalStream stream = new ScriptedTerminalStream(streams.size() + 1);
             streams.add(stream);
-            return PaneFixtures.started(stream, List.of());
+            if (!lateExits) {
+                return PaneFixtures.started(stream, List.of());
+            }
+            java.util.concurrent.CompletableFuture<TerminalSession> exit =
+                    new java.util.concurrent.CompletableFuture<>();
+            exits.add(exit);
+            TerminalSession running = PaneFixtures.running(PaneFixtures.CMD);
+            return new StartedSession(running, stream, exit, List.of());
+        }
+
+        /** {@code index} 번째로 띄운 셸이 {@code code} 로 끝났다고 알린다. */
+        void finishExit(int index, int code) {
+            exits.get(index)
+                    .complete(PaneFixtures.running(PaneFixtures.CMD)
+                            .exited(code)
+                            .value()
+                            .orElseThrow());
         }
     }
 
@@ -965,6 +1128,8 @@ class PaneControllerTest {
     }
 
     private static final class RecordingHost implements PaneController.Host {
+        volatile boolean focused = true;
+        final List<Component> menuInvokers = new CopyOnWriteArrayList<>();
         final AtomicInteger removed = new AtomicInteger();
         final AtomicInteger focusGained = new AtomicInteger();
         final List<LayoutAction> layout = new CopyOnWriteArrayList<>();
@@ -978,6 +1143,12 @@ class PaneControllerTest {
         @Override
         public void menuRequested(Optional<ShellProfile> shell, Component invoker, int x, int y) {
             menus.add(shell);
+            menuInvokers.add(invoker);
+        }
+
+        @Override
+        public boolean focused() {
+            return focused;
         }
 
         @Override

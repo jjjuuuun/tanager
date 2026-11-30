@@ -1,0 +1,342 @@
+package tanager.ui.settings;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.awt.Component;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.LookAndFeel;
+import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tanager.application.port.out.AnimationMode;
+import tanager.application.port.out.AppConfig;
+import tanager.application.port.out.AppearanceConfig;
+import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.JsonValue;
+import tanager.application.port.out.ThemeMode;
+import tanager.application.service.CoreSettings;
+import tanager.application.service.SettingsCatalog;
+import tanager.ui.keys.Key;
+import tanager.ui.keys.KeySettings;
+import tanager.ui.theme.SoftDarkLaf;
+
+/** 설정 창 S1 의 내용(화면 없이, #274): 왼쪽 목록 · 찾기 · 오른쪽 폼 · 바로 적용 · 되돌리기 · 키 충돌. */
+class SettingsPanelTest {
+    private final List<Map<ConfigPath, Optional<JsonValue>>> writes = new ArrayList<>();
+    private final List<String> confirmations = new ArrayList<>();
+    private final List<Optional<String>> previews = new ArrayList<>();
+    private int jsonOpened;
+    private LookAndFeel previous;
+    private SettingsPanel panel;
+
+    private final SettingsPanel.Host host = new SettingsPanel.Host() {
+        @Override
+        public void write(Map<ConfigPath, Optional<JsonValue>> changes) {
+            writes.add(changes);
+        }
+
+        @Override
+        public void openJson() {
+            jsonOpened++;
+        }
+
+        @Override
+        public void importScheme(Component parent) {}
+
+        @Override
+        public void preview(Optional<String> schemeId) {
+            previews.add(schemeId);
+        }
+
+        @Override
+        public boolean confirmReset(Component parent, String section, int count) {
+            confirmations.add(section + ":" + count);
+            return true;
+        }
+
+        @Override
+        public Optional<Path> chooseFolder(Component parent) {
+            return Optional.empty();
+        }
+    };
+
+    private static <T> T onEdt(Callable<T> action) {
+        AtomicReference<T> result = new AtomicReference<>();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    result.set(action.call());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        return result.get();
+    }
+
+    private static void run(Runnable action) {
+        onEdt(() -> {
+            action.run();
+            return null;
+        });
+    }
+
+    private static AppConfig appearance(ThemeMode theme, AnimationMode animations) {
+        AppConfig base = AppConfig.defaults();
+        return new AppConfig(
+                base.defaultProfile(),
+                base.profiles(),
+                base.openPlacement(),
+                new AppearanceConfig(theme, animations),
+                base.terminal(),
+                base.history(),
+                base.monitor(),
+                base.keys(),
+                base.toolkit());
+    }
+
+    @BeforeEach
+    void setUp() {
+        run(() -> {
+            previous = UIManager.getLookAndFeel();
+            try {
+                UIManager.setLookAndFeel(new SoftDarkLaf());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            SettingsCatalog registry =
+                    new SettingsCatalog(List.of(new CoreSettings(), new KeySettings(), new TestSettingsContributor()));
+            panel = new SettingsPanel(registry, SettingsText.of(Locale.KOREA), host, AppConfig.defaults());
+        });
+    }
+
+    @AfterEach
+    void tearDown() {
+        run(() -> {
+            try {
+                UIManager.setLookAndFeel(previous);
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("왼쪽 목록은 앱 섹션 여덟 개와 더한 섹션이고, 처음에는 일반이 열린다")
+    void listsSections() {
+        assertThat(onEdt(panel::listedSections))
+                .containsExactly(
+                        "general", "appearance", "terminal", "shell", "keys", "toolkit", "history", "status", "notify");
+        assertThat(onEdt(panel::selected)).contains("general");
+        assertThat(onEdt(panel::footerText)).contains("바로 적용").contains("config.json");
+    }
+
+    @Test
+    @DisplayName("설정 찾기 '글꼴' 은 터미널 섹션만 남기고 걸린 글자에 밑줄을 긋는다")
+    void searchFiltersAndHighlights() {
+        // when
+        run(() -> panel.search("글꼴"));
+
+        // then
+        assertThat(onEdt(panel::listedSections)).containsExactly("terminal");
+        assertThat(onEdt(panel::selected)).contains("terminal");
+        assertThat(onEdt(panel::shownFields)).containsExactly("terminal.font");
+        assertThat(onEdt(() -> panel.labelText("terminal.font"))).contains("<u>글꼴</u>");
+    }
+
+    @Test
+    @DisplayName("더한 섹션(테스트 기여자)도 목록과 찾기에 나온다")
+    void contributedSectionIsSearchable() {
+        // when
+        run(() -> panel.search("소리"));
+
+        // then
+        assertThat(onEdt(panel::listedSections)).containsExactly("notify");
+        assertThat(onEdt(panel::shownFields)).containsExactly("notify.sound");
+    }
+
+    @Test
+    @DisplayName("모양 › 테마를 다크로 고르면 appearance.theme 하나만 바로 쓴다")
+    void choosingThemeWritesOneKey() {
+        // given
+        run(() -> panel.select("appearance"));
+
+        // when
+        run(() -> panel.choose("appearance.theme", "DARK"));
+
+        // then
+        assertThat(writes)
+                .containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.of(new JsonValue.Text("DARK"))));
+    }
+
+    @Test
+    @DisplayName("기본값과 다른 항목에 '↺ 변경됨' 이 보이고, 누르면 그 키만 지운다")
+    void changedMarkResetsOneField() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.configChanged(appearance(ThemeMode.DARK, AnimationMode.AUTO)));
+
+        // when
+        boolean marked = onEdt(() -> panel.changedMark("appearance.theme"));
+        boolean other = onEdt(() -> panel.changedMark("appearance.animations"));
+        run(() -> panel.resetField("appearance.theme"));
+
+        // then
+        assertThat(marked).isTrue();
+        assertThat(other).isFalse();
+        assertThat(writes).containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.empty()));
+    }
+
+    @Test
+    @DisplayName("섹션 '기본값으로 되돌리기' 는 되돌릴 개수를 확인받고 그 섹션의 바뀐 키를 모두 지운다")
+    void sectionResetClearsChangedKeys() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.configChanged(appearance(ThemeMode.DARK, AnimationMode.OFF)));
+
+        // when
+        run(panel::resetSection);
+
+        // then
+        assertThat(confirmations).containsExactly("모양:2");
+        assertThat(writes)
+                .containsExactly(Map.of(
+                        ConfigPath.of("appearance", "animations"), Optional.empty(),
+                        ConfigPath.of("appearance", "theme"), Optional.empty()));
+    }
+
+    @Test
+    @DisplayName("바뀐 것이 없는 섹션은 되돌리기를 묻지도 쓰지도 않는다")
+    void sectionResetWithoutChanges() {
+        // given
+        run(() -> panel.select("terminal"));
+
+        // when
+        run(panel::resetSection);
+
+        // then
+        assertThat(confirmations).isEmpty();
+        assertThat(writes).isEmpty();
+    }
+
+    @Test
+    @DisplayName("키 칸에 이미 쓰는 키를 누르면 저장하지 않고 그 칸에 충돌을 알린다")
+    void conflictingKeyIsNotSaved() {
+        // given
+        run(() -> panel.select("keys"));
+
+        // when
+        run(() -> panel.pressKey(
+                "keys.bindings.pane.splitRight",
+                new Key(KeyEvent.VK_W, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)));
+
+        // then
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(() -> panel.warning("keys.bindings.pane.splitRight")))
+                .hasValueSatisfying(
+                        text -> assertThat(text).contains("Ctrl+Shift+W").contains("창 닫기"));
+    }
+
+    @Test
+    @DisplayName("비어 있는 키를 누르면 그 동작의 바인딩 하나만 쓴다")
+    void freeKeyIsSaved() {
+        // given
+        run(() -> panel.select("keys"));
+
+        // when
+        run(() -> panel.pressKey(
+                "keys.bindings.pane.splitRight",
+                new Key(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)));
+
+        // then
+        assertThat(writes)
+                .containsExactly(Map.of(
+                        ConfigPath.of("keys", "bindings", "pane.splitRight"),
+                        Optional.of(new JsonValue.Text("ctrl shift D"))));
+        assertThat(onEdt(() -> panel.warning("keys.bindings.pane.splitRight"))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("범위 밖 숫자는 쓰지 않고 그 칸에 알린다")
+    void outOfRangeNumberIsNotSaved() {
+        // given
+        run(() -> panel.select("terminal"));
+
+        // when
+        run(() -> panel.enter("terminal.size", new JsonValue.Int(99)));
+
+        // then
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(() -> panel.warning("terminal.size"))).isPresent();
+    }
+
+    @Test
+    @DisplayName("한글 글자가 없거나 없는 글꼴은 쓰지 않고 그 칸에 알린다")
+    void missingFontIsNotSaved() {
+        // given
+        run(() -> panel.select("terminal"));
+
+        // when
+        run(() -> panel.enter("terminal.font", new JsonValue.Text("No Such Font 274")));
+
+        // then
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(() -> panel.warning("terminal.font"))).isPresent();
+    }
+
+    @Test
+    @DisplayName("색 구성표 카드에 마우스를 올리면 미리 보고, 고르면 그 테마용 키를 쓴다")
+    void schemeCards() {
+        // given
+        run(() -> panel.select("appearance"));
+
+        // when
+        run(() -> panel.hoverScheme("terminal.colorScheme.dark", Optional.of("soft-paper")));
+        run(() -> panel.hoverScheme("terminal.colorScheme.dark", Optional.empty()));
+        run(() -> panel.choose("terminal.colorScheme.dark", "soft-paper"));
+
+        // then
+        assertThat(previews).containsExactly(Optional.of("soft-paper"), Optional.empty());
+        assertThat(writes)
+                .containsExactly(Map.of(
+                        ConfigPath.of("terminal", "colorScheme", "dark"),
+                        Optional.of(new JsonValue.Text("soft-paper"))));
+    }
+
+    @Test
+    @DisplayName("왼쪽 아래 '설정 파일 열기 (JSON)' 은 JSON 을 연다")
+    void opensJson() {
+        // when
+        run(panel::openJson);
+
+        // then
+        assertThat(jsonOpened).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("JSON 을 고쳐 설정이 바뀌면 열린 폼의 값도 따라간다")
+    void followsExternalChanges() {
+        // given
+        run(() -> panel.select("appearance"));
+
+        // when
+        run(() -> panel.configChanged(appearance(ThemeMode.LIGHT, AnimationMode.AUTO)));
+
+        // then
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("LIGHT"));
+    }
+}

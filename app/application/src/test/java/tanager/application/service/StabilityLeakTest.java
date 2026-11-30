@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.in.Reopened;
 import tanager.application.port.in.StartFailure;
 import tanager.application.port.in.StartRequest;
 import tanager.application.port.in.StartedSession;
@@ -63,6 +64,13 @@ class StabilityLeakTest {
             UBUNTU,
             new LaunchTemplate("wsl.exe", List.of()),
             IntegrationMode.OSC7);
+    private static final ShellProfile CMD = new ShellProfile(
+            new ProfileId("cmd"),
+            "cmd",
+            ShellKind.CMD,
+            new ShellEnvironment.Windows(),
+            new LaunchTemplate("cmd.exe", List.of()),
+            IntegrationMode.NONE);
     private static final TerminalSize SIZE = new TerminalSize(100, 30);
     private static final PaneId P1 = new PaneId("p1");
     private static final WorkspacePath FOLDER =
@@ -77,7 +85,7 @@ class StabilityLeakTest {
     private static final int TABS = 20;
     private static final int RESTARTS = 20;
 
-    private final FakePlatformModule platform = new FakePlatformModule(List.of(BASH));
+    private final FakePlatformModule platform = new FakePlatformModule(List.of(BASH, CMD));
     private final ScriptedPtyLauncher launcher = new ScriptedPtyLauncher();
     private final InMemoryConfigRepository config = new InMemoryConfigRepository();
     private final FakeScheduler scheduler = new FakeScheduler();
@@ -249,6 +257,39 @@ class StabilityLeakTest {
         // then
         assertThat(panesOf(workspace())).containsExactly(P1);
         assertThat(commands.pendingCount()).isZero();
+        assertThat(scheduler.pendingCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("다른 셸로 다시 열기를 20번 해도(#270) 옛 셸의 스트림은 닫히고 구독이 남지 않으며 창의 세션은 하나다")
+    void reopenWithOtherShellRepeatedly() {
+        // given
+        ScriptedTerminalStream current = startAndReport(P1);
+        int listeners = state.listenerCount();
+
+        // when — UI 가 하듯 명세를 바꾸고 옛 셸을 닫은 뒤 새 명세로 띄운다
+        ShellProfile last = BASH;
+        for (int round = 0; round < RESTARTS; round++) {
+            last = round % 2 == 0 ? CMD : BASH;
+            Reopened reopened = ok(panes.reopen(P1, last));
+            current.close();
+            StartedSession session = startFromSpec(reopened.spec()).value().orElseThrow();
+            session.stream().start();
+            current = (ScriptedTerminalStream) session.stream();
+        }
+
+        // then
+        List<ScriptedTerminalStream> streams = launcher.streams();
+        assertThat(streams).hasSize(RESTARTS + 1);
+        assertThat(streams.subList(0, RESTARTS)).allSatisfy(stream -> {
+            assertThat(stream.isClosed()).isTrue();
+            assertThat(stream.subscriberCount()).isZero();
+        });
+        assertThat(state.snapshot().sessions().byPane()).containsOnlyKeys(P1);
+        assertThat(state.snapshot().sessions().byPane().get(P1).session().profile())
+                .isEqualTo(last);
+        assertThat(workspace().spec(P1).orElseThrow().profile()).contains(last.id());
+        assertThat(state.listenerCount()).isEqualTo(listeners);
         assertThat(scheduler.pendingCount()).isZero();
     }
 }

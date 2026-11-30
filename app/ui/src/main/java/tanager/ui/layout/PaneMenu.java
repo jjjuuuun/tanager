@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import tanager.application.port.in.ShellChoices;
+import tanager.application.port.out.OpenPlacement;
 import tanager.domain.layout.Direction;
 import tanager.domain.layout.LayoutGeometry;
 import tanager.domain.layout.LayoutNode;
@@ -17,8 +19,8 @@ import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
 /**
- * 창 머리줄 우클릭 메뉴의 항목(순수, #149, FR-LAY-09 · 10). 분할 ▸ 상하좌우 · 다른 프로파일로 분할 ▸ · 교환 ▸ 방향 · 새 탭으로 옮기기(#181) ·
- * 닫기. 키가 있는 항목은 이름 뒤에 키를 보인다.
+ * 창 머리줄 우클릭 메뉴의 항목(순수, #149, FR-LAY-09 · 10). 분할 ▸ 상하좌우 · 셸 골라 열기 ▸(#270) · 교환 ▸ 방향 · 새 탭으로 옮기기(#181)
+ * · 다른 셸로 다시 열기 ▸ · 기본 셸로 지정(#270) · 닫기. 키가 있는 항목은 이름 뒤에 키를 보인다.
  */
 public final class PaneMenu {
     private static final List<Direction> DIRECTIONS =
@@ -47,6 +49,18 @@ public final class PaneMenu {
         }
     }
 
+    /** 하위 메뉴들을 담은 하위 메뉴(셸 골라 열기 ▸ 오른쪽에 ▸ …). 켜진 하위 메뉴가 하나도 없으면 비활성이다. */
+    public record Group(String label, List<Submenu> submenus) implements Entry {
+        public Group {
+            Objects.requireNonNull(label, "label");
+            submenus = List.copyOf(submenus);
+        }
+
+        public boolean enabled() {
+            return submenus.stream().anyMatch(Submenu::enabled);
+        }
+    }
+
     /** 항목을 눌렀을 때 할 일. 대상은 메뉴를 연 창이다 — 그 창에 먼저 포커스한다. */
     public sealed interface Command {
         /** 키보드와 같은 동작. */
@@ -66,12 +80,30 @@ public final class PaneMenu {
         /** 맨 뒤의 새 탭으로 옮긴다(#181). 탭의 유일한 창이면 메뉴에서 꺼져 있다. */
         record ToNewTab() implements Command {}
 
-        /** 오른쪽에 {@code profile} 셸로 새 창을 연다. */
-        record SplitWith(ShellProfile profile) implements Command {
-            public SplitWith {
-                Objects.requireNonNull(profile, "profile");
+        /** {@code shell} 로 새 창을 연다(#270) — 오른쪽 · 아래는 대상 창 옆, 새 탭은 맨 뒤. */
+        record OpenWith(OpenPlacement placement, ShellProfile shell) implements Command {
+            public OpenWith {
+                Objects.requireNonNull(placement, "placement");
+                Objects.requireNonNull(shell, "shell");
             }
         }
+
+        /** 대상 창을 {@code shell} 로 다시 연다(#270). */
+        record ReopenWith(ShellProfile shell) implements Command {
+            public ReopenWith {
+                Objects.requireNonNull(shell, "shell");
+            }
+        }
+
+        /** {@code shell} 을 기본 셸로 저장한다(#270). */
+        record MakeDefault(ShellProfile shell) implements Command {
+            public MakeDefault {
+                Objects.requireNonNull(shell, "shell");
+            }
+        }
+
+        /** 할 일이 없다 — 늘 비활성인 항목(셸을 모르는 창의 기본 셸로 지정). */
+        record Nothing() implements Command {}
     }
 
     private PaneMenu() {}
@@ -79,8 +111,8 @@ public final class PaneMenu {
     /**
      * {@code pane} 의 메뉴. 교환 방향은 {@code area} · {@code gap} 으로 그린 배치에서 그쪽에 이웃이 있을 때만 켠다. 없는 창이면 빈 메뉴다.
      *
-     * @param shell 그 창의 셸. 모르면(선택 화면 · 기동 전) 다른 프로파일로 분할을 끈다
-     * @param profiles 탐지한 셸(탐지 순서). 그 창의 셸과 같은 환경의 다른 셸이 후보다
+     * @param shell 그 창의 셸. 모르면(선택 화면 · 기동 전) 다시 열기 · 기본 셸로 지정을 끈다
+     * @param profiles 탐지한 셸(탐지 순서). 기본 셸은 모르는 것으로 본다
      */
     public static List<Entry> entries(
             LayoutNode tree,
@@ -89,22 +121,26 @@ public final class PaneMenu {
             int gap,
             Optional<ShellProfile> shell,
             List<ShellProfile> profiles) {
-        return entries(tree, pane, area, gap, shell, profiles, Keymap.defaults());
+        return entries(tree, pane, area, gap, shell, new ShellChoices(profiles, Optional.empty()), Keymap.defaults());
     }
 
-    /** {@link #entries(LayoutNode, PaneId, Rect, int, Optional, List)} 와 같고, 항목의 키 이름은 {@code keymap}(지금 쓰는 키)에서 온다. */
+    /**
+     * {@link #entries(LayoutNode, PaneId, Rect, int, Optional, List)} 와 같고, 셸 후보와 기본 셸은 {@code choices}, 항목의 키 이름은
+     * {@code keymap}(지금 쓰는 키)에서 온다.
+     */
     public static List<Entry> entries(
             LayoutNode tree,
             PaneId pane,
             Rect area,
             int gap,
             Optional<ShellProfile> shell,
-            List<ShellProfile> profiles,
+            ShellChoices choices,
             Keymap keymap) {
         Objects.requireNonNull(tree, "tree");
         Objects.requireNonNull(keymap, "keymap");
         Objects.requireNonNull(pane, "pane");
         Objects.requireNonNull(shell, "shell");
+        Objects.requireNonNull(choices, "choices");
         if (!tree.panes().contains(pane)) {
             return List.of();
         }
@@ -115,14 +151,6 @@ public final class PaneMenu {
                         act(keymap, Msg.PANE_MENU_DOWN, new LayoutAction.Split(Orientation.COLUMN), true),
                         new Item(Msg.PANE_MENU_LEFT.text(), true, new Command.SplitBefore(Orientation.ROW)),
                         act(keymap, Msg.PANE_MENU_RIGHT, new LayoutAction.Split(Orientation.ROW), true)));
-        List<Item> others = new ArrayList<>();
-        for (ShellProfile other : profiles) {
-            if (shell.isPresent()
-                    && other.env().equals(shell.get().env())
-                    && !other.id().equals(shell.get().id())) {
-                others.add(new Item(other.name(), true, new Command.SplitWith(other)));
-            }
-        }
         List<Item> swaps = new ArrayList<>();
         for (Direction direction : DIRECTIONS) {
             boolean neighbor =
@@ -131,9 +159,11 @@ public final class PaneMenu {
         }
         return List.of(
                 split,
-                new Submenu(Msg.PANE_MENU_SPLIT_WITH.text(), others),
+                ShellMenu.openWith(choices, keymap),
                 new Submenu(Msg.PANE_MENU_SWAP.text(), swaps),
                 new Item(Msg.PANE_MENU_TO_NEW_TAB.text(), tree.panes().size() > 1, new Command.ToNewTab()),
+                ShellMenu.reopen(choices, shell),
+                ShellMenu.makeCurrentDefault(choices, shell),
                 act(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close(), true));
     }
 

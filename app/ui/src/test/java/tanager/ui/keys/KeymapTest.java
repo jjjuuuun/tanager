@@ -169,11 +169,42 @@ class KeymapTest {
     }
 
     @Test
-    @DisplayName("Ctrl+0 · 열 번째 탭(tab.select10)에는 기본 키가 없다 — prefix 0 으로만 간다")
+    @DisplayName("열 번째 탭(tab.select10)에는 기본 키가 없다 — prefix 0 으로만 간다. Ctrl+0 은 글자 원래 크기다(#273)")
     void noDefaultForTenth() {
         // then
-        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_0, CTRL_DOWN_MASK)).isEmpty();
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_0, CTRL_DOWN_MASK)).contains(new KeyAction.FontReset());
         assertThat(Keymap.defaults().keyOf(new TabAction.Select(10))).isEmpty();
+    }
+
+    static Stream<Arguments> chromeKeys() {
+        return Stream.of(
+                Arguments.of(KeyEvent.VK_O, CTRL_SHIFT, new KeyAction.OpenFolder(), "Ctrl+Shift+O"),
+                Arguments.of(KeyEvent.VK_EQUALS, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
+                Arguments.of(KeyEvent.VK_PLUS, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
+                Arguments.of(KeyEvent.VK_ADD, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
+                Arguments.of(KeyEvent.VK_MINUS, CTRL_DOWN_MASK, new KeyAction.FontSmaller(), "Ctrl+-"),
+                Arguments.of(KeyEvent.VK_SUBTRACT, CTRL_DOWN_MASK, new KeyAction.FontSmaller(), "Ctrl+-"),
+                Arguments.of(KeyEvent.VK_0, CTRL_DOWN_MASK, new KeyAction.FontReset(), "Ctrl+0"),
+                Arguments.of(KeyEvent.VK_NUMPAD0, CTRL_DOWN_MASK, new KeyAction.FontReset(), "Ctrl+0"),
+                Arguments.of(KeyEvent.VK_P, CTRL_SHIFT, new KeyAction.CommandPalette(), "Ctrl+Shift+P"));
+    }
+
+    @ParameterizedTest(name = "{3}")
+    @MethodSource("chromeKeys")
+    @DisplayName("창 구성 A 의 키(#273, SDD §8.2): 폴더에서 열기 Ctrl+Shift+O · 글자 Ctrl+= / - / 0 · 명령 팔레트 Ctrl+Shift+P")
+    void chromeKeyBindings(int keyCode, int modifiers, KeyAction action, String label) {
+        // then
+        assertThat(Keymap.defaults().actionFor(keyCode, modifiers)).contains(action);
+        assertThat(Keymap.defaults().keyOf(action)).contains(label);
+    }
+
+    @Test
+    @DisplayName("설정 파일 열기(JSON) · 상태줄 켜고 끄기에는 기본 키가 없다(#273) — Ctrl+O 는 셸(nano · readline)에 남긴다")
+    void noDefaultKeyForJsonAndStatusBar() {
+        // then
+        assertThat(Keymap.defaults().keyOf(new KeyAction.OpenSettingsFile())).isEmpty();
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ToggleStatusBar())).isEmpty();
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_O, CTRL_DOWN_MASK)).isEmpty();
     }
 
     @Test
@@ -189,5 +220,14 @@ class KeymapTest {
         // then
         assertThat(keymap.actionFor(KeyEvent.VK_T, ALT_SHIFT)).contains(new TabAction.New());
         assertThat(keymap.actionFor(KeyEvent.VK_T, CTRL_SHIFT)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("셸 골라 열기(#270)의 기본 키는 Ctrl+Shift+Space 다 — Ctrl+Shift+T 는 그대로 기본 셸의 새 탭")
+    void chooseShellKey() {
+        // then
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_SPACE, CTRL_SHIFT)).contains(new KeyAction.ChooseShell());
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ChooseShell())).contains("Ctrl+Shift+Space");
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_T, CTRL_SHIFT)).contains(new TabAction.New());
     }
 }

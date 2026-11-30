@@ -318,7 +318,7 @@ class JsonConfigSectionsTest {
 
         // then
         assertThat(saved.isOk()).isTrue();
-        JsonNode tree = JsonMapper.builder().build().readTree(Files.readString(file(), StandardCharsets.UTF_8));
+        JsonNode tree = lenientTree();
         assertThat(tree.get("defaultProfile").stringValue()).isEqualTo("cmd");
         assertThat(tree.get("toolkit").get("providers").get(0).stringValue()).isEqualTo("claude-code");
         assertThat(tree.get("layout").get("minPane").get("cols").intValue()).isEqualTo(20);
@@ -330,6 +330,15 @@ class JsonConfigSectionsTest {
                 .isEqualTo("alt shift EQUALS");
         AppConfig after = repository.load().value().orElseThrow().config();
         assertThat(after).isEqualTo(before.withDefaultProfile(new ProfileId("cmd")));
+        assertThat(Files.readString(file(), StandardCharsets.UTF_8)).contains("// 없거나 사라졌으면 시작할 때 셸 선택 화면");
+    }
+
+    // 저장해도 사용자의 주석이 남으므로(#272) 주석을 허용해 읽는다
+    private JsonNode lenientTree() throws IOException {
+        return JsonMapper.builder()
+                .enable(tools.jackson.core.json.JsonReadFeature.ALLOW_JAVA_COMMENTS)
+                .build()
+                .readTree(Files.readString(file(), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -445,7 +454,7 @@ class JsonConfigSectionsTest {
     }
 
     @Test
-    @DisplayName("앱이 기본 셸을 저장해도 파일의 toolkit 섹션 값은 그대로다(주석은 ADR-0009 대로 사라진다)")
+    @DisplayName("앱이 기본 셸을 저장해도 파일의 toolkit 섹션 값과 주석이 그대로다(#272)")
     void saveKeepsToolkitSection() throws IOException {
         // given
         write("""
@@ -468,8 +477,9 @@ class JsonConfigSectionsTest {
 
         // then
         assertThat(saved.isOk()).isTrue();
-        JsonNode tree = JsonMapper.builder().build().readTree(Files.readString(file(), StandardCharsets.UTF_8));
+        JsonNode tree = lenientTree();
         assertThat(tree.get("toolkit")).isEqualTo(original);
+        assertThat(Files.readString(file(), StandardCharsets.UTF_8)).contains("// 도구함은 Claude 만, 대화는 가져오지 않는다");
         assertThat(repository.load().value().orElseThrow().config().toolkit())
                 .isEqualTo(new ToolkitConfig(List.of("claude-code", "codex"), false));
     }

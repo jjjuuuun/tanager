@@ -176,4 +176,50 @@ class TerminalSettingsLiveTest {
         assertThat(area)
                 .isEqualTo(new Dimension(20 * metrics.charWidth('W'), 5 * (int) Math.ceil(metrics.getHeight() * 1.5)));
     }
+
+    @Test
+    @DisplayName("글자 크게 · 작게 · 원래 크기는 설정 크기 위의 임시 배율이다 — 글꼴이 바뀌고 FONT 를 알리며, 설정 크기는 그대로다(#273)")
+    void zoomScalesOverConfigSize() {
+        // given
+        settings.apply(config(14, 1.2, 100));
+        changes.clear();
+
+        // when
+        settings.zoomBigger();
+        settings.zoomBigger();
+
+        // then
+        assertThat(settings.getTerminalFontSize()).isEqualTo(16f);
+        assertThat(settings.getTerminalFont().getSize2D()).isEqualTo(16f);
+        assertThat(settings.fonts().bold().getSize2D()).isEqualTo(16f);
+        assertThat(changes).containsExactly(TerminalSettings.Change.FONT, TerminalSettings.Change.FONT);
+
+        // when: 설정 크기가 바뀌어도 배율은 그 위에 남는다
+        settings.apply(config(18, 1.2, 100));
+
+        // then
+        assertThat(settings.getTerminalFontSize()).isEqualTo(20f);
+
+        // when
+        settings.zoomReset();
+
+        // then
+        assertThat(settings.getTerminalFontSize()).isEqualTo(18f);
+    }
+
+    @Test
+    @DisplayName("끝(32pt)에서 더 크게는 아무것도 알리지 않는다(#273)")
+    void zoomAtLimitIsIgnored() {
+        // given
+        settings.apply(config(32, 1.2, 100));
+        changes.clear();
+
+        // when
+        settings.zoomBigger();
+        settings.zoomReset();
+
+        // then
+        assertThat(settings.getTerminalFontSize()).isEqualTo(32f);
+        assertThat(changes).isEmpty();
+    }
 }

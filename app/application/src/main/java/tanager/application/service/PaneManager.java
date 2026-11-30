@@ -7,6 +7,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import tanager.application.port.in.AppEvent;
+import tanager.application.port.in.ChooseShellUseCase;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -15,11 +16,16 @@ import tanager.application.port.in.MovePaneUseCase;
 import tanager.application.port.in.OpenChoices;
 import tanager.application.port.in.OpenError;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.RememberDefaultProfileUseCase;
+import tanager.application.port.in.Remembered;
+import tanager.application.port.in.Reopened;
 import tanager.application.port.in.ResizePaneUseCase;
+import tanager.application.port.in.ShellChoices;
 import tanager.application.port.in.SplitPaneUseCase;
 import tanager.application.port.in.SwapPaneUseCase;
 import tanager.application.port.in.ZoomPaneUseCase;
 import tanager.application.port.out.AppConfig;
+import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.ConfigRepository;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.OpenPlacement;
@@ -50,7 +56,7 @@ import tanager.domain.workspace.TabError;
 import tanager.domain.workspace.Workspace;
 
 /**
- * 창 열기 · 닫기 · 포커스(#88)와 분할 · 크기 · 방향 포커스 · 줌 · 교환 · 옮기기(#147), 탭(#177). 작업 공간은 {@link StateActor} 에서만 바뀐다. 레이아웃
+ * 창 열기 · 닫기 · 포커스(#88)와 분할 · 크기 · 방향 포커스 · 줌 · 교환 · 옮기기(#147), 탭(#177), 셸 골라 열기 · 다시 열기 · 기본 셸 지정(#270). 작업 공간은 {@link StateActor} 에서만 바뀐다. 레이아웃
  * 연산은 작업 공간이 실제로 바뀔 때만 {@code LayoutChanged} 를 한 번 내고, 실패 · 바뀐 게 없음이면 상태도 이벤트도 그대로다.
  */
 public final class PaneManager
@@ -62,19 +68,23 @@ public final class PaneManager
                 ZoomPaneUseCase,
                 SwapPaneUseCase,
                 MovePaneUseCase,
-                ManageTabUseCase {
+                ManageTabUseCase,
+                ChooseShellUseCase {
     private static final Consumer<PaneSpec> NOTHING = spec -> {};
 
     private final ListProfilesUseCase profiles;
     private final ConfigRepository config;
     private final PathTranslation paths;
     private final StateActor state;
+    private final RememberDefaultProfileUseCase memory;
 
     public PaneManager(ListProfilesUseCase profiles, ConfigRepository config, PathTranslation paths, StateActor state) {
         this.profiles = Objects.requireNonNull(profiles, "profiles");
         this.config = Objects.requireNonNull(config, "config");
         this.paths = Objects.requireNonNull(paths, "paths");
         this.state = Objects.requireNonNull(state, "state");
+        // 기본 셸 저장 규칙(읽지 못하면 쓰지 않음 · 같으면 그대로)은 선택 화면의 기억과 같다 — 같은 설정 저장소 위에 둔다
+        this.memory = new DefaultProfileMemory(config);
     }
 
     /** 띄울 셸과 그 셸 환경의 시작 경로(비면 그 셸의 시작 경로 → 홈). */
@@ -400,6 +410,27 @@ public final class PaneManager
     @Override
     public CompletionStage<Result<Workspace, TabError>> selectIndex(int index) {
         return state.submit(TabCommands.selectIndex(index));
+    }
+
+    @Override
+    public ShellChoices choices() {
+        return new ShellChoices(profiles.list(), settings().defaultProfile());
+    }
+
+    @Override
+    public CompletionStage<Result<Workspace, TabError>> openTab(ShellProfile shell) {
+        return state.submit(ShellCommands.openTab(shell));
+    }
+
+    @Override
+    public CompletionStage<Result<Reopened, OpenError>> reopen(PaneId pane, ShellProfile shell) {
+        return state.submit(ShellCommands.reopen(pane, shell, paths));
+    }
+
+    @Override
+    public Result<Remembered, ConfigError> makeDefault(ShellProfile shell) {
+        Objects.requireNonNull(shell, "shell");
+        return memory.remember(shell.id());
     }
 
     /**

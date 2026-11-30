@@ -61,6 +61,9 @@ public final class TerminalSettings extends DefaultSettingsProvider {
 
     private final TerminalFontSet bundled;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    // 고른 글꼴(크기 1)과 그 위의 임시 배율(#273). 그릴 글꼴은 둘로 다시 만든다
+    private volatile TerminalFontSet chosen;
+    private volatile FontZoom zoom = FontZoom.NONE;
     private volatile TerminalFontSet fonts;
     private volatile JediTermColors colors;
     private volatile TerminalConfig config = TerminalConfig.defaults();
@@ -68,6 +71,7 @@ public final class TerminalSettings extends DefaultSettingsProvider {
     /** @param bundled 번들 글꼴(크기 1). 설정한 글꼴을 쓸 수 없을 때도 이것을 쓴다 */
     public TerminalSettings(TerminalFontSet bundled, JediTermColors colors) {
         this.bundled = Objects.requireNonNull(bundled, "bundled");
+        this.chosen = bundled;
         this.fonts = bundled.sized(config.size());
         this.colors = Objects.requireNonNull(colors, "colors");
     }
@@ -90,8 +94,9 @@ public final class TerminalSettings extends DefaultSettingsProvider {
         boolean fontChanged = !next.font().equals(before.font())
                 || next.size() != before.size()
                 || next.lineHeight() != before.lineHeight();
-        fonts = choice.fonts().sized(next.size());
+        chosen = choice.fonts();
         config = next;
+        fonts = chosen.sized(size());
         if (fontChanged) {
             notifyAll(Change.FONT);
         }
@@ -99,6 +104,35 @@ public final class TerminalSettings extends DefaultSettingsProvider {
             notifyAll(Change.SCROLLBACK);
         }
         return choice.fallback();
+    }
+
+    /** 글자 1pt 크게(임시 배율, 설정은 그대로, #273). 이미 최대면 아무것도 하지 않는다. EDT 에서 부른다. */
+    public void zoomBigger() {
+        zoomTo(zoom.bigger(config.size()));
+    }
+
+    /** 글자 1pt 작게(임시 배율, #273). 이미 최소면 아무것도 하지 않는다. EDT 에서 부른다. */
+    public void zoomSmaller() {
+        zoomTo(zoom.smaller(config.size()));
+    }
+
+    /** 글자 원래 크기(설정 값, #273). EDT 에서 부른다. */
+    public void zoomReset() {
+        zoomTo(zoom.reset());
+    }
+
+    private void zoomTo(FontZoom next) {
+        int before = size();
+        zoom = next;
+        if (size() != before) {
+            fonts = chosen.sized(size());
+            notifyAll(Change.FONT);
+        }
+    }
+
+    // 설정 크기 위에 임시 배율을 얹은 지금 크기
+    private int size() {
+        return zoom.size(config.size());
     }
 
     /** 테마 색을 바꾸고 위젯들을 다시 그린다(FR-UI-05). EDT 에서 부른다. */
@@ -153,7 +187,7 @@ public final class TerminalSettings extends DefaultSettingsProvider {
 
     @Override
     public float getTerminalFontSize() {
-        return config.size();
+        return size();
     }
 
     @Override
