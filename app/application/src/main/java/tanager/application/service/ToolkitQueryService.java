@@ -170,12 +170,13 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
             return Optional.empty();
         }
         synchronized (lock) {
-            Map<ProviderId, ToolkitScan> scans = cache.get(path);
+            Map<ProviderId, Cached> scans = cache.get(path);
             if (scans == null) {
                 return Optional.empty();
             }
-            for (ToolkitScan scan : scans.values()) {
-                Optional<Instant> seen = scan.stamp()
+            for (Cached cached : scans.values()) {
+                Optional<Instant> seen = cached.scan()
+                        .stamp()
                         .flatMap(stamp -> Optional.ofNullable(stamp.inputs().get(file.get())))
                         .flatMap(at -> at);
                 if (seen.isPresent()) {

@@ -22,10 +22,8 @@ final class ToolkitWarnings {
             case ToolkitWarning.HomeUnknown(var env) -> Msg.TOOLKIT_WARNING_HOME_UNKNOWN.text(environment(env));
             case ToolkitWarning.PathIgnored(var provider, var key, var env, var reason) ->
                 switch (reason) {
-                    case INVALID ->
-                        Msg.TOOLKIT_WARNING_PATH_INVALID.text(provider.value(), key, environment(env));
-                    case MISSING ->
-                        Msg.TOOLKIT_WARNING_PATH_MISSING.text(provider.value(), key, environment(env));
+                    case INVALID -> Msg.TOOLKIT_WARNING_PATH_INVALID.text(provider.value(), key, environment(env));
+                    case MISSING -> Msg.TOOLKIT_WARNING_PATH_MISSING.text(provider.value(), key, environment(env));
                 };
         };
     }
