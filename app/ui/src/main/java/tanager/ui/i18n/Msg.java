@@ -379,7 +379,9 @@ public enum Msg {
     TAB_SHELLS_HINT("tab.shells.hint"),
     TAB_SHELLS_NONE("tab.shells.none"),
     PANE_MORE("pane.more"),
-    KEYS_CHROME_TITLE("keys.chromeTitle");
+    KEYS_CHROME_TITLE("keys.chromeTitle"),
+    PALETTE_IN_SUBMENU("palette.inSubmenu"),
+    PALETTE_EMPTY("palette.empty");
 
     private final String key;
 
