@@ -159,4 +159,33 @@ class WorkspaceTest {
         assertThatIllegalArgumentException()
                 .isThrownBy(() -> Workspace.single(one, java.util.Map.of(P1, PaneSpec.remembered(P1)), 0));
     }
+
+    @Test
+    @DisplayName("다른 셸로 다시 열기(#270): 창의 명세만 바뀌고 배치 · 포커스 · 줌 · 다음 번호는 그대로다")
+    void respecKeepsLayout() {
+        // given: p1 | p2, 포커스 p2, 줌
+        Workspace two = opened(Workspace.initial(), Orientation.ROW).toggleZoom();
+        PaneSpec cmd = new PaneSpec(P1, Optional.of(new ProfileId("cmd")), Optional.of(A));
+
+        // when
+        Workspace next = two.respec(cmd).value().orElseThrow();
+
+        // then
+        assertThat(next.spec(P1)).contains(cmd);
+        assertThat(next.spec(P2)).isEqualTo(two.spec(P2));
+        assertThat(next.tabs()).isEqualTo(two.tabs());
+        assertThat(next.active()).isEqualTo(two.active());
+        assertThat(next.nextPane()).isEqualTo(two.nextPane());
+        assertThat(next.nextTab()).isEqualTo(two.nextTab());
+    }
+
+    @Test
+    @DisplayName("다른 셸로 다시 열기(#270): 없는 창의 명세는 바꿀 수 없다")
+    void respecUnknownPane() {
+        // when
+        var result = Workspace.initial().respec(PaneSpec.remembered(P3));
+
+        // then
+        assertThat(result.error()).contains(new LayoutError.UnknownPane(P3));
+    }
 }

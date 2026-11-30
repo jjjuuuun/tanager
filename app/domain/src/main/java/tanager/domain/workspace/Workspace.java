@@ -145,6 +145,20 @@ public record Workspace(List<Tab> tabs, int active, Map<PaneId, PaneSpec> specs,
         return Optional.ofNullable(specs.get(pane));
     }
 
+    /**
+     * 창의 시작 명세를 {@code spec} 으로 바꾼다(다른 셸로 다시 열기, #270). 창 ID · 배치 · 포커스 · 줌은 그대로다. 없는 창이면 {@link
+     * LayoutError.UnknownPane}.
+     */
+    public Result<Workspace, LayoutError> respec(PaneSpec spec) {
+        Objects.requireNonNull(spec, "spec");
+        if (!specs.containsKey(spec.pane())) {
+            return Result.err(new LayoutError.UnknownPane(spec.pane()));
+        }
+        Map<PaneId, PaneSpec> next = new HashMap<>(specs);
+        next.put(spec.pane(), spec);
+        return Result.ok(new Workspace(tabs, active, next, nextPane, nextTab));
+    }
+
     /** {@code pane} 이 든 탭. 없는 창이면 비어 있다. */
     public Optional<TabId> tabOf(PaneId pane) {
         Objects.requireNonNull(pane, "pane");
