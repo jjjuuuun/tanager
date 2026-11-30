@@ -11,20 +11,26 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.in.AppEvent;
+import tanager.application.port.in.ResolvedAppearance;
+import tanager.application.port.in.ResourceReport;
 import tanager.application.port.in.StartFailure;
 import tanager.application.port.in.StartNotice;
 import tanager.application.port.in.StartRequest;
 import tanager.application.port.in.StartedSession;
+import tanager.application.port.out.DirectUiDispatcher;
 import tanager.application.port.out.FakePlatformModule;
 import tanager.application.port.out.FakeShellIntegration;
 import tanager.application.port.out.ScriptedPtyLauncher;
+import tanager.application.port.out.SystemAppearance;
 import tanager.application.port.out.TerminalSize;
+import tanager.application.port.out.Theme;
 import tanager.application.state.HistoryStore;
 import tanager.application.state.PendingVisit;
 import tanager.application.state.Transition;
@@ -61,8 +67,10 @@ class AssemblyTest {
     }
 
     private Assembly assemble(FakePlatformModule platform, ScriptedPtyLauncher launcher) {
-        Assembly assembly = Assembly.assemble(platform, launcher);
+        Assembly assembly = Assembly.assemble(platform, launcher, new DirectUiDispatcher());
         assemblies.add(assembly);
+        // 앱은 UI 가 구독한 뒤에 부른다(#179). 이 테스트들은 UI 가 없으니 바로 부른다
+        assembly.startStore();
         return assembly;
     }
 
@@ -380,5 +388,105 @@ class AssemblyTest {
 
         // then
         assertThat(Files.readAllBytes(appData.resolve("state.json"))).isEqualTo(before);
+    }
+
+    // ---- 설정 즉시 반영(#182) ----
+
+    private static List<AppEvent> settingsChanges(List<AppEvent> events) {
+        return events.stream()
+                .filter(e -> e instanceof AppEvent.SettingsChanged)
+                .toList();
+    }
+
+    @Test
+    @DisplayName("설정을 시작하면 SettingsChanged 가 한 번 나가고, 실행 중 terminal.size 를 16 으로 저장하면 1초 안에 한 번 더 나간다")
+    void settingsAnnounceAtStartAndReloadOnSave() throws Exception {
+        // given
+        Path file = appData.resolve("config.json");
+        Files.writeString(file, "// 내 설정\n{ \"terminal\": { \"size\": 14 } }", StandardCharsets.UTF_8);
+        Assembly assembly =
+                assemble(new FakePlatformModule(List.of(CMD)).withAppData(appData), new ScriptedPtyLauncher());
+        List<AppEvent> events = new java.util.concurrent.CopyOnWriteArrayList<>();
+        assembly.state().subscribe(events::add);
+
+        // when
+        assembly.startSettings();
+
+        // then
+        await().atMost(Duration.ofSeconds(1))
+                .until(() -> settingsChanges(events).size() == 1);
+        assertThat(assembly.settings().current().terminal().size()).isEqualTo(14);
+
+        // when
+        Files.writeString(file, "// 내 설정\n{ \"terminal\": { \"size\": 16 } }", StandardCharsets.UTF_8);
+
+        // then
+        await().atMost(Duration.ofSeconds(1))
+                .until(() -> settingsChanges(events).size() == 2);
+        assertThat(((AppEvent.SettingsChanged) settingsChanges(events).get(1))
+                        .config()
+                        .terminal()
+                        .size())
+                .isEqualTo(16);
+        await().during(Duration.ofMillis(800))
+                .atMost(Duration.ofSeconds(3))
+                .until(() -> settingsChanges(events).size() == 2);
+        assertThat(Files.readString(file, StandardCharsets.UTF_8)).startsWith("// 내 설정");
+    }
+
+    @Test
+    @DisplayName("config.json 이 없을 때 설정 파일을 열면 schemaVersion 1 만 담은 파일을 만든다")
+    void settingsFileIsCreatedWhenMissing() throws Exception {
+        // given
+        Assembly assembly =
+                assemble(new FakePlatformModule(List.of(CMD)).withAppData(appData), new ScriptedPtyLauncher());
+
+        // when
+        Path file = assembly.settings().file().value().orElseThrow();
+
+        // then
+        assertThat(file).isEqualTo(appData.resolve("config.json"));
+        assertThat(Files.readString(file, StandardCharsets.UTF_8)).containsPattern("\"schemaVersion\"\\s*:\\s*1");
+    }
+
+    @Test
+    @DisplayName("리소스 표시를 구독하면 플랫폼의 수집기로 재서 보내고, 종료하면 멈춘다(#187)")
+    void resourcesUsePlatformProbe() {
+        // given
+        FakePlatformModule platform = new FakePlatformModule(List.of(CMD)).withAppData(appData);
+        Assembly assembly = assemble(platform, new ScriptedPtyLauncher());
+        List<ResourceReport> reports = new CopyOnWriteArrayList<>();
+
+        // when
+        assembly.resources().subscribe(reports::add);
+
+        // then
+        await().atMost(Duration.ofSeconds(2)).until(() -> !reports.isEmpty());
+        assertThat(platform.resources().hostCalls()).isPositive();
+        assertThat(platform.resources().wslCalls()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("시작 때 OS 외관을 한 번 읽어 current() 가 되고, 설정 theme 이 DARK 면 OS 가 라이트여도 다크가 된다(#184)")
+    void appearanceFollowsOsThenSettings() throws Exception {
+        // given
+        FakePlatformModule platform = new FakePlatformModule(List.of(CMD))
+                .withAppData(appData)
+                .withAppearance(new SystemAppearance(Optional.of(Theme.LIGHT), false));
+        Files.writeString(
+                appData.resolve("config.json"),
+                "{\"schemaVersion\":1,\"appearance\":{\"theme\":\"DARK\"}}",
+                StandardCharsets.UTF_8);
+        Assembly assembly = assemble(platform, new ScriptedPtyLauncher());
+
+        // when
+        ResolvedAppearance initial = assembly.readAppearance();
+        assembly.startSettings();
+
+        // then
+        assertThat(initial).isEqualTo(new ResolvedAppearance(Theme.LIGHT, false));
+        await().atMost(Duration.ofSeconds(3))
+                .until(() -> assembly.appearance().current().equals(new ResolvedAppearance(Theme.DARK, false)));
+        assertThat(platform.appearanceCalls()).isEqualTo(1);
     }
 }

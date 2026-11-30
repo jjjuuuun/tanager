@@ -1,4 +1,10 @@
 // 실행 모듈(app/bootstrap): application 실행 + jpackage app-image(jlink 로 필요한 모듈만)
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.HexFormat
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
 
 plugins {
@@ -54,6 +60,86 @@ val computeRuntimeModules = tasks.register("computeRuntimeModules") {
     }
 }
 
+// 시작 시간(NFR-02, #221): JDK 25 AOT 캐시(JEP 483 · 514 · 515). jpackageImage 가 앱을 훈련 실행(--startup-training)으로
+// 한 번 띄워 app/tanager.aot 를 만든다. 첫 창을 띄워야 해서 Windows 에서만 한다 — 실패하면 경고만 하고 캐시 없는 이미지를 남긴다.
+// 끄기: -PstartupTraining=false
+val startupTraining = providers.gradleProperty("startupTraining").map { it.toBoolean() }.orElse(true)
+val aotCacheName = "tanager.aot"
+val aotStampsName = "tanager.aot.stamps"
+val trainingTimeoutSeconds = 180L
+// jpackage 기본 jlink 옵션에서 --strip-native-commands 만 뺀다 — 훈련 실행의 JVM 이 runtime/bin/java 로 캐시를 조립한다
+val trainingJlinkOptions = "--strip-debug --no-man-pages --no-header-files"
+
+fun trainsStartup() = System.getProperty("os.name").startsWith("Windows") && startupTraining.get()
+
+/**
+ * 훈련 실행으로 AOT 캐시를 만들고, 만들었으면 실행 옵션(app/Tanager.cfg)에 캐시와 jar 기록 경로를 넣는다. cfg 에 -XX:AOTCache 가
+ * 있으면 훈련 실행이 뜨지 않는다(JVM 이 AOTCacheOutput 과 같이 받지 않는다) — 그래서 jpackage --java-options 가 아니라 훈련 뒤에 넣는다.
+ */
+fun trainStartupCache(image: File, work: File) {
+    val app = File(image, "app")
+    val cache = File(app, aotCacheName)
+    val log = File(work, "startup-training.log")
+    // 사용자의 %APPDATA%\Tanager 를 건드리지 않는다. 기억한 셸(cmd — 모든 Windows 에 있다)이 있어야 셸 선택 화면 없이 첫 셸을 띄운다
+    val appData = File(work, "appdata").apply { deleteRecursively() }
+    File(appData, "Tanager").mkdirs()
+    File(appData, "Tanager/config.json").writeText("{ \"schemaVersion\": 1, \"defaultProfile\": \"cmd\" }\n")
+    val builder = ProcessBuilder(File(image, "Tanager.exe").path, "--startup-training")
+        .redirectErrorStream(true)
+        .redirectOutput(log)
+    builder.environment().apply {
+        put("APPDATA", appData.path)
+        put("JAVA_TOOL_OPTIONS", "-XX:AOTCacheOutput=${cache.path}")
+        remove("_JAVA_OPTIONS")
+        remove("JDK_JAVA_OPTIONS")
+    }
+    val process = builder.start()
+    val finished = process.waitFor(trainingTimeoutSeconds, TimeUnit.SECONDS)
+    if (!finished) {
+        // Tanager.exe 는 같은 이름의 자식이 창을 갖고, 그 아래에 셸이 있다 — 자손까지 끝낸다
+        process.toHandle().descendants().forEach { it.destroyForcibly() }
+        process.destroyForcibly().waitFor(10, TimeUnit.SECONDS)
+    }
+    // 로그는 콘솔 코드 페이지(한국어 Windows 는 MS949)다 — 찾는 줄은 ASCII 라 바이트 그대로 읽는다
+    val startupLine = log.takeIf { it.isFile }?.readLines(Charsets.ISO_8859_1).orEmpty().firstOrNull { "startup:" in it }
+    startupLine?.let { logger.lifecycle("훈련 실행 ${it.substring(it.indexOf("startup:"))}") }
+    val created = finished && process.exitValue() == 0 && cache.isFile && cache.length() > 0
+    if (!created) {
+        listOf(cache, File(app, "$aotCacheName.config")).forEach { it.delete() }
+        val why = if (finished) "종료 코드 ${process.exitValue()}" else "${trainingTimeoutSeconds}초 안에 끝나지 않음"
+        val message = "AOT 캐시를 만들지 못해 캐시 없이 둔다($why, 로그: $log)"
+        logger.warn(message)
+        if (System.getenv("GITHUB_ACTIONS") == "true") println("::warning title=AOT 캐시 없음::$message")
+        return
+    }
+    writeClasspathStamps(app)
+    addJavaOptions(
+        File(app, "Tanager.cfg"),
+        listOf("-XX:AOTCache=\$APPDIR/$aotCacheName", "-Dtanager.aot.stamps=\$APPDIR/$aotStampsName"),
+    )
+    logger.lifecycle("AOT 캐시: ${cache.relativeTo(image)} (${cache.length() / (1024 * 1024)} MB)")
+}
+
+// 앱(ClasspathStamps)이 설치가 밀어 놓은 jar 수정 시각을 되돌릴 때 쓰는 기록: <sha256> <크기> <수정 시각 ISO-8601> <이름>.
+// JVM 은 jar 수정 시각이 캐시를 만들 때와 다르면 캐시를 버리는데, MSI · zip 은 시각을 현지 시간 2초 단위로 담는다
+fun writeClasspathStamps(app: File) {
+    val jars = app.listFiles { f -> f.isFile && f.name.endsWith(".jar") }.orEmpty().sortedBy { it.name }
+    val lines = jars.map { jar ->
+        val sha256 = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(jar.readBytes()))
+        "$sha256 ${jar.length()} ${Files.getLastModifiedTime(jar.toPath()).toInstant()} ${jar.name}"
+    }
+    File(app, aotStampsName).writeText(lines.joinToString("\n", postfix = "\n"), Charsets.UTF_8)
+}
+
+// jpackage 가 쓴 cfg 의 [JavaOptions] 바로 아래에 넣는다. 줄바꿈은 파일 것을 따른다
+fun addJavaOptions(cfg: File, options: List<String>) {
+    val text = cfg.readText(Charsets.UTF_8)
+    val newline = if ("\r\n" in text) "\r\n" else "\n"
+    val header = "[JavaOptions]$newline"
+    check(header in text) { "$cfg 에 [JavaOptions] 가 없다" }
+    cfg.writeText(text.replaceFirst(header, header + options.joinToString("") { "java-options=$it$newline" }), Charsets.UTF_8)
+}
+
 // app-image 에 함께 넣을 고지: Tanager LICENSE(MIT) + 루트 THIRD-PARTY-NOTICES.md
 // + 루트 licenses/(제3자 라이선스 전문 · NOTICE, #67) + D2Coding OFL(원본은 ui 리소스 하나, ADR-0010)
 val appContentDir = layout.buildDirectory.dir("jpackage-content")
@@ -76,12 +162,39 @@ val prepareAppContent = tasks.register<Sync>("prepareAppContent") {
     into(appContentDir)
 }
 
+// 앱 아이콘(#114): ui 의 BrandExport 가 로고 Y6 를 Java2D 로 그려 tanager.ico(16 ~ 256, 8가지) 와 크기별 PNG 를 만든다 — 창 아이콘
+// (Window.setIconImages)과 같은 그림이다. 네트워크 · 외부 도구 없이 빌드할 때마다 만들고 생성물은 저장소에 넣지 않는다.
+// 원본은 docs/brand/*.svg 이고 같은 경로 글자를 쓰는 Java 코드(LogoArt)와 BrandSvgTest 가 대조한다
+val appIconDir = layout.buildDirectory.dir("app-icon")
+val mainRuntimeClasspath = the<SourceSetContainer>()["main"].runtimeClasspath
+val appIcon = tasks.register<JavaExec>("appIcon") {
+    group = "distribution"
+    description = "로고 Y6 로 Windows 아이콘(tanager.ico)과 크기별 PNG 를 만든다"
+    classpath = mainRuntimeClasspath
+    mainClass = "tanager.ui.brand.BrandExport"
+    javaLauncher = launcher
+    jvmArgs("-Djava.awt.headless=true")
+    val dir = appIconDir.map { it.asFile.path }
+    argumentProviders.add(CommandLineArgumentProvider { listOf(dir.get()) })
+    outputs.dir(appIconDir)
+}
+
+// jpackage --icon: Windows 는 .ico, Linux 는 PNG. macOS(.icns)는 M7 에서 — 그때까지 기본 아이콘
+fun jpackageIcon(): File? {
+    val os = System.getProperty("os.name")
+    return when {
+        os.startsWith("Windows") -> appIconDir.get().file("tanager.ico").asFile
+        os.startsWith("Linux") -> appIconDir.get().file("tanager-256.png").asFile
+        else -> null
+    }
+}
+
 // jpackage app-image: build/jpackage/Tanager/Tanager.exe (Windows)
 val imageDir = layout.buildDirectory.dir("jpackage/Tanager")
 val jpackageImage = tasks.register<Exec>("jpackageImage") {
     group = "distribution"
     description = "jpackage 로 실행 파일 폴더(app-image)를 만든다"
-    dependsOn(computeRuntimeModules, prepareAppContent)
+    dependsOn(computeRuntimeModules, prepareAppContent, appIcon)
     val outDir = layout.buildDirectory.dir("jpackage")
     val mainJar = tasks.named<Jar>("jar").flatMap { it.archiveFileName }
     val mainClass = application.mainClass
@@ -89,7 +202,10 @@ val jpackageImage = tasks.register<Exec>("jpackageImage") {
     inputs.dir(installLib)
     inputs.file(modulesFile)
     inputs.dir(appContentDir)
+    inputs.dir(appIconDir)
+    inputs.property("startupTraining", startupTraining)
     outputs.dir(imageDir)
+    val trainingDir = layout.buildDirectory.dir("jpackage-training")
     doFirst {
         delete(imageDir.get())
         val args = mutableListOf(
@@ -101,8 +217,20 @@ val jpackageImage = tasks.register<Exec>("jpackageImage") {
             // 경로마다 이름 그대로 이미지 루트(Windows: Tanager/ 바로 아래, Tanager.exe 옆)에 복사된다
             "--app-content", appContent.joinToString(",") { appContentDir.get().file(it).asFile.path },
         )
+        jpackageIcon()?.let { args += listOf("--icon", it.path) }
         jvmFlags.forEach { args += listOf("--java-options", it) }
+        if (trainsStartup()) args += listOf("--jlink-options", trainingJlinkOptions)
         commandLine(args)
+    }
+    doLast {
+        if (!trainsStartup()) return@doLast
+        val image = imageDir.get().asFile
+        try {
+            trainStartupCache(image, trainingDir.get().asFile.apply { mkdirs() })
+        } finally {
+            // 캐시 조립에만 썼다 — jpackage 기본(--strip-native-commands)과 같은 이미지로 되돌린다
+            File(image, "runtime/bin").listFiles { f -> f.name.endsWith(".exe") }.orEmpty().forEach { it.delete() }
+        }
     }
 }
 
@@ -113,9 +241,10 @@ val noticedLicenseFile = Regex("`(licenses/[A-Za-z0-9._-]+)`")
 val noticedJar = Regex("`([A-Za-z0-9._-]+\\.jar)`")
 val verifyAppImage = tasks.register("verifyAppImage") {
     group = "verification"
-    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL 이 들어 있는지 검사한다"
+    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL · 앱 아이콘이 들어 있는지 검사한다"
     dependsOn(jpackageImage)
     inputs.dir(imageDir)
+    inputs.dir(appIconDir)
     doLast {
         val root = imageDir.get().asFile
         val files = root.walkTopDown().filter { it.isFile }.toList()
@@ -165,6 +294,29 @@ val verifyAppImage = tasks.register("verifyAppImage") {
             .filter { it.isDirectory && it.name == "legal" && "runtime/" in it.relativeTo(root).invariantSeparatorsPath }
             .firstOrNull { dir -> dir.walkTopDown().any { it.isFile } }
         if (legal == null) problems += "runtime/legal/ 없음(또는 비어 있음)" else logger.lifecycle("ok  ${legal.relativeTo(root)}")
+        // 앱 아이콘(#114): jpackage 는 --icon 의 그림들을 Tanager.exe 의 아이콘 리소스에 바이트 그대로 넣는다 — .ico 의 그림이 모두 exe 안에 있어야 한다
+        if (System.getProperty("os.name").startsWith("Windows")) {
+            val exe = File(root, "Tanager.exe")
+            val ico = appIconDir.get().file("tanager.ico").asFile
+            if (!exe.isFile || !ico.isFile) {
+                problems += "아이콘 검사 불가: ${listOf(exe, ico).filterNot { it.isFile }} 없음"
+            } else {
+                val exeBytes = String(exe.readBytes(), Charsets.ISO_8859_1)
+                val icoBytes = ico.readBytes()
+                val dir = ByteBuffer.wrap(icoBytes).order(ByteOrder.LITTLE_ENDIAN)
+                val count = dir.getShort(4).toInt()
+                val missing = (0 until count).filter { i ->
+                    val length = dir.getInt(6 + 16 * i + 8)
+                    val offset = dir.getInt(6 + 16 * i + 12)
+                    String(icoBytes, offset, length, Charsets.ISO_8859_1) !in exeBytes
+                }
+                if (count == 0 || missing.isNotEmpty()) {
+                    problems += "Tanager.exe 에 앱 아이콘이 없다(${ico.name} 그림 ${count}개 중 ${missing.size}개 없음)"
+                } else {
+                    logger.lifecycle("ok  Tanager.exe 아이콘 = ${ico.name} 그림 ${count}개")
+                }
+            }
+        }
         check(problems.isEmpty()) { "app-image 검사 실패(${root}):\n" + problems.joinToString("\n") { "  - $it" } }
     }
 }
@@ -183,6 +335,7 @@ tasks.register<Exec>("jpackageInstaller") {
     dependsOn(verifyAppImage)
     inputs.property("appVersion", appVersion)
     inputs.dir(imageDir)
+    inputs.dir(appIconDir)
     outputs.dir(installerDir)
     doFirst {
         check(System.getProperty("os.name").startsWith("Windows")) { "jpackageInstaller(MSI)는 Windows 에서만 만들 수 있다" }
@@ -206,6 +359,8 @@ tasks.register<Exec>("jpackageInstaller") {
             "--dest", installerDir.get().asFile.path,
             "--win-per-user-install", "--win-menu", "--win-menu-group", "Tanager",
             "--win-upgrade-uuid", upgradeUuid,
+            // 시작 메뉴 바로 가기 · 프로그램 추가/제거 아이콘(#114)
+            "--icon", appIconDir.get().file("tanager.ico").asFile.path,
         )
     }
 }

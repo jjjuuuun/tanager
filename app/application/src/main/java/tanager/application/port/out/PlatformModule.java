@@ -47,9 +47,25 @@ public interface PlatformModule {
     /** 환경 사이의 경로 변환(#90). "다른 프로파일로 열기"가 쓴다. */
     PathTranslation paths();
 
+    /** 작업 경로가 있는지 확인하는 블로킹 확인기(#53). 복원 전 · 사라진 경로 표시에 쓴다. */
+    DirectoryProbe directories();
+
     /**
-     * 지금의 OS 외관 설정(#152). 예외를 던지지 않는다 — 읽지 못한 값은 {@link SystemAppearance#DEFAULT} 의 값이다. 외부 명령을
-     * 실행할 수 있어 EDT 에서 부르지 않는다. 설정 변경 구독은 FR-UI-01(M5)에서 더한다.
+     * 환경의 파일을 이 앱이 읽을 경로와 환경의 홈(FR-TK-04, #205). 도구함 · Claude 대화 읽기가 쓴다. 같은 인스턴스를 돌려준다 — 홈을 앱이 끝날 때까지
+     * 기억하므로.
+     */
+    HostFiles hostFiles();
+
+    /**
+     * 지금의 OS 외관 설정(다크/라이트 · 애니메이션, #152 · #184). 예외를 던지지 않는다 — 읽지 못한 값은 {@link SystemAppearance#DEFAULT}
+     * 의 값이다. 외부 명령을 실행할 수 있어 EDT 에서 부르지 않는다. 변경 알림은 없다 — application 이 주기적으로 다시 부른다(ADR-0018).
+     * 그래서 한 번은 짧아야 한다(수십 ms).
      */
     SystemAppearance appearance();
+
+    /** 호스트 · 디스크 · WSL 리소스 수집기(FR-MON-01 · 02, #187). 돌려주는 것만으로는 아무것도 재지 않는다. */
+    ResourceProbe resources();
+
+    /** 상태줄 항목을 누르면 여는 OS 도구(FR-MON-04, #187). */
+    SystemTools systemTools();
 }

@@ -4,13 +4,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Locale;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.history.Alias;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.SessionLeaf;
 import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
@@ -71,9 +75,59 @@ class SidebarTextTest {
     }
 
     @Test
+    @DisplayName("사라진 경로의 툴팁은 끝에 '이 경로가 더 이상 없다' 를 붙인다(#186)")
+    void missingFolderTooltip() {
+        assertThat(SidebarText.folderTooltip(wsl("/home/old"), Optional.empty(), SEOUL, true))
+                .isEqualTo("/home/old · 이 경로가 더 이상 없다");
+        assertThat(SidebarText.folderTooltip(wsl("/home/old"), Optional.empty(), SEOUL, false))
+                .isEqualTo("/home/old");
+    }
+
+    @Test
     @DisplayName("별칭은 보조 글자로 쓴다")
     void aliasIsSecondary() {
         assertThat(SidebarText.secondary(Optional.of(new Alias("작업")))).contains("작업");
         assertThat(SidebarText.secondary(Optional.empty())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("대화 툴팁은 전체 요약 · 절대 시각 · 세션 ID 앞 8자 · 이어서 하기 안내다(#219)")
+    void conversationTooltip() {
+        // given: 서울 2026-11-25 (수) 09:41
+        PastConversation talk = new PastConversation(
+                VisitSource.CLAUDE_CODE,
+                new ConversationId("3f2a9c1b-77aa-4e1f-9d1c-000000000000"),
+                wsl("/home/me/a"),
+                Optional.of("로그인 <화면> 고치기"),
+                Instant.parse("2026-11-25T00:41:00Z"));
+
+        // when
+        String tooltip = SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN);
+
+        // then
+        assertThat(tooltip)
+                .startsWith("<html>")
+                .contains("로그인 &lt;화면&gt; 고치기")
+                .contains("2026-11-25 (수) 09:41")
+                .contains("3f2a9c1b")
+                .doesNotContain("3f2a9c1b-")
+                .contains("claude --resume");
+    }
+
+    @Test
+    @DisplayName("요약이 없는 대화의 툴팁은 '(제목 없음)' 이다(#219)")
+    void untitledConversationTooltip() {
+        // given
+        PastConversation talk = new PastConversation(
+                VisitSource.CLAUDE_CODE,
+                new ConversationId("abc"),
+                wsl("/home/me/a"),
+                Optional.empty(),
+                Instant.parse("2026-11-25T00:41:00Z"));
+
+        // when · then
+        assertThat(SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN))
+                .contains("(제목 없음)")
+                .contains("abc");
     }
 }

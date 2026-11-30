@@ -11,9 +11,11 @@ import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.LaunchError;
+import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.domain.history.Alias;
 import tanager.domain.history.AliasProblem;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 
 /**
  * 하위 계층이 넘긴 구조화 값을 화면 문장으로 바꾼다(#137, ADR-0017). 하위 계층의 {@code describe()} 는 로그용이라 화면에 쓰지 않는다. 모든
@@ -22,6 +24,9 @@ import tanager.domain.history.ShellEnvironment;
 public final class NoticeText {
     /** 앱의 화면 언어. */
     public static final NoticeText DEFAULT = new NoticeText(Messages.DEFAULT);
+
+    // WorkspaceLoadNotice.PartDiscarded 의 part 값(#178). 그 밖은 작업 공간이다
+    private static final String WINDOW_PART = "window";
 
     private final Messages messages;
 
@@ -39,11 +44,17 @@ public final class NoticeText {
             case StartNotice.ConfigUnreadable(ConfigError error) -> t(Msg.START_CONFIG_UNREADABLE, of(error));
             case StartNotice.ConfigWarned(ConfigWarning warning) -> of(warning);
             case StartNotice.StartDirInvalid(String raw) -> t(Msg.START_DIR_INVALID, raw);
-            case StartNotice.StartDirMissing(var requested) -> t(Msg.START_DIR_MISSING, requested.path());
+            case StartNotice.MissingDirectory(var requested) -> t(Msg.START_MISSING_DIRECTORY, requested.path());
             case StartNotice.DefaultNotSaved(var profile, ConfigError error) ->
                 t(Msg.START_DEFAULT_NOT_SAVED, profile.value(), of(error));
             case StartNotice.IntegrationUnavailable(Integration.Problem problem) ->
                 t(Msg.START_INTEGRATION_UNAVAILABLE, of(problem));
+            case StartNotice.StartupCommandSkipped(var line, var reason) ->
+                switch (reason) {
+                    case PATH_MISMATCH -> t(Msg.START_COMMAND_PATH_MISMATCH, line.text());
+                    case SHELL_EXITED -> t(Msg.START_COMMAND_SHELL_EXITED, line.text());
+                    case TIMED_OUT -> t(Msg.START_COMMAND_TIMED_OUT, line.text());
+                };
         };
     }
 
@@ -90,6 +101,8 @@ public final class NoticeText {
             case ConfigWarning.IgnoredValue(String key, ConfigWarning.IgnoredReason reason) ->
                 t(Msg.CONFIG_IGNORED, key, of(reason));
             case ConfigWarning.NewerVersion(int found) -> t(Msg.CONFIG_NEWER_VERSION, found);
+            case ConfigWarning.OutOfRange(String key, String found, String used) ->
+                t(Msg.CONFIG_OUT_OF_RANGE, key, found, used);
         };
     }
 
@@ -100,7 +113,26 @@ public final class NoticeText {
             case EMPTY_PROFILE_ID -> t(Msg.CONFIG_IGNORED_EMPTY_PROFILE_ID);
             case NOT_NON_EMPTY_STRING -> t(Msg.CONFIG_IGNORED_NOT_NON_EMPTY_STRING);
             case UNKNOWN_VALUE -> t(Msg.CONFIG_IGNORED_UNKNOWN_VALUE);
-            case NOT_SUPPORTED_YET -> t(Msg.CONFIG_IGNORED_NOT_SUPPORTED_YET);
+            case NOT_INTEGER -> t(Msg.CONFIG_IGNORED_NOT_INTEGER);
+            case NOT_NUMBER -> t(Msg.CONFIG_IGNORED_NOT_NUMBER);
+            case NOT_BOOLEAN -> t(Msg.CONFIG_IGNORED_NOT_BOOLEAN);
+            case NOT_ARRAY -> t(Msg.CONFIG_IGNORED_NOT_ARRAY);
+            case NOT_STRING -> t(Msg.CONFIG_IGNORED_NOT_STRING);
+            case EMPTY_NAME -> t(Msg.CONFIG_IGNORED_EMPTY_NAME);
+            case INVALID_GLOB -> t(Msg.CONFIG_IGNORED_INVALID_GLOB);
+            case INVALID_PROVIDER_ID -> t(Msg.CONFIG_IGNORED_INVALID_PROVIDER_ID);
+            case UNKNOWN_KEY -> t(Msg.CONFIG_IGNORED_UNKNOWN_KEY);
+            case UNKNOWN_ENVIRONMENT -> t(Msg.CONFIG_IGNORED_UNKNOWN_ENVIRONMENT);
+            case NOT_ABSOLUTE_PATH -> t(Msg.CONFIG_IGNORED_NOT_ABSOLUTE_PATH);
+            case INVALID_NAME -> t(Msg.CONFIG_IGNORED_INVALID_NAME);
+        };
+    }
+
+    /** 설정을 다시 읽다 생긴 알림(FR-CFG-03). */
+    public String of(AppEvent.SettingsProblem problem) {
+        return switch (problem) {
+            case AppEvent.SettingsProblem.KeptPrevious(ConfigError error) -> t(Msg.SETTINGS_KEPT_PREVIOUS, of(error));
+            case AppEvent.SettingsProblem.Warned(ConfigWarning warning) -> of(warning);
         };
     }
 
@@ -117,8 +149,19 @@ public final class NoticeText {
     public String of(AppEvent.StoreProblem problem) {
         return switch (problem) {
             case AppEvent.StoreProblem.Loaded(HistoryLoadNotice notice) -> of(notice);
+            case AppEvent.StoreProblem.WorkspaceLoaded(WorkspaceLoadNotice notice) -> of(notice);
             case AppEvent.StoreProblem.LoadFailed(HistoryStoreError error) -> of(error);
             case AppEvent.StoreProblem.SaveFailed(HistoryStoreError error) -> of(error);
+        };
+    }
+
+    // 버린 까닭(reason)은 개발자용이라 화면에 쓰지 않는다 — 로그(describe)에 남는다
+    private String of(WorkspaceLoadNotice notice) {
+        return switch (notice) {
+            case WorkspaceLoadNotice.PartDiscarded(String part, String _) ->
+                t(WINDOW_PART.equals(part) ? Msg.WORKSPACE_WINDOW_DISCARDED : Msg.WORKSPACE_DISCARDED);
+            case WorkspaceLoadNotice.PanesDropped(int count) -> t(Msg.WORKSPACE_PANES_DROPPED, count);
+            case WorkspaceLoadNotice.Migrated(long from, long _) -> t(Msg.WORKSPACE_MIGRATED, from);
         };
     }
 
@@ -163,6 +206,29 @@ public final class NoticeText {
         };
     }
 
+    /** 대화 가져오기를 이번 실행 동안 끈 이유(#215). */
+    public String of(AppEvent.ImportProblem problem) {
+        String tool = toolName(problem.origin().source());
+        String env = environment(problem.origin().env());
+        return switch (problem) {
+            case AppEvent.ImportProblem.UnknownFormat _ -> t(Msg.CONVERSATIONS_UNKNOWN_FORMAT, tool, env);
+            case AppEvent.ImportProblem.Unreadable _ -> t(Msg.CONVERSATIONS_UNREADABLE, tool, env);
+        };
+    }
+
+    // 제품 이름이라 번역하지 않는다. 모르는 출처는 id 그대로
+    private static String toolName(VisitSource source) {
+        return source.equals(VisitSource.CLAUDE_CODE) ? "Claude Code" : source.id();
+    }
+
+    // 사이드바 환경 노드와 같은 표기
+    private static String environment(ShellEnvironment env) {
+        return switch (env) {
+            case ShellEnvironment.Wsl(String distro) -> "WSL · " + distro;
+            case ShellEnvironment.Windows _ -> "Windows";
+        };
+    }
+
     /** 트리에서 창을 열지 못한 이유(#91). */
     public String of(OpenError error) {
         return switch (error) {
@@ -175,6 +241,7 @@ public final class NoticeText {
                 t(Msg.OPEN_MISMATCH, profile.value(), path.path());
             case OpenError.UnknownProfile(var profile) -> t(Msg.OPEN_UNKNOWN_PROFILE, profile.value());
             case OpenError.UnknownPane(var pane) -> t(Msg.OPEN_UNKNOWN_PANE, pane.value());
+            case OpenError.UnknownSource(var source) -> t(Msg.OPEN_UNKNOWN_SOURCE, toolName(source));
         };
     }
 

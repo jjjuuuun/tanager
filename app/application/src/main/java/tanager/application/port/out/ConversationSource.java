@@ -1,0 +1,42 @@
+package tanager.application.port.out;
+
+import java.util.Set;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
+import tanager.domain.session.ShellLine;
+import tanager.domain.shared.Result;
+
+/**
+ * AI 도구의 이전 대화 기록을 읽는 공급자(SPI, FR-TK-09). {@code ServiceLoader} 로 여럿 찾는다. 읽기 전용이다 — 사용자 파일을 쓰지 않는다
+ * (ADR-0020).
+ */
+public interface ConversationSource {
+
+    /** 이 공급자가 만든 대화의 출처(예: {@code claude-code}). */
+    VisitSource source();
+
+    /** 이 환경의 기록을 읽을 수 있는지. */
+    boolean supports(ShellEnvironment env);
+
+    /**
+     * 홈을 물을 때 같이 읽을 그 환경의 환경 변수 이름(#251). 값은 {@link ConversationQuery#variables()} 로 온다. 기본은 없음. 위치 지정 키는 같은
+     * 도구의 {@link ToolkitProvider#pathKeys()} 와 같다.
+     */
+    default Set<String> variables() {
+        return Set.of();
+    }
+
+    /**
+     * 그 환경에서 대화 기록을 읽는다. 기록 폴더는 공급자가 쿼리의 홈 · 환경 변수 · 위치 지정으로 정하고 {@link ConversationQuery#host()} 로 연다.
+     * 블로킹이고 예외를 던지지 않는다 — {@code StateActor} · EDT 에서 부르지 않는다. 파일 하나가 틀리면 건너뛰고 셀 뿐이다. 기록 폴더 형식 자체를
+     * 모르면 err — 부르는 쪽이 기능을 끈다.
+     */
+    Result<ConversationScan, ConversationError> scan(ConversationQuery query);
+
+    /** 그 대화를 이어서 하는 명령(예: {@code claude --resume <id>}). Enter 는 넣지 않는다. */
+    ShellLine resume(ConversationId id);
+
+    /** 그 폴더의 마지막 대화를 이어서 하는 명령(예: {@code claude --continue}). Enter 는 넣지 않는다. */
+    ShellLine continueLatest();
+}

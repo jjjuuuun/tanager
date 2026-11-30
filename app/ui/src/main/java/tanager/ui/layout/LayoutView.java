@@ -16,15 +16,19 @@ import java.awt.dnd.DropTargetDropEvent;
 import java.awt.dnd.DropTargetEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TooManyListenersException;
 import java.util.function.BiConsumer;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
+import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
+import javax.swing.JRootPane;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import tanager.domain.history.WorkspacePath;
@@ -69,6 +73,11 @@ public final class LayoutView {
 
     private static final float DROP_STROKE = 2f;
 
+    /** 끄는 동안 머리줄 조각(#255)이 마우스 점에서 오른쪽 아래로 떨어진 거리(px). 점 아래의 탭 · 놓을 곳을 가리지 않게. */
+    static final int FRAGMENT_OFFSET = 12;
+    /** 머리줄 조각의 최대 폭(px). 창 폭이 이보다 작으면 창 폭이다. */
+    static final int FRAGMENT_MAX_WIDTH = 200;
+
     /**
      * 끌어다 놓기의 결과를 받는 쪽(#151). 둘 다 EDT 에서 놓을 때 한 번 불린다.
      *
@@ -83,6 +92,36 @@ public final class LayoutView {
             Objects.requireNonNull(movePane, "movePane");
             Objects.requireNonNull(openFolder, "openFolder");
         }
+    }
+
+    /**
+     * 창 영역 밖의 놓을 곳(#181, FR-LAY-12 — 제목 표시줄의 탭). 머리줄을 문턱 넘게 끄는 동안 화면 좌표로 묻는다. 모두 EDT 에서 불린다.
+     */
+    public interface OutsideDrop {
+        /** 아무것도 받지 않는다. */
+        OutsideDrop NONE = new OutsideDrop() {
+            @Override
+            public boolean hover(PaneId pane, Point screen) {
+                return false;
+            }
+
+            @Override
+            public boolean drop(PaneId pane, Point screen) {
+                return false;
+            }
+
+            @Override
+            public void end() {}
+        };
+
+        /** {@code pane} 을 화면 좌표 {@code screen} 위로 끄는 중. 받을 곳이면 강조하고 true — 그동안 창 영역의 놓을 곳은 보이지 않는다. */
+        boolean hover(PaneId pane, Point screen);
+
+        /** {@code screen} 에 놓았다. 받았으면 true — 창 영역의 옮기기는 부르지 않는다. */
+        boolean drop(PaneId pane, Point screen);
+
+        /** 끌기가 끝났다(놓음 · 취소). 강조를 지운다. */
+        void end();
     }
 
     private final JPanel panel = new JPanel(new TreeLayout()) {
@@ -106,6 +145,9 @@ public final class LayoutView {
     // 머리줄을 누른 · 끄는 창(#151)과 사이드바 폴더를 끄는 중인 놓을 곳
     private Optional<PaneDrags.Grab> grab = Optional.empty();
     private Optional<DropZone> folderZone = Optional.empty();
+    private OutsideDrop outside = OutsideDrop.NONE;
+    // 머리줄을 끄는 동안 루트 창의 끌기 층에 띄운 조각(#255). 루트 창이 없으면(테스트 · 화면 밖) 띄우지 않는다
+    private Optional<PaneFragment> fragment = Optional.empty();
 
     /**
      * @param minimum 창 하나의 최소 크기. 누를 때마다 다시 읽는다(글꼴이 바뀔 수 있다)
@@ -154,7 +196,8 @@ public final class LayoutView {
     }
 
     /**
-     * {@code tree} 대로 {@code components} 를 놓는다. 빠진 컴포넌트는 떼고 새 컴포넌트는 붙인다. 크기를 곧바로 정한다 — 새 창의 셸은 이 크기로
+     * {@code tree} 대로 {@code components} 를 놓는다. 빠진 컴포넌트는 떼고 새 컴포넌트는 붙인다. 트리에 없는 컴포넌트(다른 탭의 창)는 붙여 둔 채
+     * 숨긴다. 크기를 곧바로 정한다 — 새 창의 셸은 이 크기로
      * 띄운다. 끄는 중이던 경계선은 버린다 — 옛 트리의 경계선으로 크기를 바꾸지 않게.
      */
     public void show(LayoutNode next, Map<PaneId, JComponent> components) {
@@ -182,14 +225,24 @@ public final class LayoutView {
         this.panes = new LinkedHashMap<>(components);
         // 모르는 창의 줌은 무시한다 — 모든 창을 보인다
         this.zoomed = zoom.filter(components::containsKey);
+        // 트리에 없는 창(다른 탭의 창, #177)은 떼지 않고 숨긴다 — 셸 · 크기가 그대로다
+        Set<PaneId> shown = new HashSet<>(next.panes());
         for (Map.Entry<PaneId, JComponent> entry : components.entrySet()) {
-            entry.getValue().setVisible(zoomed.isEmpty() || zoomed.get().equals(entry.getKey()));
+            PaneId pane = entry.getKey();
+            entry.getValue()
+                    .setVisible(shown.contains(pane)
+                            && (zoomed.isEmpty() || zoomed.get().equals(pane)));
         }
         drag = Optional.empty();
         // 머리줄을 누르면 그 창에 포커스가 가서 같은 창들로 다시 그려진다 — 끄는 창이 남아 있으면 끌기를 잇는다. 놓을 곳은 옛 배치의
         // 것이라 지우고 다음 움직임에서 다시 구한다
+        boolean grabbing = grab.isPresent();
         grab = grab.filter(g -> zoomed.isEmpty() && components.containsKey(g.pane()))
                 .map(LayoutView::withoutZone);
+        if (grabbing && grab.isEmpty()) {
+            outside.end();
+            dropFragment();
+        }
         folderZone = Optional.empty();
         panel.revalidate();
         panel.validate();
@@ -208,8 +261,14 @@ public final class LayoutView {
      * 찾는다. 손잡이마다 한 번 부른다. 클릭 · 더블클릭은 손잡이의 원래 리스너가 그대로 받는다.
      */
     public void addDragHandle(JComponent handle) {
+        handle.putClientProperty(PaneFragment.HANDLE, true);
         handle.addMouseListener(handleMouse);
         handle.addMouseMotionListener(handleMouse);
+    }
+
+    /** 머리줄을 창 영역 밖({@code target}, 제목 표시줄의 탭)에도 놓을 수 있게 한다(#181). 한 번 부른다. */
+    public void dropOutside(OutsideDrop target) {
+        this.outside = Objects.requireNonNull(target, "target");
     }
 
     /** 머리줄 끌기를 취소한다(Esc, #151). 누르거나 끄는 중이었으면 true — 그때만 Esc 를 가로챈다. */
@@ -218,8 +277,43 @@ public final class LayoutView {
             return false;
         }
         grab = Optional.empty();
+        outside.end();
+        dropFragment();
         layer.repaint();
         return true;
+    }
+
+    /** 끄는 동안 떠 있는 머리줄 조각(테스트용). */
+    Optional<JComponent> dragFragment() {
+        return fragment.map(JComponent.class::cast);
+    }
+
+    // 문턱을 넘은 첫 움직임에 조각을 띄우고, 그 뒤로는 점을 따라 옮긴다
+    private void follow(PaneId pane, MouseEvent e) {
+        if (fragment.isEmpty()) {
+            JRootPane root = SwingUtilities.getRootPane(panel);
+            JComponent component = panes.get(pane);
+            if (root == null || component == null) {
+                return;
+            }
+            fragment = PaneFragment.of(component, e.getComponent(), FRAGMENT_MAX_WIDTH);
+            fragment.ifPresent(f -> root.getLayeredPane().add(f, JLayeredPane.DRAG_LAYER));
+        }
+        fragment.ifPresent(f -> {
+            Point at = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), f.getParent());
+            f.setLocation(at.x + FRAGMENT_OFFSET, at.y + FRAGMENT_OFFSET);
+        });
+    }
+
+    private void dropFragment() {
+        fragment.ifPresent(f -> {
+            Container parent = f.getParent();
+            if (parent != null) {
+                parent.remove(f);
+                parent.repaint(f.getX(), f.getY(), f.getWidth(), f.getHeight());
+            }
+        });
+        fragment = Optional.empty();
     }
 
     /** 머리줄을 문턱 넘게 끄는 중인가(테스트용). */
@@ -446,6 +540,14 @@ public final class LayoutView {
             }
             Point at = SwingUtilities.convertPoint(e.getComponent(), e.getPoint(), panel);
             grab = grab.map(g -> PaneDrags.moved(g, tree, area(), gap, at.x, at.y));
+            // 창 영역 밖(탭 줄)이 받으면 창 영역의 놓을 곳은 지운다 — 두 곳을 함께 강조하지 않게
+            if (grab.orElseThrow() instanceof PaneDrags.Grab.Dragging dragging
+                    && outside.hover(dragging.pane(), onScreen(e))) {
+                grab = Optional.of(new PaneDrags.Grab.Dragging(dragging.pane(), Optional.empty()));
+            }
+            if (grab.orElseThrow() instanceof PaneDrags.Grab.Dragging dragging) {
+                follow(dragging.pane(), e);
+            }
             layer.repaint();
         }
 
@@ -456,8 +558,19 @@ public final class LayoutView {
             }
             PaneDrags.Grab done = grab.get();
             grab = Optional.empty();
+            dropFragment();
             layer.repaint();
-            PaneDrags.released(done).ifPresent(zone -> drops.movePane().accept(done.pane(), zone));
+            boolean taken = done instanceof PaneDrags.Grab.Dragging && outside.drop(done.pane(), onScreen(e));
+            outside.end();
+            if (!taken) {
+                PaneDrags.released(done).ifPresent(zone -> drops.movePane().accept(done.pane(), zone));
+            }
+        }
+
+        private static Point onScreen(MouseEvent e) {
+            Point screen = new Point(e.getPoint());
+            SwingUtilities.convertPointToScreen(screen, e.getComponent());
+            return screen;
         }
     }
 

@@ -16,10 +16,14 @@ import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.port.out.Integration;
+import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.PlatformModule;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellProfile;
 
 class WindowsPlatformModuleTest {
+    private static final ShellEnvironment WINDOWS = new ShellEnvironment.Windows();
     private final WindowsPlatformModule module = new WindowsPlatformModule();
 
     @Test
@@ -115,23 +119,123 @@ class WindowsPlatformModuleTest {
     }
 
     @Test
-    @DisplayName("appearance() 는 레지스트리의 '애니메이션 효과' 설정을 읽는다(#152)")
-    void appearanceReadsAnimationSetting() {
+    @DisplayName("paths() 는 directories() 가 배포판에서 읽어 둔 마운트 루트로 /win/c/x ↔ C:\\x 를 바꾼다(#53)")
+    void pathsUseMountRootLearnedByDirectories() {
+        // given
+        WindowsShellCatalog catalog = new WindowsShellCatalog(
+                new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
+                key -> Optional.empty(),
+                Duration.ofSeconds(1));
+        FakeWindowsFiles files = new FakeWindowsFiles()
+                .directory("\\\\wsl.localhost\\Ubuntu\\home\\me", Optional.of(true))
+                .text("\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf", Optional.of("[automount]\nroot = /win/\n"));
+        WindowsPlatformModule custom = new WindowsPlatformModule(
+                catalog,
+                key -> Optional.empty(),
+                "C:\\Users\\u",
+                new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
+                files,
+                Runnable::run);
+        ShellEnvironment ubuntu = new ShellEnvironment.Wsl("Ubuntu");
+        // 미리 받아 둔 변환기도 나중에 알게 된 루트를 쓴다(bootstrap 은 paths() 를 한 번만 부른다)
+        PathTranslation paths = custom.paths();
+
+        // when
+        var home = custom.directories()
+                .isDirectory(WorkspacePath.of(ubuntu, "/home/me").value().orElseThrow(), Duration.ofSeconds(1));
+        var toWindows =
+                paths.translate(WorkspacePath.of(ubuntu, "/win/c/x").value().orElseThrow(), WINDOWS);
+        var toWsl = paths.translate(WorkspacePath.of(WINDOWS, "C:\\x").value().orElseThrow(), ubuntu);
+
+        // then
+        assertThat(home).contains(true);
+        assertThat(toWindows.map(WorkspacePath::path)).contains("C:\\x");
+        assertThat(toWsl.map(WorkspacePath::path)).contains("/win/c/x");
+    }
+
+    @Test
+    @DisplayName("appearance() 는 레지스트리의 다크/라이트(#184)와 '애니메이션 효과'(#152) 설정을 읽는다")
+    void appearanceReadsThemeAndAnimationSettings() {
         // given
         WindowsShellCatalog catalog = new WindowsShellCatalog(
                 new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
                 key -> Optional.empty(),
                 Duration.ofSeconds(1));
         FakeCommandRunner reg = new FakeCommandRunner(new CommandOutcome.Exited(
-                0, "    MinAnimate    REG_SZ    0\r\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
+                0,
+                ("    MinAnimate    REG_SZ    0\r\n    AppsUseLightTheme    REG_DWORD    0x1\r\n")
+                        .getBytes(java.nio.charset.StandardCharsets.US_ASCII)));
         WindowsPlatformModule custom = new WindowsPlatformModule(catalog, key -> Optional.empty(), "C:\\Users\\u", reg);
 
         // when
-        boolean animations = custom.appearance().animations();
+        var appearance = custom.appearance();
 
         // then
-        assertThat(animations).isFalse();
-        assertThat(reg.commands()).hasSize(1);
-        assertThat(reg.commands().getFirst()).startsWith("reg.exe", "query");
+        assertThat(appearance.animations()).isFalse();
+        assertThat(appearance.theme()).contains(tanager.application.port.out.Theme.LIGHT);
+        assertThat(reg.commands()).hasSize(2);
+        assertThat(reg.commands()).allSatisfy(command -> assertThat(command).startsWith("reg.exe", "query"));
+    }
+
+    @Test
+    @DisplayName("hostFiles() 의 Windows 홈은 주입한 USERPROFILE 이고 같은 인스턴스다(#205)")
+    void hostFilesWindowsHomeIsInjectedUserProfile() {
+        // given
+        WindowsShellCatalog catalog = new WindowsShellCatalog(
+                new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
+                key -> Optional.empty(),
+                Duration.ofSeconds(1));
+        WindowsPlatformModule custom = new WindowsPlatformModule(
+                catalog, key -> "USERPROFILE".equals(key) ? Optional.of("D:/Users/홍길동") : Optional.empty());
+
+        // when
+        var home = custom.hostFiles().home(WINDOWS);
+
+        // then
+        assertThat(home.value().map(WorkspacePath::path)).contains("D:\\Users\\홍길동");
+        assertThat(custom.hostFiles()).isSameAs(custom.hostFiles());
+    }
+
+    @Test
+    @DisplayName("hostFiles() 는 directories() 가 배포판에서 읽어 둔 마운트 루트로 호스트 경로를 만든다(#205)")
+    void hostFilesUseMountRootLearnedByDirectories() {
+        // given
+        WindowsShellCatalog catalog = new WindowsShellCatalog(
+                new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
+                key -> Optional.empty(),
+                Duration.ofSeconds(1));
+        FakeWindowsFiles files = new FakeWindowsFiles()
+                .directory("\\\\wsl.localhost\\Ubuntu\\home\\me", Optional.of(true))
+                .text("\\\\wsl.localhost\\Ubuntu\\etc\\wsl.conf", Optional.of("[automount]\nroot = /\n"));
+        WindowsPlatformModule custom = new WindowsPlatformModule(
+                catalog,
+                key -> Optional.empty(),
+                "C:\\Users\\u",
+                new FakeCommandRunner(new CommandOutcome.NotStarted("x")),
+                files,
+                Runnable::run);
+        ShellEnvironment ubuntu = new ShellEnvironment.Wsl("Ubuntu");
+        custom.directories()
+                .isDirectory(WorkspacePath.of(ubuntu, "/home/me").value().orElseThrow(), Duration.ofSeconds(1));
+
+        // when
+        var host = custom.hostFiles()
+                .hostPath(WorkspacePath.of(ubuntu, "/c/work").value().orElseThrow());
+
+        // then
+        assertThat(host).contains(Path.of("C:\\work"));
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("실제 Windows 에서 hostFiles() 의 Windows 홈은 %USERPROFILE% 이고 디렉터리로 있다(#205)")
+    void realWindowsHomeIsUserProfile() {
+        // when
+        var home = new WindowsPlatformModule().hostFiles().home(WINDOWS);
+
+        // then
+        assertThat(home.value().map(WorkspacePath::path)).contains(System.getenv("USERPROFILE"));
+        assertThat(Path.of(home.value().orElseThrow().path())).isDirectory();
     }
 }

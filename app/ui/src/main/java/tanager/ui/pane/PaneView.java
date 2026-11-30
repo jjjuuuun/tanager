@@ -1,5 +1,6 @@
 package tanager.ui.pane;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -13,6 +14,7 @@ import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.tabs.TabTitle;
 
 /**
  * 창 상태를 화면 글자로 옮긴 것(순수 계산).
@@ -22,7 +24,7 @@ import tanager.ui.i18n.NoticeText;
  * @param overlay 종료 띠 · 실패 화면의 본문
  * @param hint 누를 수 있는 키 안내
  * @param path 머리줄 끝의 경로(줄임 대상 · 툴팁). 세션이 없으면 비어 있다
- * @param warning 머리줄 오른쪽 경고(셸 통합 없음)
+ * @param warning 머리줄 오른쪽 경고(셸 통합 없음 · 경로가 없어 홈에서 엶)
  */
 record PaneView(
         String header,
@@ -58,7 +60,7 @@ record PaneView(
                         Optional.empty(),
                         Optional.empty(),
                         pathOf(started.session()),
-                        integrationMissing(started.notices()) ? Optional.of(NO_INTEGRATION) : Optional.empty());
+                        warning(started.notices()));
             case PaneState.Exited(TerminalSession session) ->
                 new PaneView(
                         header(session),
@@ -90,9 +92,35 @@ record PaneView(
         };
     }
 
-    /** 탭에 보일 이름: 프로파일 이름, 아직 모르면 앱 이름. */
-    static String tabTitle(PaneState state) {
-        return profileOf(state).map(ShellProfile::name).orElse("Tanager");
+    /** 탭 자동 이름(#181): 셸 · 폴더(cwd 마지막 이름, 홈은 ~). 셸을 아직 모르면 앱 이름, 세션이 없으면 폴더가 없다. */
+    static TabTitle.Auto autoName(PaneState state) {
+        String shell = profileOf(state).map(PaneView::shell).orElse("Tanager");
+        return new TabTitle.Auto(
+                shell,
+                sessionOf(state).flatMap(session -> dirOf(session.state())).map(PaneView::folder));
+    }
+
+    private static Optional<TerminalSession> sessionOf(PaneState state) {
+        return switch (state) {
+            case PaneState.Running(var started) -> Optional.of(started.session());
+            case PaneState.Exited(TerminalSession session) -> Optional.of(session);
+            case PaneState.Launching _,
+                    PaneState.Failed _,
+                    PaneState.Errored _,
+                    PaneState.Picking _,
+                    PaneState.Closed _ -> Optional.empty();
+        };
+    }
+
+    // 드라이브 루트 · / 처럼 이름이 없으면 루트 그대로
+    private static String folder(WorkingDir dir) {
+        return switch (dir) {
+            case WorkingDir.Home _ -> "~";
+            case WorkingDir.At at ->
+                at.path().segments().isEmpty()
+                        ? at.path().root()
+                        : at.path().segments().getLast();
+        };
     }
 
     private static PaneView failed(PaneState.Failed failed) {
@@ -155,8 +183,18 @@ record PaneView(
         return dirOf(session.state()).map(PaneView::shown);
     }
 
-    private static boolean integrationMissing(List<StartNotice> notices) {
-        return notices.stream().anyMatch(StartNotice.IntegrationUnavailable.class::isInstance);
+    // 머리줄 경고: 셸 통합 없음 · 저장된 경로가 없어 홈에서 엶(SDD §6.2, #179). 둘 다면 한 줄씩 잇는다
+    private static Optional<String> warning(List<StartNotice> notices) {
+        List<String> lines = new ArrayList<>();
+        for (StartNotice notice : notices) {
+            if (notice instanceof StartNotice.MissingDirectory missing) {
+                lines.add(NoticeText.DEFAULT.of(missing));
+            }
+        }
+        if (notices.stream().anyMatch(StartNotice.IntegrationUnavailable.class::isInstance)) {
+            lines.add(NO_INTEGRATION);
+        }
+        return lines.isEmpty() ? Optional.empty() : Optional.of(String.join(" · ", lines));
     }
 
     private static Optional<WorkingDir> dirOf(SessionState state) {

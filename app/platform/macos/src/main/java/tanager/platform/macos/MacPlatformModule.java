@@ -1,17 +1,36 @@
 package tanager.platform.macos;
 
+import java.lang.management.ManagementFactory;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.port.out.DirectoryProbe;
+import tanager.application.port.out.HomeError;
+import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.LaunchCommand;
 import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.PlatformDirs;
 import tanager.application.port.out.PlatformModule;
+import tanager.application.port.out.ProbeError;
+import tanager.application.port.out.ResourceProbe;
+import tanager.application.port.out.ShellHome;
 import tanager.application.port.out.ShellIntegration;
 import tanager.application.port.out.SystemAppearance;
+import tanager.application.port.out.SystemTools;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
+import tanager.domain.monitor.DiskUsage;
+import tanager.domain.monitor.HostUsage;
+import tanager.domain.monitor.Usage;
+import tanager.domain.monitor.WslUsage;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.Result;
 
 /** macOS (M7 에서 채운다). Java 의 os.name 은 "Mac OS X". */
 public final class MacPlatformModule implements PlatformModule {
@@ -56,9 +75,73 @@ public final class MacPlatformModule implements PlatformModule {
         return (from, to) -> from.env().equals(to) ? Optional.of(from) : Optional.empty();
     }
 
+    /** macOS 셸 환경(Posix)은 M7 에서 더한다. 그때까지는 모름(empty)이다. */
+    @Override
+    public DirectoryProbe directories() {
+        return (path, timeout) -> Optional.empty();
+    }
+
+    /**
+     * 호스트 경로는 그대로다(같은 파일시스템). 홈은 M7 에서 Posix 환경과 함께 {@code user.home} 으로, 환경 변수({@code CLAUDE_CONFIG_DIR} 등,
+     * #251)는 {@code System.getenv} 로 채운다 — 지금 있는 환경(WSL · Windows)은 macOS 에 없어 모두 {@link HomeError.NotRunnable} 이다. Claude
+     * Code 의 macOS 위치는 공급자의 위치 표({@code claude-locations.properties} 의 {@code *.macos})에 이미 있다.
+     */
+    @Override
+    public HostFiles hostFiles() {
+        return new HostFiles() {
+            @Override
+            public Optional<Path> hostPath(WorkspacePath path) {
+                try {
+                    return Optional.of(Path.of(path.path()));
+                } catch (InvalidPathException e) {
+                    return Optional.empty();
+                }
+            }
+
+            @Override
+            public Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables) {
+                return Result.err(new HomeError.NotRunnable(env));
+            }
+        };
+    }
+
     /** M7 에서 NSWorkspace 의 '동작 줄이기'를 읽는다. 그때까지 애니메이션을 켠다. */
     @Override
     public SystemAppearance appearance() {
         return SystemAppearance.DEFAULT;
+    }
+
+    /** M7 에서 디스크를 채운다. 그때까지 호스트 CPU · 메모리만 JDK 로 잰다. macOS 에는 WSL 이 없다. */
+    @Override
+    public ResourceProbe resources() {
+        return new ResourceProbe() {
+            @Override
+            public HostUsage host() {
+                var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+                double load = os.getCpuLoad();
+                long total = Math.max(1, os.getTotalMemorySize());
+                long free = Math.clamp(os.getFreeMemorySize(), 0, total);
+                return new HostUsage(
+                        load >= 0 ? Math.min(1, load) : 0,
+                        Math.max(1, os.getAvailableProcessors()),
+                        new Usage(total - free, total));
+            }
+
+            @Override
+            public Optional<DiskUsage> disk(WorkspacePath cwd) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Result<WslUsage, ProbeError> wsl(String distro, Duration timeout) {
+                return Result.err(new ProbeError.Unsupported());
+            }
+        };
+    }
+
+    /** M7 에서 활성 상태 보기 · 디스크 유틸리티를 연다. 그때까지 아무것도 열지 않는다. */
+    @Override
+    public SystemTools systemTools() {
+        return item -> {};
     }
 }

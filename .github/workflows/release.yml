@@ -1,4 +1,4 @@
-# 태그 vX.Y.Z push(main 의 커밋만) → Windows app-image zip + MSI → CHANGELOG 생성 → GitHub Release
+# 태그 vX.Y.Z push(main 의 커밋만) → Windows app-image zip + MSI + SHA256SUMS.txt → CHANGELOG 생성 → GitHub Release
 name: release
 
 on:
@@ -55,12 +55,21 @@ jobs:
           $pre = $env:TANAGER_VERSION.Contains('-')
           ./.github/scripts/collect-dist.ps1 -Version "$env:TANAGER_VERSION" -SkipMsi:$pre
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: SHA-256 체크섬 (SHA256SUMS.txt — 서명 대신 무결성 확인, ADR-0022)
+        shell: pwsh
+        # CI package-smoke 와 같은 스크립트(PR 에서 sha256sum -c 로 검증된다)
+        run: |
+          $files = @("Tanager-$env:TANAGER_VERSION-windows-x64.zip")
+          if (-not $env:TANAGER_VERSION.Contains('-')) { $files += "Tanager-$env:TANAGER_VERSION-windows-x64.msi" }
+          ./.github/scripts/write-checksums.ps1 -Path $files
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-dist
           path: |
             Tanager-*-windows-x64.zip
             Tanager-*-windows-x64.msi
+            SHA256SUMS.txt
           if-no-files-found: error
 
   publish:
@@ -74,6 +83,9 @@ jobs:
         with:
           name: windows-dist
           path: dist
+      - name: 체크섬 확인 (올릴 파일 = SHA256SUMS.txt 의 해시)
+        working-directory: dist
+        run: sha256sum --strict -c SHA256SUMS.txt
       - name: CHANGELOG 생성 (Conventional Commits, 영어 노트가 없을 때 대신 씀)
         uses: orhun/git-cliff-action@v4
         with:
@@ -93,4 +105,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" $pre \
             --title "Tanager $GITHUB_REF_NAME" \
             --notes-file "$notes" \
-            $(find dist -type f \( -name '*.zip' -o -name '*.msi' \))
+            $(find dist -type f \( -name '*.zip' -o -name '*.msi' -o -name SHA256SUMS.txt \))

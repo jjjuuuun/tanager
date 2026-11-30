@@ -40,7 +40,11 @@ import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.SoftLightLaf;
+import tanager.ui.theme.ThemeColors;
+import tanager.ui.theme.Themed;
 
 /** 사이드바 패널(Swing). 다시 투영해도 펼침 · 선택이 남고, 몰린 요청은 한 번만 다시 그린다(#84). */
 class SidebarPanelTest {
@@ -56,7 +60,7 @@ class SidebarPanelTest {
     private final AtomicReference<List<SessionLeaf>> live = new AtomicReference<>(List.of());
     private final RecordingManage manage = new RecordingManage();
     private final FakeInteractions interactions = new FakeInteractions();
-    private final QueryHistoryTreeUseCase query = (text, showHidden) -> {
+    private final QueryHistoryTreeUseCase query = (text, showHidden, shownConversations) -> {
         queries.incrementAndGet();
         lastShowHidden.set(showHidden);
         return searchable.get() == null
@@ -145,6 +149,32 @@ class SidebarPanelTest {
             }
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("테마를 바꾸면 사이드바 · 트리 배경이 새 테마의 sidebar 토큰이다 — 패널은 그대로(#185)")
+    void themeChangeRecolorsSidebar() {
+        // given
+        SidebarPanel panel = onEdt(() -> new SidebarPanel(query, manage, ui, interactions));
+        java.awt.Color dark = onEdt(() -> ThemeColors.get(ColorToken.SIDEBAR));
+
+        // when
+        onEdt(() -> {
+            try {
+                UIManager.setLookAndFeel(new SoftLightLaf());
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+            SwingUtilities.updateComponentTreeUI(panel.component());
+            Themed.recolor(panel.component());
+            return null;
+        });
+
+        // then
+        java.awt.Color light = onEdt(() -> ThemeColors.get(ColorToken.SIDEBAR));
+        assertThat(light).isNotEqualTo(dark);
+        assertThat(onEdt(() -> panel.component().getBackground())).isEqualTo(light);
+        assertThat(onEdt(() -> panel.tree().getBackground())).isEqualTo(light);
     }
 
     @Test
@@ -267,6 +297,33 @@ class SidebarPanelTest {
             return marks;
         });
         assertThat(matched).containsExactly(true);
+    }
+
+    @Test
+    @DisplayName("제목 표시줄 검색 상자를 누르고 rel 을 치면 사이드바 검색 칸에 rel 이 들어가고 결과가 걸러진다(#255)")
+    void titleSearchHandsTextToSidebar() {
+        // given: 지난 검색어가 남아 있다
+        SidebarPanel panel = searchablePanel("/home/me/release", "/home/me/web");
+        onEdt(() -> {
+            panel.searchField().setText("old");
+            return null;
+        });
+
+        // when: 누름(빈 글자) → 글자 하나씩
+        List<String> rows = onEdt(() -> {
+            panel.searchFor("");
+            panel.searchFor("r");
+            panel.searchFor("e");
+            panel.searchFor("l");
+            while (!uiQueue.isEmpty()) {
+                uiQueue.poll().run();
+            }
+            return visibleRows(panel.tree());
+        });
+
+        // then: 지난 검색어는 첫 글자가 덮어쓴다(Ctrl+Shift+F 뒤 입력과 같다)
+        assertThat(onEdt(() -> panel.searchField().getText())).isEqualTo("rel");
+        assertThat(rows).contains("/home/me/release").noneMatch(row -> row.contains("web"));
     }
 
     @Test
@@ -468,6 +525,29 @@ class SidebarPanelTest {
 
         // then
         assertThat(sessions.calls).containsExactly("focus p1", "focus p1");
+    }
+
+    @Test
+    @DisplayName("폴더를 고르면 그 경로, 세션을 고르면 그 세션의 cwd 를 도구함 대상으로 알린다. cwd 모르는 세션 · 환경은 알리지 않는다(#217)")
+    void selectionReportsToolkitTarget() {
+        // given
+        live.set(List.of(RUNNING, EXITED));
+        SidebarPanel panel = expandedPanel(history("/home/me/a", "/home/me/b"));
+        List<WorkspacePath> targets = new ArrayList<>();
+
+        // when
+        onEdt(() -> {
+            panel.onSelect(targets::add);
+            JTree tree = panel.tree();
+            tree.setSelectionPath(pathOf(tree, "b"));
+            tree.setSelectionPath(pathOf(tree, SidebarText.session(RUNNING)));
+            tree.setSelectionPath(pathOf(tree, SidebarText.session(EXITED)));
+            tree.setSelectionPath(pathOf(tree, "WSL · Ubuntu"));
+            return null;
+        });
+
+        // then
+        assertThat(targets).containsExactly(wsl("/home/me/b"), wsl("/home/me/a"));
     }
 
     @Test
@@ -728,5 +808,32 @@ class SidebarPanelTest {
 
         // then
         assertThat(manage.calls).containsExactly("forget /home/me/b");
+    }
+
+    @Test
+    @DisplayName("사라진 경로의 폴더는 흐리게 표시하고 툴팁으로 알린다 — 열기 메뉴는 그대로다(#186)")
+    void missingFolderIsMuted() {
+        // given
+        WorkHistory h = history("/home/me/a", "/home/me/b");
+        current.set(DirectoryTree.project(
+                h, List.of(), new TreeQuery("", false, List.of(UBUNTU)), java.util.Set.of(wsl("/home/me/a"))));
+        SidebarPanel panel = onEdt(() -> {
+            SidebarPanel created = new SidebarPanel(query, manage, ui, interactions);
+            created.refresh();
+            for (int row = 0; row < created.tree().getRowCount(); row++) {
+                created.tree().expandRow(row);
+            }
+            return created;
+        });
+
+        // when
+        SidebarItem gone = onEdt(() -> item(panel.tree(), "a"));
+        SidebarItem here = onEdt(() -> item(panel.tree(), "b"));
+
+        // then
+        assertThat(gone.missing()).isTrue();
+        assertThat(gone.tooltip()).hasValueSatisfying(t -> assertThat(t).endsWith("이 경로가 더 이상 없다"));
+        assertThat(gone.target()).containsInstanceOf(MenuTarget.Folder.class);
+        assertThat(here.missing()).isFalse();
     }
 }

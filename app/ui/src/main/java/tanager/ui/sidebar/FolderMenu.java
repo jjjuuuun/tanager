@@ -37,6 +37,13 @@ final class FolderMenu {
                         new MenuItem(MenuAction.COLLAPSE_ALL, Msg.MENU_COLLAPSE_ALL.text(), true));
             case MenuTarget.Session(var pane, var cwd, boolean exited) ->
                 List.of(new MenuItem(MenuAction.COPY_PATH, Msg.MENU_COPY_PATH.text(), cwd.isPresent()));
+            case MenuTarget.Conversation(var conversation) ->
+                List.of(new MenuItem(
+                        MenuAction.COPY_SUMMARY,
+                        Msg.MENU_COPY_SUMMARY.text(),
+                        conversation.title().isPresent()));
+            // 묶음은 여는 동작(OpenMenu)만 있다
+            case MenuTarget.ConversationGroup _ -> List.of();
         };
     }
 

@@ -21,7 +21,14 @@ argument-hint: "[vX.Y.Z]"
 7-1. 포함된 PR 모으기: `gh pr list --base dev --state merged --search 'milestone:"<마일스톤>"' --json number,title,url,mergedAt` → PR 마다 `gh api repos/{owner}/{repo}/pulls/<n>/reviews` 에서 `## Claude 리뷰` 로 시작하는 마지막 코멘트의 **권고 줄**과 **남은 지적** 항목을 뽑는다. 사용자가 손으로 확인해야 하는 항목(UI · 한글 입력 · 설치 등)은 따로 모은다.
 7-2. **배포 문서(영어) PR** — 배포 문서는 영어로 쓰고, README 는 dev 가 아니라 **main(이번 릴리스) 기준**으로 쓴다(사용자 결정 2026-11-27, #115). 릴리스 PR 을 열기 전에 작업 PR 하나로 dev 에 넣는다(`/issue` → `docs/<n>-release-vX-Y-Z`(브랜치 이름에는 점을 쓸 수 없다 — 버전의 `.` 은 `-` 로) → `/pr`).
    - `docs/releases/<버전>.md`: 영어 Release 노트 + 맨 아래 `<details><summary><b>한국어</b></summary>` 로 접히는 한국어 번역(사용자 요청 2026-11-27). release 워크플로가 이 파일을 Release 본문으로 쓴다(없으면 git-cliff 로 대신). 구성: 제목(`## Tanager X.Y.Z — <영어 마일스톤 이름> (날짜)`) · 한 줄 요약 · Highlights · Under the hood · Documentation · Known limitations · Downloads. 커밋 제목을 옮기지 말고 사용자가 얻는 것으로 쓴다. PR 번호는 남긴다.
-   - `README.md`(영어) · `README.ko.md`: 이번 릴리스 기준으로 갱신 — 맨 위 최신 릴리스 안내, Release 배지 버전(정적 배지 `badge/release-<버전>-blue`), "What works in <버전>", 로드맵 ✅. 다음 릴리스 내용은 "예정"으로만 쓴다. 빌드 안내에 dev 로 전환하라는 줄을 넣지 않는다.
+     - Downloads(한국어 절 `내려받기`)에는 MSI · zip 다음에 체크섬 파일과 확인 방법을 넣는다. 코드 서명 대신 체크섬으로 무결성을 보이기 때문이다(ADR-0022, #253). release 워크플로가 `SHA256SUMS.txt` 를 함께 올린다. 프리릴리스는 MSI 가 없으므로 zip 만 적는다.
+       ```
+       - `SHA256SUMS.txt`: SHA-256 checksums of the files above. To check a download, run `Get-FileHash <file> -Algorithm SHA256` in PowerShell and compare it with the line for that file (letter case does not matter), or run `sha256sum -c SHA256SUMS.txt` in the download folder (WSL · Git Bash).
+       ```
+       ```
+       - `SHA256SUMS.txt`: 위 파일들의 SHA-256 체크섬. PowerShell 에서 `Get-FileHash <파일> -Algorithm SHA256` 을 실행해 그 파일의 줄과 비교하거나(대소문자는 상관없음), 내려받은 폴더에서 `sha256sum -c SHA256SUMS.txt` 를 실행합니다(WSL · Git Bash).
+       ```
+   - `README.md`(영어) · `README.ko.md`: 이번 릴리스 기준으로 갱신 — 맨 위 최신 릴리스 안내, Release 배지 버전(정적 배지 `badge/release-<버전>-blue`), "What works in <버전>", 로드맵 ✅. 설치 절의 체크섬 안내(`SHA256SUMS.txt` · `Get-FileHash`)가 이번 릴리스에 맞는지 본다 — 체크섬이 없는 이전 릴리스를 가리키는 단서(영어 "Releases after v0.4.0" · 한국어 "v0.4.0 다음 릴리스부터는")는 지운다. 다음 릴리스 내용은 "예정"으로만 쓴다. 빌드 안내에 dev 로 전환하라는 줄을 넣지 않는다.
 
 ## C. 릴리스 PR (dev → main)
 8. `gh pr create --base main --head dev --title "chore(release): <버전>" --label release --milestone "<마일스톤>" --body-file <파일>` — 본문:
@@ -44,7 +51,7 @@ argument-hint: "[vX.Y.Z]"
 ## D. 병합한 뒤
 10. `git fetch origin && git switch main && git pull --ff-only`
 11. `git tag -a <버전> -m "<버전> — <마일스톤 제목>"` → `git push origin <버전>`
-12. `gh run watch` 로 release 워크플로를 본다. 실패하면 아래대로 고치고 결과를 보고한다.
+12. `gh run watch` 로 release 워크플로를 본다. 끝나면 Release 에 MSI · zip · `SHA256SUMS.txt` 가 다 있는지 본다(`gh release view <버전> --json assets --jq '.assets[].name'`, 프리릴리스는 MSI 없음). 실패하면 아래대로 고치고 결과를 보고한다.
     - 일시적 실패(네트워크 등)면 `gh run rerun <id> --failed`.
     - 워크플로 자체가 틀렸으면 `hotfix/<n>-<slug>`(main 에서 분기) PR 로 고치고 merge commit 으로 병합한다(`/pr`).
     - 병합 후 태그를 정한다. Release 가 없으면 A, 이미 있으면 B.

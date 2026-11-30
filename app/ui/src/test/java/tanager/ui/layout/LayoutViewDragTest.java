@@ -3,6 +3,8 @@ package tanager.ui.layout;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.BorderLayout;
+import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
@@ -11,7 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import javax.swing.JComponent;
+import javax.swing.JLayeredPane;
 import javax.swing.JPanel;
+import javax.swing.JRootPane;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.history.ShellEnvironment;
@@ -306,5 +310,206 @@ class LayoutViewDragTest {
         // then
         assertThat(shown).contains(new Rect(0, 0, 300, 400));
         assertThat(opens).containsExactly(new Open(WORK, new DropZone.Side(P2, Edge.LEFT)));
+    }
+
+    /** 창 영역 위(y < 0 — 제목 표시줄의 탭 줄)를 받는 바깥 놓기 대상(#181). 받은 화면 좌표와 놓기를 남긴다. */
+    private static final class Above implements LayoutView.OutsideDrop {
+        final List<Point> hovered = new ArrayList<>();
+        final List<String> dropped = new ArrayList<>();
+        int ended;
+
+        @Override
+        public boolean hover(PaneId pane, Point screen) {
+            hovered.add(screen);
+            return screen.y < 0;
+        }
+
+        @Override
+        public boolean drop(PaneId pane, Point screen) {
+            if (screen.y >= 0) {
+                return false;
+            }
+            dropped.add(pane.value() + " " + screen.x + "," + screen.y);
+            return true;
+        }
+
+        @Override
+        public void end() {
+            ended++;
+        }
+    }
+
+    @Test
+    @DisplayName("머리줄을 창 영역 밖(탭 줄)으로 끌면 바깥 대상에 화면 좌표를 묻고, 받으면 창 영역의 놓을 곳을 보이지 않는다")
+    void outsideHover() {
+        // given
+        LayoutView view = view();
+        Above above = new Above();
+        view.dropOutside(above);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+
+        // when
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, 200);
+        Optional<Rect> inside = view.dropPreview();
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, -20);
+
+        // then
+        assertThat(inside).isPresent();
+        assertThat(above.hovered).containsExactly(new Point(320, 200), new Point(320, -20));
+        assertThat(view.dropPreview()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("바깥 대상 위에 놓으면 그쪽이 받고 창 옮기기는 부르지 않는다 — 끝나면 바깥 강조를 지운다")
+    void outsideDrop() {
+        // given
+        LayoutView view = view();
+        Above above = new Above();
+        view.dropOutside(above);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, -20);
+
+        // when
+        send(leftHandle, MouseEvent.MOUSE_RELEASED, 320, -20);
+
+        // then
+        assertThat(above.dropped).containsExactly("p1 320,-20");
+        assertThat(moves).isEmpty();
+        assertThat(above.ended).isEqualTo(1);
+        assertThat(view.draggingPane()).isFalse();
+    }
+
+    @Test
+    @DisplayName("창 영역 안에 놓으면 바깥 대상이 받지 않고 지금처럼 창을 옮긴다")
+    void insideDropStillMoves() {
+        // given
+        LayoutView view = view();
+        Above above = new Above();
+        view.dropOutside(above);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, -20);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 456, 200);
+
+        // when
+        send(leftHandle, MouseEvent.MOUSE_RELEASED, 456, 200);
+
+        // then
+        assertThat(above.dropped).isEmpty();
+        assertThat(moves).containsExactly(new Move(P1, new DropZone.Center(P2)));
+    }
+
+    @Test
+    @DisplayName("문턱을 넘기 전에는 바깥 대상에 묻지 않고, Esc 로 취소하면 바깥 강조도 지운다")
+    void outsideCancel() {
+        // given
+        LayoutView view = view();
+        Above above = new Above();
+        view.dropOutside(above);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 101, 9);
+        List<Point> beforeThreshold = List.copyOf(above.hovered);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, -20);
+
+        // when
+        view.cancelDrag();
+        send(leftHandle, MouseEvent.MOUSE_RELEASED, 320, -20);
+
+        // then
+        assertThat(beforeThreshold).isEmpty();
+        assertThat(above.ended).isEqualTo(1);
+        assertThat(above.dropped).isEmpty();
+        assertThat(moves).isEmpty();
+    }
+
+    // 창 영역을 루트 창(끌기 층이 있는 곳)에 놓는다. 화면 없이 배치를 직접 돌린다 — 창 영역은 루트의 (0, 0) 이다
+    private static JRootPane rooted(LayoutView view) {
+        JRootPane root = new JRootPane();
+        root.getContentPane().setLayout(null);
+        root.getContentPane().add(view.component());
+        root.setSize(800, 600);
+        root.doLayout();
+        return root;
+    }
+
+    @Test
+    @DisplayName("머리줄을 문턱 넘게 끌면 머리줄 조각이 끌기 층에 떠서 마우스를 따라온다(#255)")
+    void fragmentFollowsMouse() {
+        // given
+        LayoutView view = view();
+        JRootPane root = rooted(view);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+
+        // when
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, 200);
+
+        // then: 조각은 머리줄 높이(손잡이 20) · 최대 폭으로, 점 오른쪽 아래에 뜬다
+        JComponent fragment = view.dragFragment().orElseThrow();
+        assertThat(fragment.getParent()).isSameAs(root.getLayeredPane());
+        assertThat(JLayeredPane.getLayer(fragment)).isEqualTo(JLayeredPane.DRAG_LAYER);
+        assertThat(fragment.getBounds())
+                .isEqualTo(new Rectangle(
+                        320 + LayoutView.FRAGMENT_OFFSET,
+                        200 + LayoutView.FRAGMENT_OFFSET,
+                        LayoutView.FRAGMENT_MAX_WIDTH,
+                        20));
+        assertThat(fragment.contains(5, 5)).isFalse();
+
+        // when
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 330, -20);
+
+        // then: 창 영역 밖(탭 줄 쪽)으로 가도 따라온다
+        assertThat(fragment.getLocation())
+                .isEqualTo(new Point(330 + LayoutView.FRAGMENT_OFFSET, -20 + LayoutView.FRAGMENT_OFFSET));
+    }
+
+    @Test
+    @DisplayName("문턱을 넘기 전에는 조각이 없고, 놓거나 Esc 로 취소하면 조각을 뗀다(#255)")
+    void fragmentGoesAwayOnReleaseAndCancel() {
+        // given
+        LayoutView view = view();
+        JRootPane root = rooted(view);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 102, 10);
+
+        // then
+        assertThat(view.dragFragment()).isEmpty();
+
+        // when: 놓기
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, 200);
+        send(leftHandle, MouseEvent.MOUSE_RELEASED, 320, 200);
+
+        // then
+        assertThat(view.dragFragment()).isEmpty();
+        assertThat(root.getLayeredPane().getComponentsInLayer(JLayeredPane.DRAG_LAYER))
+                .isEmpty();
+
+        // when: 취소
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, 200);
+        boolean cancelled = view.cancelDrag();
+
+        // then
+        assertThat(cancelled).isTrue();
+        assertThat(view.dragFragment()).isEmpty();
+        assertThat(root.getLayeredPane().getComponentsInLayer(JLayeredPane.DRAG_LAYER))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("끄는 창이 그사이 사라지면 조각도 뗀다(#255)")
+    void fragmentGoesAwayWithPane() {
+        // given
+        LayoutView view = view();
+        JRootPane root = rooted(view);
+        send(leftHandle, MouseEvent.MOUSE_PRESSED, 100, 10);
+        send(leftHandle, MouseEvent.MOUSE_DRAGGED, 320, 200);
+
+        // when: p1 이 닫혀 p2 만 남는다
+        view.show(new LayoutNode.Leaf(P2), Map.of(P2, right));
+
+        // then
+        assertThat(view.dragFragment()).isEmpty();
+        assertThat(root.getLayeredPane().getComponentsInLayer(JLayeredPane.DRAG_LAYER))
+                .isEmpty();
     }
 }

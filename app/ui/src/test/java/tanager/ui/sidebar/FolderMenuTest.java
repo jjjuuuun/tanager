@@ -103,4 +103,33 @@ class FolderMenuTest {
         assertThat(FolderMenu.needsConfirm(visit(false, Optional.empty(), false)))
                 .isFalse();
     }
+
+    @Test
+    @DisplayName("대화 메뉴는 요약 복사 하나이고 요약이 있을 때만 활성이다. 묶음 · 더 보기에는 이 메뉴가 없다(#219)")
+    void conversationMenu() {
+        // given
+        tanager.domain.history.PastConversation titled = new tanager.domain.history.PastConversation(
+                tanager.domain.history.VisitSource.CLAUDE_CODE,
+                new tanager.domain.history.ConversationId("c1"),
+                INFRA,
+                Optional.of("요약"),
+                T0);
+        tanager.domain.history.PastConversation untitled = new tanager.domain.history.PastConversation(
+                tanager.domain.history.VisitSource.CLAUDE_CODE,
+                new tanager.domain.history.ConversationId("c2"),
+                INFRA,
+                Optional.empty(),
+                T0);
+
+        // when
+        List<MenuItem> items = FolderMenu.items(new MenuTarget.Conversation(titled));
+
+        // then
+        assertThat(items).extracting(MenuItem::label).containsExactly("요약 복사");
+        assertThat(enabled(items)).containsExactly(MenuAction.COPY_SUMMARY);
+        assertThat(enabled(FolderMenu.items(new MenuTarget.Conversation(untitled))))
+                .isEmpty();
+        assertThat(FolderMenu.items(new MenuTarget.ConversationGroup(INFRA, true)))
+                .isEmpty();
+    }
 }

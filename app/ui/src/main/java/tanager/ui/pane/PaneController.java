@@ -28,6 +28,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.function.Supplier;
 import javax.swing.AbstractAction;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -46,6 +47,7 @@ import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.StartedSession;
 import tanager.application.port.out.TerminalSize;
 import tanager.application.port.out.TerminalStream;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.Orientation;
 import tanager.domain.session.ShellProfile;
@@ -56,15 +58,19 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyHelp;
+import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
+import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Lerp;
 import tanager.ui.motion.Motion;
+import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.StreamTtyConnector;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
+import tanager.ui.theme.Themed;
 
 /**
  * 터미널 창 하나(Swing 쪽). 상태 전이는 {@link PaneState} 가 계산하고 여기서는 효과만 실행한다(ADR-0011). 모든 메서드는 EDT 에서
@@ -83,8 +89,8 @@ public final class PaneController {
     /** 창을 품은 쪽(메인 창). */
     public interface Host {
 
-        /** 탭 이름 · 상태줄 왼쪽 글자가 바뀌었다. */
-        void viewChanged(String tabTitle, String status);
+        /** 탭 자동 이름(셸 · 폴더, #181) · 상태줄 왼쪽 글자가 바뀌었다. */
+        void viewChanged(TabTitle.Auto tabTitle, String status);
 
         /** 사용자에게 알릴 것(상태줄 오른쪽). */
         void notify(List<String> messages);
@@ -104,6 +110,19 @@ public final class PaneController {
          * @param shell 이 창의 셸. 모르면(선택 화면 · 기동 중) 비어 있다
          */
         void menuRequested(Optional<ShellProfile> shell, Component invoker, int x, int y);
+
+        /**
+         * 이 창이 작업 공간의 포커스 창이다. 아니면 셸이 뜨거나 화면이 바뀌어도 키보드 포커스를 가져가지 않는다 — 복원한 여러 창이 차례로 뜨면서
+         * 저장된 포커스를 빼앗지 않게(#179). 창이 하나뿐인 쪽은 늘 그렇다.
+         */
+        default boolean focused() {
+            return true;
+        }
+
+        /** 이 창의 입력 반응 측정(#222). 측정 모드가 아니면 {@link PaneMeter#OFF}. 셸마다 새 위젯을 만들 때 단다. */
+        default PaneMeter meter() {
+            return PaneMeter.OFF;
+        }
     }
 
     private final PaneId id;
@@ -121,6 +140,7 @@ public final class PaneController {
     private final JPanel headerBar = new JPanel(new BorderLayout());
     // 머리줄 오른쪽 버튼(#149): 오른쪽 분할 · 아래 분할 · 줌 · 닫기
     private final Map<LayoutAction, JButton> headerButtons = new LinkedHashMap<>();
+    private final Map<LayoutAction, Msg> buttonNames = new LinkedHashMap<>();
     private final RoundedPane root = new RoundedPane(headerBar);
     private final JPanel body = new JPanel(new BorderLayout());
     private final Notice notice = new Notice();
@@ -139,7 +159,10 @@ public final class PaneController {
     // 진행 중인 기동이 내놓을 스트림. 기동 중에 앱이 끝나도 그 스트림을 닫고 종료를 기다리려고 들고 있다
     private CompletableFuture<Optional<TerminalStream>> launching = CompletableFuture.completedFuture(Optional.empty());
 
-    /** @param id 이 창의 식별자. 트리의 세션 번호 · cwd 추적이 이 창에 매인다 */
+    /**
+     * @param id 이 창의 식별자. 트리의 세션 번호 · cwd 추적이 이 창에 매인다
+     * @param motion 포커스 테두리 전환을 시작할 때마다 지금 설정을 읽는다(#249)
+     */
     public PaneController(
             PaneId id,
             Executor ui,
@@ -147,7 +170,7 @@ public final class PaneController {
             StartSessionUseCase sessions,
             ListProfilesUseCase profiles,
             TerminalSettings settings,
-            Motion motion,
+            Supplier<Motion> motion,
             Host host) {
         this.id = Objects.requireNonNull(id, "id");
         this.ui = Objects.requireNonNull(ui, "ui");
@@ -157,9 +180,29 @@ public final class PaneController {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.host = Objects.requireNonNull(host, "host");
         this.focusBorder = new Animator(motion, 0, root::emphasis);
-        this.widget = new TanagerTermWidget(settings);
+        this.widget = new TanagerTermWidget(settings, host.meter());
         layoutPane();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusOwner", focusListener);
+    }
+
+    /** 머리줄 버튼 툴팁의 키 이름을 {@code keymap}(지금 쓰는 키)으로 바꾼다(#183). EDT 에서 부른다. */
+    public void keysChanged(Keymap keymap) {
+        Objects.requireNonNull(keymap, "keymap");
+        headerButtons.forEach((action, button) -> button.setToolTipText(
+                KeyHelp.withKey(keymap, buttonNames.get(action).text(), action)));
+    }
+
+    /**
+     * 테마가 바뀌었다(#185). 창에 놓인 부품은 메인 창이 이미 다시 칠했다 — 지금 창 밖에 있는 부품(선택 화면 · 종료 띠 · 떼어 둔 위젯, 줌으로
+     * 가려진 창)만 새 LaF 와 토큰 색으로 바꾼다. 위젯 · 셸은 그대로다. EDT 에서 부른다.
+     */
+    public void themeChanged() {
+        for (JComponent part : List.of(root, picker, notice, widget)) {
+            if (SwingUtilities.getWindowAncestor(part) == null) {
+                SwingUtilities.updateComponentTreeUI(part);
+                Themed.recolor(part);
+            }
+        }
     }
 
     /** 메인 창에 넣을 컴포넌트. */
@@ -211,6 +254,28 @@ public final class PaneController {
         dispatch(new PaneEvent.CloseRequested());
         dispose();
         return exited;
+    }
+
+    /** 실행 중인 셸의 환경(도구함의 터미널에 입력, #218). 셸이 없거나 끝났으면 empty. EDT 에서 부른다. */
+    public Optional<ShellEnvironment> runningEnvironment() {
+        return state instanceof PaneState.Running running
+                ? Optional.of(running.session().session().profile().env())
+                : Optional.empty();
+    }
+
+    /**
+     * 셸 입력으로 {@code bytes} 를 보낸다(도구함의 터미널에 입력, #218). 쓰기는 입력 파이프가 차면 막힐 수 있어 {@code background} 에서 한다. 셸이 실행
+     * 중이 아니면 무시하고 false. EDT 에서 부른다.
+     */
+    public boolean send(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
+        if (!(state instanceof PaneState.Running running)) {
+            return false;
+        }
+        TerminalStream stream = running.session().stream();
+        byte[] copy = bytes.clone();
+        background.execute(() -> stream.write(copy));
+        return true;
     }
 
     /** 사이드바의 재시작(#92): 끝난 창이면 Enter 와 같이 같은 경로에서 다시 띄운다. 다른 상태면 아무것도 하지 않는다. EDT 에서 부른다. */
@@ -340,7 +405,7 @@ public final class PaneController {
         if (widgetConnected) {
             // 끝난 위젯은 다시 쓸 수 없다(ADR-0011) — 새 위젯을 놓고, 크기는 배치가 끝난 다음에 읽는다
             widget.close();
-            widget = new TanagerTermWidget(settings);
+            widget = new TanagerTermWidget(settings, host.meter());
             widgetConnected = false;
             render();
         }
@@ -382,8 +447,9 @@ public final class PaneController {
             case Attempt.Fresh(var profile, var dir) ->
                 sessions.start(new StartRequest(id, profile, false, dir.map(WorkingDir.At::new), size));
             case Attempt.Restart(var exited) -> sessions.restart(id, exited, size);
-            case Attempt.Chosen(ShellProfile profile, boolean remember) ->
-                sessions.start(StartRequest.chosen(id, profile.id(), remember, size));
+            case Attempt.Chosen(ShellProfile profile, boolean remember, var dir) ->
+                sessions.start(
+                        new StartRequest(id, Optional.of(profile.id()), remember, dir.map(WorkingDir.At::new), size));
         };
     }
 
@@ -403,7 +469,9 @@ public final class PaneController {
                 LOG.log(System.Logger.Level.ERROR, "셸 종료를 받지 못했다", error);
             }
         });
-        widget.requestFocusInWindow();
+        if (host.focused()) {
+            widget.requestFocusInWindow();
+        }
     }
 
     private void render() {
@@ -413,7 +481,7 @@ public final class PaneController {
         }
         PaneView view = PaneView.of(state);
         renderHeader(view);
-        host.viewChanged(PaneView.tabTitle(state), view.status());
+        host.viewChanged(PaneView.autoName(state), view.status());
         Body next = switch (state) {
             case PaneState.Exited _ -> Body.EXITED;
             case PaneState.Failed _, PaneState.Errored _ -> Body.NOTICE;
@@ -458,6 +526,9 @@ public final class PaneController {
         body.revalidate();
         body.repaint();
         // 배치가 끝난 뒤에 포커스를 옮긴다 — 본문이 바뀔 때만(다시 그리기가 다른 곳의 포커스를 빼앗지 않게)
+        if (!host.focused()) {
+            return;
+        }
         switch (next) {
             case EXITED, NOTICE -> ui.execute(notice::requestFocusInWindow);
             case PICKER -> ui.execute(picker::requestFocusInWindow);
@@ -507,8 +578,8 @@ public final class PaneController {
         headerBar.setOpaque(false);
         headerBar.setPreferredSize(new Dimension(0, HEADER_HEIGHT));
         headerBar.setBorder(new EmptyBorder(0, 10, 0, 10));
-        header.setForeground(ThemeColors.get(ColorToken.MUTED));
-        warning.setForeground(ThemeColors.get(ColorToken.WARN));
+        Themed.foreground(header, ColorToken.MUTED);
+        Themed.foreground(warning, ColorToken.WARN);
         warning.setVisible(false);
         grip.setToolTipText(Msg.PANE_DRAG.text());
         grip.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
@@ -570,7 +641,8 @@ public final class PaneController {
     private void addButton(JPanel bar, LayoutAction action, HeaderIcon.Shape shape, Msg name) {
         JButton button = new JButton(new HeaderIcon(shape, ColorToken.MUTED));
         button.setRolloverIcon(new HeaderIcon(shape, ColorToken.TEXT));
-        button.setToolTipText(KeyHelp.withKey(name.text(), action));
+        button.setToolTipText(KeyHelp.withKey(Keymap.defaults(), name.text(), action));
+        buttonNames.put(action, name);
         button.setFocusable(false);
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
@@ -626,6 +698,11 @@ public final class PaneController {
         });
     }
 
+    /** 포커스 테두리가 지금 얼마나 강조됐는가(0..1). 테스트용. */
+    double focusEmphasis() {
+        return focusBorder.value();
+    }
+
     private void updateFocus() {
         Component owner = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         focusChanged(owner != null && SwingUtilities.isDescendingFrom(owner, root));
@@ -670,13 +747,13 @@ public final class PaneController {
             setFocusable(true);
             // Tab 이 포커스 이동으로 먹히지 않고 키 바인딩에 오게 한다
             setFocusTraversalKeysEnabled(false);
-            setBackground(ThemeColors.get(ColorToken.HEADER));
+            Themed.background(this, ColorToken.HEADER);
             message.setEditable(false);
             message.setFocusable(false);
             message.setOpaque(false);
             message.setLineWrap(true);
             message.setWrapStyleWord(true);
-            hint.setForeground(ThemeColors.get(ColorToken.MUTED));
+            Themed.foreground(hint, ColorToken.MUTED);
         }
 
         void band(String text) {
@@ -685,7 +762,7 @@ public final class PaneController {
             setPreferredSize(new Dimension(0, BAND_HEIGHT));
             setBorder(new EmptyBorder(0, 10, 0, 10));
             hint.setText(text);
-            hint.setForeground(ThemeColors.get(ColorToken.TEXT));
+            Themed.foreground(hint, ColorToken.TEXT);
             add(hint, BorderLayout.CENTER);
         }
 
@@ -695,9 +772,9 @@ public final class PaneController {
             setPreferredSize(null);
             setBorder(new EmptyBorder(24, 24, 24, 24));
             message.setText(text);
-            message.setForeground(ThemeColors.get(ColorToken.WARN));
+            Themed.foreground(message, ColorToken.WARN);
             hint.setText(keys);
-            hint.setForeground(ThemeColors.get(ColorToken.MUTED));
+            Themed.foreground(hint, ColorToken.MUTED);
             add(message, BorderLayout.NORTH);
             add(hint, BorderLayout.CENTER);
         }

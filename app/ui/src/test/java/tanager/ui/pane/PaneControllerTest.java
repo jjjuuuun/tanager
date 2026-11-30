@@ -2,6 +2,7 @@ package tanager.ui.pane;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
@@ -45,10 +46,14 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.JediTermColors;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.SoftLightLaf;
+import tanager.ui.theme.ThemeColors;
 
 /** 창 컨트롤러의 효과 실행. Swing 은 EDT 에서, 두 executor 는 테스트가 직접 비운다. */
 class PaneControllerTest {
@@ -68,8 +73,8 @@ class PaneControllerTest {
             previous = UIManager.getLookAndFeel();
             UIManager.setLookAndFeel(new SoftDarkLaf());
             TerminalSettings settings = new TerminalSettings(TerminalFontSet.fallback(), JediTermColors.current());
-            controller =
-                    new PaneController(new PaneId("p1"), ui, background, sessions, profiles, settings, INSTANT, host);
+            controller = new PaneController(
+                    new PaneId("p1"), ui, background, sessions, profiles, settings, () -> INSTANT, host);
             return null;
         });
     }
@@ -105,6 +110,42 @@ class PaneControllerTest {
     }
 
     @Test
+    @DisplayName("실행 중인 창에 send 하면 백그라운드에서 그 셸 스트림에 그 바이트를 쓰고, 셸 환경을 알린다(#218)")
+    void sendWritesToRunningStream() {
+        // given
+        startAndConnect();
+
+        // when
+        boolean sent = onEdt(() -> controller.send("/tdd ".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        drain();
+
+        // then
+        assertThat(sent).isTrue();
+        assertThat(sessions.streams.getFirst().written())
+                .extracting(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .containsExactly("/tdd ");
+        assertThat(onEdt(controller::runningEnvironment)).contains(PaneFixtures.CMD.env());
+    }
+
+    @Test
+    @DisplayName("셸이 끝난 창의 send 는 무시하고, 실행 중인 셸 환경이 없다(#218)")
+    void sendIgnoredAfterExit() {
+        // given
+        startAndConnect();
+        sessions.streams.getFirst().exit(0);
+        drain();
+
+        // when
+        boolean sent = onEdt(() -> controller.send("/tdd ".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        drain();
+
+        // then
+        assertThat(sent).isFalse();
+        assertThat(sessions.streams.getFirst().written()).isEmpty();
+        assertThat(onEdt(controller::runningEnvironment)).isEmpty();
+    }
+
+    @Test
     @DisplayName("사이드바의 재시작은 끝난 창에서 Enter 와 같이 끝난 세션으로 restart 를 부른다(#92)")
     void restartFromSidebarRestartsExitedSession() {
         // given
@@ -123,6 +164,33 @@ class PaneControllerTest {
         // then
         assertThat(sessions.restarts).containsExactly(exited);
         assertThat(onEdt(controller::state)).isInstanceOf(PaneState.Running.class);
+    }
+
+    @Test
+    @DisplayName("테마를 바꾸면 창 머리줄 글자와 지금 본문에 없는 종료 띠도 새 테마 토큰 색이다 — 위젯 · 셸은 그대로(#185)")
+    void themeChangeRecolorsWithoutRecreating() {
+        // given
+        startAndConnect();
+        TanagerTermWidget widget = onEdt(controller::widget);
+        Color darkMuted = onEdt(() -> ThemeColors.get(ColorToken.MUTED));
+
+        // when
+        onEdt(() -> {
+            UIManager.setLookAndFeel(new SoftLightLaf());
+            controller.themeChanged();
+            return null;
+        });
+
+        // then
+        Color lightMuted = onEdt(() -> ThemeColors.get(ColorToken.MUTED));
+        assertThat(lightMuted).isNotEqualTo(darkMuted);
+        assertThat(onEdt(() -> controller.header().getForeground())).isEqualTo(lightMuted);
+        assertThat(onEdt(() -> controller.notice().getParent())).isNull();
+        assertThat(onEdt(() -> controller.notice().getBackground()))
+                .isEqualTo(onEdt(() -> ThemeColors.get(ColorToken.HEADER)));
+        assertThat(onEdt(controller::widget)).isSameAs(widget);
+        assertThat(onEdt(controller::state)).isInstanceOf(PaneState.Running.class);
+        assertThat(sessions.streams.getFirst().closeCalls()).isZero();
     }
 
     @Test
@@ -219,6 +287,39 @@ class PaneControllerTest {
 
         // then
         assertThat(host.focusGained.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("켜짐으로 시작해 실행 중 애니메이션을 끄면 다음 포커스 이동의 테두리는 전환 없이 바로 바뀐다(#249)")
+    void focusBorderFollowsLiveMotion() {
+        // given
+        AtomicReference<Motion> live = new AtomicReference<>(new Motion(Duration.ofMillis(180), true));
+        PaneController pane = onEdt(() -> new PaneController(
+                new PaneId("p2"),
+                ui,
+                background,
+                sessions,
+                profiles,
+                new TerminalSettings(TerminalFontSet.fallback(), JediTermColors.current()),
+                live::get,
+                host));
+
+        try {
+            // when
+            live.set(INSTANT);
+            onEdt(() -> {
+                pane.focusChanged(true);
+                return null;
+            });
+
+            // then
+            assertThat(onEdt(pane::focusEmphasis)).isEqualTo(1.0);
+        } finally {
+            onEdt(() -> {
+                pane.shutdown();
+                return null;
+            });
+        }
     }
 
     @Test
@@ -887,7 +988,7 @@ class PaneControllerTest {
         final List<String> notices = new CopyOnWriteArrayList<>();
 
         @Override
-        public void viewChanged(String tabTitle, String status) {}
+        public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
         public void notify(List<String> messages) {

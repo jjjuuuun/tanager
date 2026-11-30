@@ -10,7 +10,11 @@ import org.junit.jupiter.api.Test;
 import tanager.application.port.in.StartFailure;
 import tanager.application.port.out.ScriptedTerminalStream;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.SessionError;
+import tanager.domain.session.TerminalSession;
+import tanager.ui.i18n.Msg;
+import tanager.ui.tabs.TabTitle;
 
 class PaneViewTest {
     private static final Attempt FRESH = new Attempt.Fresh();
@@ -78,12 +82,37 @@ class PaneViewTest {
     }
 
     @Test
-    @DisplayName("탭 제목은 프로파일 이름이고 아직 모르면 Tanager 다")
-    void tabTitle() {
-        assertThat(PaneView.tabTitle(new PaneState.Launching(FRESH))).isEqualTo("Tanager");
-        assertThat(PaneView.tabTitle(new PaneState.Exited(PaneFixtures.exited(0))))
-                .isEqualTo("cmd");
-        assertThat(PaneView.tabTitle(new PaneState.Closed())).isEqualTo("Tanager");
+    @DisplayName("탭 자동 이름은 셸 · 폴더(cwd 마지막 이름, 홈은 ~)이고 셸을 아직 모르면 Tanager 다(#181)")
+    void autoName() {
+        assertThat(PaneView.autoName(new PaneState.Launching(FRESH)))
+                .isEqualTo(new TabTitle.Auto("Tanager", Optional.empty()));
+        assertThat(PaneView.autoName(new PaneState.Exited(PaneFixtures.exited(0))))
+                .isEqualTo(new TabTitle.Auto("cmd", Optional.of("~")));
+        assertThat(PaneView.autoName(new PaneState.Closed())).isEqualTo(new TabTitle.Auto("Tanager", Optional.empty()));
+    }
+
+    private static TerminalSession exitedIn(TerminalSession running, WorkspacePath cwd) {
+        return running.cwdChanged(cwd).value().orElseThrow().exited(0).value().orElseThrow();
+    }
+
+    @Test
+    @DisplayName("cwd 가 바뀌면 자동 이름의 폴더는 그 경로의 마지막 이름이고, 드라이브 루트면 루트 그대로다")
+    void autoNameFollowsCwd() {
+        // given
+        WorkspacePath api = WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\work\\api")
+                .value()
+                .orElseThrow();
+        WorkspacePath root =
+                WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\").value().orElseThrow();
+        TerminalSession running = PaneFixtures.running(PaneFixtures.CMD);
+
+        // when
+        TabTitle.Auto inApi = PaneView.autoName(new PaneState.Exited(exitedIn(running, api)));
+        TabTitle.Auto atRoot = PaneView.autoName(new PaneState.Exited(exitedIn(running, root)));
+
+        // then
+        assertThat(inApi).isEqualTo(new TabTitle.Auto("cmd", Optional.of("api")));
+        assertThat(atRoot.folder()).contains(root.root());
     }
 
     private static final java.util.List<tanager.domain.session.ShellProfile> SHELLS =
@@ -125,8 +154,8 @@ class PaneViewTest {
         assertThat(view.status()).isEmpty();
         assertThat(view.overlay()).isEmpty();
         assertThat(view.hint()).hasValueSatisfying(text -> assertThat(text).endsWith("Esc 닫기"));
-        assertThat(PaneView.tabTitle(picking(Optional.empty(), new PickerExit.CloseWindow())))
-                .isEqualTo("Tanager");
+        assertThat(PaneView.autoName(picking(Optional.empty(), new PickerExit.CloseWindow())))
+                .isEqualTo(new TabTitle.Auto("Tanager", Optional.empty()));
     }
 
     @Test
@@ -152,7 +181,7 @@ class PaneViewTest {
     }
 
     @Test
-    @DisplayName("고른 셸을 띄우는 중이면 머리줄은 시작 중, 상태줄과 탭 제목은 그 셸이다")
+    @DisplayName("고른 셸을 띄우는 중이면 머리줄은 시작 중, 상태줄과 탭 자동 이름은 그 셸이다")
     void launchingChosenShell() {
         // given
         PaneState launching = new PaneState.Launching(new Attempt.Chosen(PaneFixtures.UBUNTU, true));
@@ -163,7 +192,7 @@ class PaneViewTest {
         // then
         assertThat(view.header()).isEqualTo(PaneView.STARTING);
         assertThat(view.status()).isEqualTo("WSL · Ubuntu · bash");
-        assertThat(PaneView.tabTitle(launching)).isEqualTo("Ubuntu");
+        assertThat(PaneView.autoName(launching)).isEqualTo(new TabTitle.Auto("bash", Optional.empty()));
     }
 
     @Test
@@ -180,6 +209,25 @@ class PaneViewTest {
 
         // then
         assertThat(view.warning()).contains(PaneView.NO_INTEGRATION);
+    }
+
+    @Test
+    @DisplayName("저장된 경로가 없어 홈에서 연 창은 머리줄 경고에 그 경로를 알린다(#179)")
+    void missingDirectoryShowsWarning() {
+        // given
+        var gone = tanager.domain.history.WorkspacePath.of(
+                        new tanager.domain.history.ShellEnvironment.Wsl("Ubuntu"), "/home/me/gone")
+                .value()
+                .orElseThrow();
+        var session = PaneFixtures.started(
+                new ScriptedTerminalStream(1),
+                List.of(new tanager.application.port.in.StartNotice.MissingDirectory(gone)));
+
+        // when
+        PaneView view = PaneView.of(new PaneState.Running(session));
+
+        // then
+        assertThat(view.warning()).contains(Msg.START_MISSING_DIRECTORY.text("/home/me/gone"));
     }
 
     @Test

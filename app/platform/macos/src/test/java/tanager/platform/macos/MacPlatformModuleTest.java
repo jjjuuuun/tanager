@@ -2,12 +2,17 @@ package tanager.platform.macos;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Duration;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.port.out.Integration;
+import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PlatformModule;
+import tanager.application.port.out.ProbeError;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
 
 class MacPlatformModuleTest {
     private final MacPlatformModule module = new MacPlatformModule();
@@ -57,22 +62,54 @@ class MacPlatformModuleTest {
     void pathsSameEnvironmentOnly() {
         // given
         var win = new tanager.domain.history.ShellEnvironment.Windows();
-        var path = tanager.domain.history.WorkspacePath.of(win, "C:\\x").value().orElseThrow();
+        var path = WorkspacePath.of(win, "C:\\x").value().orElseThrow();
 
         // when / then
         org.assertj.core.api.Assertions.assertThat(
                         new MacPlatformModule().paths().translate(path, win))
                 .contains(path);
-        org.assertj.core.api.Assertions.assertThat(new MacPlatformModule()
-                        .paths()
-                        .translate(path, new tanager.domain.history.ShellEnvironment.Wsl("U")))
+        org.assertj.core.api.Assertions.assertThat(
+                        new MacPlatformModule().paths().translate(path, new ShellEnvironment.Wsl("U")))
                 .isEmpty();
     }
 
     @Test
-    @DisplayName("appearance() 는 애니메이션을 켠다(M7 에서 OS 설정을 읽는다)")
+    @DisplayName("directories() 는 M7 전까지 모름(empty)이다")
+    void directoriesAreUnknown() {
+        // given
+        var win = new tanager.domain.history.ShellEnvironment.Windows();
+        var path = tanager.domain.history.WorkspacePath.of(win, "C:\\x").value().orElseThrow();
+
+        // when
+        var answer = module.directories().isDirectory(path, java.time.Duration.ofSeconds(1));
+
+        // then
+        assertThat(answer).isEmpty();
+    }
+
+    @Test
+    @DisplayName("appearance() 는 테마를 모르고 애니메이션을 켠다(M7 에서 OS 설정을 읽는다)")
     void appearanceEnablesAnimations() {
         // when / then
         assertThat(new MacPlatformModule().appearance().animations()).isTrue();
+        assertThat(new MacPlatformModule().appearance().theme()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("resources() 는 M7 전까지 JDK 로 호스트만 재고, 디스크는 없고 WSL 은 Unsupported 다")
+    void resourcesHostOnly() {
+        // given
+        var probe = module.resources();
+
+        // then
+        assertThat(probe.host().memory().total()).isPositive();
+        assertThat(probe.host().cpuLoad()).isBetween(0.0, 1.0);
+        assertThat(probe.disk(WorkspacePath.of(new ShellEnvironment.Wsl("Ubuntu"), "/home")
+                        .value()
+                        .orElseThrow()))
+                .isEmpty();
+        assertThat(probe.wsl("Ubuntu", Duration.ofSeconds(1)).error()).contains(new ProbeError.Unsupported());
+        // 도구 열기는 아무것도 하지 않고 던지지 않는다
+        module.systemTools().open(MonitorItem.CPU);
     }
 }

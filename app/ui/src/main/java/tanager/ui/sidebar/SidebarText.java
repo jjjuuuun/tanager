@@ -2,19 +2,26 @@ package tanager.ui.sidebar;
 
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.Optional;
 import tanager.domain.history.Alias;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.SessionLeaf;
 import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
+import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 
 /** 사이드바 노드의 글자 · 툴팁(순수 계산, #84). */
 final class SidebarText {
     static final String PINNED_SECTION = Msg.SIDEBAR_PINNED.text();
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    // 툴팁에 보일 세션 ID 앞부분 · 요약이 이보다 길면 툴팁 폭을 묶어 줄바꿈한다(시안 B: 최대 폭 320)
+    private static final int ID_PREFIX = 8;
+    private static final int WRAP_AFTER = 40;
+    private static final int TOOLTIP_WIDTH = 320;
 
     private SidebarText() {}
 
@@ -40,6 +47,31 @@ final class SidebarText {
         return visit.map(v -> Msg.SIDEBAR_FOLDER_VISITS.text(
                         path.path(), v.visitCount(), WHEN.format(v.lastVisited().atZone(zone))))
                 .orElse(path.path());
+    }
+
+    /** {@link #folderTooltip(WorkspacePath, Optional, ZoneId)} 에, 사라진 경로면 " · 이 경로가 더 이상 없다"를 붙인다(#186). */
+    static String folderTooltip(WorkspacePath path, Optional<VisitedDirectory> visit, ZoneId zone, boolean missing) {
+        String tooltip = folderTooltip(path, visit, zone);
+        return missing ? Msg.SIDEBAR_FOLDER_MISSING.text(tooltip) : tooltip;
+    }
+
+    /** Claude Code 가 쓴 폴더면 툴팁 끝에 " · Claude Code 사용"(#219). */
+    static String claudeTooltip(String tooltip, boolean claudeCode) {
+        return claudeCode ? Msg.SIDEBAR_FOLDER_CLAUDE.text(tooltip) : tooltip;
+    }
+
+    /**
+     * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 최대 폭 320) · 절대 시각과 세션 ID 앞 8자 · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
+     */
+    static String conversationTooltip(PastConversation conversation, ZoneId zone, Locale locale) {
+        String summary = ConversationText.summary(conversation);
+        String id = conversation.id().value();
+        String shortId = id.substring(0, Math.min(ID_PREFIX, id.length()));
+        String width = summary.length() > WRAP_AFTER ? " style=\"width: " + TOOLTIP_WIDTH + "px\"" : "";
+        return "<html><div" + width + ">" + Html.escape(summary) + "</div>"
+                + Html.escape(ConversationDates.full(conversation.lastActive(), zone, locale)) + " · "
+                + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
+                + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
     }
 
     /** 별칭(보조 글자). */

@@ -13,11 +13,12 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.ui.i18n.Msg;
 import tanager.ui.keys.KeyHelp;
+import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
 /**
- * 창 머리줄 우클릭 메뉴의 항목(순수, #149, FR-LAY-09 · 10). 분할 ▸ 상하좌우 · 다른 프로파일로 분할 ▸ · 교환 ▸ 방향 · 닫기. "새 탭으로 옮기기"는
- * 탭이 생기는 M5 에서 더한다. 키가 있는 항목은 이름 뒤에 키를 보인다.
+ * 창 머리줄 우클릭 메뉴의 항목(순수, #149, FR-LAY-09 · 10). 분할 ▸ 상하좌우 · 다른 프로파일로 분할 ▸ · 교환 ▸ 방향 · 새 탭으로 옮기기(#181) ·
+ * 닫기. 키가 있는 항목은 이름 뒤에 키를 보인다.
  */
 public final class PaneMenu {
     private static final List<Direction> DIRECTIONS =
@@ -62,6 +63,9 @@ public final class PaneMenu {
             }
         }
 
+        /** 맨 뒤의 새 탭으로 옮긴다(#181). 탭의 유일한 창이면 메뉴에서 꺼져 있다. */
+        record ToNewTab() implements Command {}
+
         /** 오른쪽에 {@code profile} 셸로 새 창을 연다. */
         record SplitWith(ShellProfile profile) implements Command {
             public SplitWith {
@@ -85,7 +89,20 @@ public final class PaneMenu {
             int gap,
             Optional<ShellProfile> shell,
             List<ShellProfile> profiles) {
+        return entries(tree, pane, area, gap, shell, profiles, Keymap.defaults());
+    }
+
+    /** {@link #entries(LayoutNode, PaneId, Rect, int, Optional, List)} 와 같고, 항목의 키 이름은 {@code keymap}(지금 쓰는 키)에서 온다. */
+    public static List<Entry> entries(
+            LayoutNode tree,
+            PaneId pane,
+            Rect area,
+            int gap,
+            Optional<ShellProfile> shell,
+            List<ShellProfile> profiles,
+            Keymap keymap) {
         Objects.requireNonNull(tree, "tree");
+        Objects.requireNonNull(keymap, "keymap");
         Objects.requireNonNull(pane, "pane");
         Objects.requireNonNull(shell, "shell");
         if (!tree.panes().contains(pane)) {
@@ -95,9 +112,9 @@ public final class PaneMenu {
                 Msg.PANE_MENU_SPLIT.text(),
                 List.of(
                         new Item(Msg.PANE_MENU_UP.text(), true, new Command.SplitBefore(Orientation.COLUMN)),
-                        act(Msg.PANE_MENU_DOWN, new LayoutAction.Split(Orientation.COLUMN), true),
+                        act(keymap, Msg.PANE_MENU_DOWN, new LayoutAction.Split(Orientation.COLUMN), true),
                         new Item(Msg.PANE_MENU_LEFT.text(), true, new Command.SplitBefore(Orientation.ROW)),
-                        act(Msg.PANE_MENU_RIGHT, new LayoutAction.Split(Orientation.ROW), true)));
+                        act(keymap, Msg.PANE_MENU_RIGHT, new LayoutAction.Split(Orientation.ROW), true)));
         List<Item> others = new ArrayList<>();
         for (ShellProfile other : profiles) {
             if (shell.isPresent()
@@ -110,17 +127,18 @@ public final class PaneMenu {
         for (Direction direction : DIRECTIONS) {
             boolean neighbor =
                     LayoutGeometry.neighbor(tree, pane, direction, area, gap).isPresent();
-            swaps.add(act(label(direction), new LayoutAction.Swap(direction), neighbor));
+            swaps.add(act(keymap, label(direction), new LayoutAction.Swap(direction), neighbor));
         }
         return List.of(
                 split,
                 new Submenu(Msg.PANE_MENU_SPLIT_WITH.text(), others),
                 new Submenu(Msg.PANE_MENU_SWAP.text(), swaps),
-                act(Msg.LAYOUT_CLOSE, new LayoutAction.Close(), true));
+                new Item(Msg.PANE_MENU_TO_NEW_TAB.text(), tree.panes().size() > 1, new Command.ToNewTab()),
+                act(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close(), true));
     }
 
-    private static Item act(Msg name, LayoutAction action, boolean enabled) {
-        return new Item(KeyHelp.withKey(name.text(), action), enabled, new Command.Act(action));
+    private static Item act(Keymap keymap, Msg name, LayoutAction action, boolean enabled) {
+        return new Item(KeyHelp.withKey(keymap, name.text(), action), enabled, new Command.Act(action));
     }
 
     private static Msg label(Direction direction) {
