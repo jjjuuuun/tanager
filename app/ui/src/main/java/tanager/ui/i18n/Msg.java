@@ -148,6 +148,7 @@ public enum Msg {
     CONFIG_KEEP_CORRUPT("config.keep.corrupt"),
     CONFIG_KEEP_NEWER("config.keep.newer"),
     CONFIG_KEEP_UNREADABLE_VERSION("config.keep.unreadableVersion"),
+    CONFIG_KEEP_NOT_AN_OBJECT("config.keep.notAnObject"),
     CONFIG_WRITE_FAILED("config.writeFailed"),
     CONFIG_IGNORED("config.ignored"),
     CONFIG_IGNORED_NOT_POSITIVE_INTEGER("config.ignored.notPositiveInteger"),

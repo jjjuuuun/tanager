@@ -52,7 +52,12 @@ public sealed interface ConfigError {
         /** 이 앱보다 새 버전이 쓴 파일. */
         NEWER_VERSION,
         /** schemaVersion 을 해석할 수 없다. */
-        UNREADABLE_VERSION
+        UNREADABLE_VERSION,
+        /**
+         * 써야 할 키의 조상 자리에 객체가 아닌 값이 있다(예 {@code "terminal": 5} 에 {@code terminal.size}). 사용자가 쓴 값을 말없이 덮지 않는다.
+         * {@code detail} 은 그 자리의 키 경로.
+         */
+        NOT_AN_OBJECT
     }
 
     /** 쓰다가 실패했다. 원래 파일은 그대로다. */

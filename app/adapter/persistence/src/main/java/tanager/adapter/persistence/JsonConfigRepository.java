@@ -1,6 +1,9 @@
 package tanager.adapter.persistence;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
@@ -14,10 +17,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.function.Function;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.ConfigRepository;
 import tanager.application.port.out.ConfigWarning;
+import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.PathSetting;
@@ -29,15 +36,14 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.core.json.JsonReadFeature;
 import tools.jackson.databind.JsonNode;
-import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
  * config.json(SDD §9.3) 을 읽고 쓴다(ADR-0009). 사람이 고치는 파일이라 읽기는 관대하고(주석 · 끝 쉼표 · BOM 허용, 빈 파일은
- * 없는 파일처럼, 형식이 틀린 키는 그 키만 무시) 쓰기는 보수적이다(디스크 파일을 다시 읽어 모르는 키를 보존하고, 손상 · 상위 버전 ·
- * 해석할 수 없는 schemaVersion 의 파일은 덮어쓰지 않으며, 임시 파일에 쓴 뒤 원자적으로 바꾼다). 쓰는 키는 schemaVersion · defaultProfile ·
- * profiles.&lt;id&gt;.startDir 뿐이다 — 나머지 항목은 읽기만 한다.
+ * 없는 파일처럼, 형식이 틀린 키는 그 키만 무시) 쓰기는 보수적이다. 쓸 때는 디스크의 글을 다시 읽어 바뀐 값의 글자만 그 자리에서
+ * 고친다({@link JsoncEditor}, #272) — 주석 · 공백 · 순서 · 끝 쉼표 · 모르는 키 · BOM · 줄바꿈이 그대로 남는다. 손상 · UTF-8 아님 ·
+ * 상위 버전 · 해석할 수 없는 schemaVersion 의 파일은 덮어쓰지 않으며, 임시 파일에 쓴 뒤 원자적으로 바꾼다.
  */
 public final class JsonConfigRepository implements ConfigRepository {
     private static final int SCHEMA_VERSION = 1;
@@ -55,13 +61,13 @@ public final class JsonConfigRepository implements ConfigRepository {
     private static final String KEY_KEYS = "keys";
     private static final String KEY_TOOLKIT = "toolkit";
     private static final byte[] UTF8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
-    private static final byte[] NEW_FILE =
-            ("{\n  \"" + KEY_SCHEMA_VERSION + "\": " + SCHEMA_VERSION + "\n}\n").getBytes(StandardCharsets.UTF_8);
+    private static final String NEW_FILE_TEXT = "{\n  \"" + KEY_SCHEMA_VERSION + "\": " + SCHEMA_VERSION + "\n}\n";
+    private static final byte[] NEW_FILE = NEW_FILE_TEXT.getBytes(StandardCharsets.UTF_8);
 
     private static final JsonMapper MAPPER = JsonMapper.builder()
             .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS, JsonReadFeature.ALLOW_TRAILING_COMMA)
             .build();
-    private static final ObjectWriter WRITER = JsonFiles.prettyWriter(MAPPER);
+    private static final String BOM_CHAR = "\uFEFF";
 
     private final Path file;
     private final Map<ProviderId, Map<String, PathSetting.Shape>> pathKeys;
@@ -121,20 +127,13 @@ public final class JsonConfigRepository implements ConfigRepository {
     @Override
     public Result<AppConfig, ConfigError> save(AppConfig config) {
         Objects.requireNonNull(config, "config");
-        Result<Disk, ConfigError> disk = readDisk();
-        if (disk instanceof Result.Err<Disk, ConfigError>(ConfigError error)) {
-            return Result.err(refusal(error));
-        }
-        ObjectNode root = switch (disk.value().orElseThrow()) {
-            case Disk.Missing _ -> MAPPER.createObjectNode();
-            case Disk.Parsed parsed -> parsed.root();
-        };
-        Optional<ConfigError> refused = versionRefusal(root);
-        if (refused.isPresent()) {
-            return Result.err(refused.get());
-        }
-        merge(root, config);
-        return write(root).map(_ -> config);
+        return edit(root -> profileChanges(root, config), true).map(_ -> config);
+    }
+
+    @Override
+    public Result<LoadedConfig, ConfigError> update(Map<ConfigPath, Optional<JsonValue>> changes) {
+        Map<ConfigPath, Optional<JsonValue>> copy = Map.copyOf(changes);
+        return edit(_ -> copy, false);
     }
 
     // ---- 읽기 ----
@@ -142,7 +141,8 @@ public final class JsonConfigRepository implements ConfigRepository {
     private sealed interface Disk {
         record Missing() implements Disk {}
 
-        record Parsed(ObjectNode root) implements Disk {}
+        /** {@code bytes} 는 디스크의 원본 그대로(BOM 포함) — 그 글을 고쳐 쓴다. */
+        record Parsed(ObjectNode root, byte[] bytes) implements Disk {}
     }
 
     private Result<Disk, ConfigError> readDisk() {
@@ -166,7 +166,7 @@ public final class JsonConfigRepository implements ConfigRepository {
             return Result.err(new ConfigError.Corrupt(describe(e)));
         }
         if (root instanceof ObjectNode object) {
-            return Result.ok(new Disk.Parsed(object));
+            return Result.ok(new Disk.Parsed(object, bytes));
         }
         return Result.err(new ConfigError.Corrupt("최상위 값이 객체가 아니다"));
     }
@@ -316,44 +316,139 @@ public final class JsonConfigRepository implements ConfigRepository {
         };
     }
 
-    // 아는 키만 바꾼다. 설정에서 빠진 프로파일은 startDir 만 지우고, 남은 키가 없을 때만 항목을 지운다.
-    private static void merge(ObjectNode root, AppConfig config) {
-        root.put(KEY_SCHEMA_VERSION, SCHEMA_VERSION);
-        config.defaultProfile()
-                .ifPresentOrElse(
-                        id -> root.put(KEY_DEFAULT_PROFILE, id.value()), () -> root.remove(KEY_DEFAULT_PROFILE));
-        ObjectNode profiles =
-                root.get(KEY_PROFILES) instanceof ObjectNode existing ? existing : MAPPER.createObjectNode();
-        for (String name : List.copyOf(profiles.propertyNames())) {
-            boolean configured = !name.isBlank() && config.profiles().containsKey(new ProfileId(name));
-            if (!configured && profiles.get(name) instanceof ObjectNode settings) {
-                settings.remove(KEY_START_DIR);
-                if (settings.isEmpty()) {
-                    profiles.remove(name);
+    /**
+     * 디스크의 글을 다시 읽어 {@code changesFor}(그 글의 트리 → 고칠 키) 대로 고치고, 바뀐 글자가 있을 때만 원자적으로 쓴다. 파일이 없거나
+     * 비었으면 schemaVersion 만 담은 새 글에서 시작하고, 고칠 것이 없으면 만들지 않는다({@code createAnyway} 면 만든다). 바깥 키를 먼저
+     * 고치도록 키 경로 순서대로 고친다.
+     */
+    private Result<LoadedConfig, ConfigError> edit(
+            Function<ObjectNode, Map<ConfigPath, Optional<JsonValue>>> changesFor, boolean createAnyway) {
+        Result<Disk, ConfigError> disk = readDisk();
+        if (disk instanceof Result.Err<Disk, ConfigError>(ConfigError error)) {
+            return Result.err(refusal(error));
+        }
+        Result<Source, ConfigError> source = switch (disk.value().orElseThrow()) {
+            case Disk.Missing _ -> Result.ok(new Source(MAPPER.createObjectNode(), NEW_FILE_TEXT, false));
+            case Disk.Parsed parsed -> sourceOf(parsed);
+        };
+        return source.flatMap(from -> {
+            String text = from.text();
+            for (Map.Entry<ConfigPath, Optional<JsonValue>> change :
+                    new TreeMap<>(changesFor.apply(from.root())).entrySet()) {
+                Result<String, JsoncEditor.Failure> edited = JsoncEditor.edit(text, change.getKey(), change.getValue());
+                if (edited instanceof Result.Err<String, JsoncEditor.Failure>(JsoncEditor.Failure failure)) {
+                    return Result.err(refusal(failure));
                 }
+                text = edited.value().orElseThrow();
+            }
+            String result = text;
+            return reread(result).flatMap(loaded -> {
+                boolean unchanged = result.equals(from.text());
+                if (unchanged && (from.exists() || !createAnyway)) {
+                    return Result.ok(loaded);
+                }
+                return write(result).map(_ -> loaded);
+            });
+        });
+    }
+
+    private static ConfigError refusal(JsoncEditor.Failure failure) {
+        return switch (failure) {
+            // Jackson 은 읽었지만 편집기가 읽지 못했다 — 고칠 자리를 모르니 쓰지 않는다
+            case JsoncEditor.Failure.Unparsable(String detail) ->
+                new ConfigError.WouldOverwrite(ConfigError.Risk.CORRUPT_FILE, detail);
+            case JsoncEditor.Failure.NotAnObject(ConfigPath at) ->
+                new ConfigError.WouldOverwrite(ConfigError.Risk.NOT_AN_OBJECT, at.toString());
+        };
+    }
+
+    /** 고칠 글과 그 트리. {@code exists} 는 디스크에 지킬 내용이 있었는지(없거나 빈 파일이면 거짓). */
+    private record Source(ObjectNode root, String text, boolean exists) {}
+
+    private static Result<Source, ConfigError> sourceOf(Disk.Parsed parsed) {
+        Optional<ConfigError> refused = versionRefusal(parsed.root());
+        if (refused.isPresent()) {
+            return Result.err(refused.get());
+        }
+        return strictUtf8(parsed.bytes())
+                .map(text -> Result.<Source, ConfigError>ok(new Source(parsed.root(), text, true)))
+                .orElseGet(
+                        () -> Result.err(new ConfigError.WouldOverwrite(ConfigError.Risk.CORRUPT_FILE, "UTF-8 이 아니다")));
+    }
+
+    // 잘못된 바이트를 U+FFFD 로 바꿔 읽으면 다시 쓸 때 그 바이트가 바뀐다 — 그런 파일은 고치지 않는다
+    private static Optional<String> strictUtf8(byte[] bytes) {
+        try {
+            return Optional.of(StandardCharsets.UTF_8
+                    .newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString());
+        } catch (CharacterCodingException e) {
+            return Optional.empty();
+        }
+    }
+
+    // 고친 글이 Jackson 으로도 객체로 읽히는지 쓰기 전에 확인한다 — 편집기에 버그가 있어도 파일을 망가뜨리지 않는다
+    private Result<LoadedConfig, ConfigError> reread(String text) {
+        String body = text.startsWith(BOM_CHAR) ? text.substring(1) : text;
+        try {
+            if (MAPPER.readTree(body) instanceof ObjectNode root) {
+                return Result.ok(interpret(root));
+            }
+            return Result.err(new ConfigError.WriteFailed(file + ": 고친 글의 최상위 값이 객체가 아니다"));
+        } catch (JacksonException e) {
+            return Result.err(new ConfigError.WriteFailed(file + ": 고친 글을 다시 읽지 못했다 — " + describe(e)));
+        }
+    }
+
+    /**
+     * {@code save} 가 쓰는 키(기본 프로파일 · 프로파일별 startDir)를 고칠 묶음으로 바꾼다. 설정에서 빠진 프로파일은 startDir 만 지우고, 남는
+     * 키가 없으면 항목을 지우며, 남은 프로파일이 없으면 profiles 를 지운다(전의 save 와 같다).
+     */
+    private static Map<ConfigPath, Optional<JsonValue>> profileChanges(ObjectNode root, AppConfig config) {
+        Map<ConfigPath, Optional<JsonValue>> changes = new HashMap<>();
+        changes.put(ConfigPath.DEFAULT_PROFILE, config.defaultProfile().map(id -> new JsonValue.Text(id.value())));
+        Optional<ObjectNode> onDisk =
+                root.get(KEY_PROFILES) instanceof ObjectNode existing ? Optional.of(existing) : Optional.empty();
+        boolean anyLeft = !config.profiles().isEmpty();
+        for (String name : onDisk.map(p -> List.copyOf(p.propertyNames())).orElse(List.<String>of())) {
+            if (!name.isBlank() && config.profiles().containsKey(new ProfileId(name))) {
+                continue;
+            }
+            if (!(onDisk.orElseThrow().get(name) instanceof ObjectNode settings)) {
+                anyLeft = true;
+            } else if (settings.isEmpty() || (settings.size() == 1 && settings.has(KEY_START_DIR))) {
+                changes.put(ConfigPath.of(KEY_PROFILES, name), Optional.empty());
+            } else {
+                changes.put(ConfigPath.of(KEY_PROFILES, name, KEY_START_DIR), Optional.empty());
+                anyLeft = true;
             }
         }
         for (Map.Entry<ProfileId, ProfileSettings> entry : config.profiles().entrySet()) {
             String name = entry.getKey().value();
-            ObjectNode settings =
-                    profiles.get(name) instanceof ObjectNode existing ? existing : MAPPER.createObjectNode();
-            entry.getValue()
-                    .startDir()
-                    .ifPresentOrElse(dir -> settings.put(KEY_START_DIR, dir), () -> settings.remove(KEY_START_DIR));
-            profiles.set(name, settings);
+            Optional<String> startDir = entry.getValue().startDir();
+            boolean objectOnDisk =
+                    onDisk.filter(p -> p.get(name) instanceof ObjectNode).isPresent();
+            if (startDir.isPresent() || objectOnDisk) {
+                changes.put(ConfigPath.of(KEY_PROFILES, name, KEY_START_DIR), startDir.map(JsonValue.Text::new));
+            } else {
+                changes.put(ConfigPath.of(KEY_PROFILES, name), Optional.of(new JsonValue.Obj(Map.of())));
+            }
         }
-        if (profiles.isEmpty()) {
-            root.remove(KEY_PROFILES);
-        } else {
-            root.set(KEY_PROFILES, profiles);
+        if (!anyLeft && root.has(KEY_PROFILES)) {
+            changes.keySet().removeIf(path -> path.keys().getFirst().equals(KEY_PROFILES));
+            changes.put(ConfigPath.of(KEY_PROFILES), Optional.empty());
         }
+        return changes;
     }
 
-    private Result<Path, ConfigError> write(ObjectNode root) {
+    private Result<Path, ConfigError> write(String text) {
         try {
-            JsonFiles.writeAtomically(file, WRITER.writeValueAsBytes(root));
+            JsonFiles.writeAtomically(file, text.getBytes(StandardCharsets.UTF_8));
             return Result.ok(file);
-        } catch (IOException | JacksonException e) {
+        } catch (IOException e) {
             return Result.err(new ConfigError.WriteFailed(file + ": " + e));
         }
     }

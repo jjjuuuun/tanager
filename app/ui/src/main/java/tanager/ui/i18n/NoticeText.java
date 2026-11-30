@@ -90,6 +90,7 @@ public final class NoticeText {
                     case CORRUPT_FILE -> t(Msg.CONFIG_KEEP_CORRUPT, detail);
                     case NEWER_VERSION -> t(Msg.CONFIG_KEEP_NEWER, detail);
                     case UNREADABLE_VERSION -> t(Msg.CONFIG_KEEP_UNREADABLE_VERSION, detail);
+                    case NOT_AN_OBJECT -> t(Msg.CONFIG_KEEP_NOT_AN_OBJECT, detail);
                 };
             case ConfigError.WriteFailed(String detail) -> t(Msg.CONFIG_WRITE_FAILED, detail);
         };
