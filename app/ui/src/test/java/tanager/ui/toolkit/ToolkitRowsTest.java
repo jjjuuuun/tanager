@@ -54,7 +54,7 @@ class ToolkitRowsTest {
     }
 
     @Test
-    @DisplayName("범위 배지: 이 프로젝트는 없음, USER 공통 · LOCAL 로컬 · PARENT 상위 · MANAGED 관리, 가려지면 가려짐")
+    @DisplayName("범위 배지: 이 프로젝트는 없음, USER 공통 · LOCAL 로컬 · PARENT 상위 · MANAGED 조직, 가려지면 가려짐")
     void scopeBadges() {
         // then
         assertThat(Badge.of(item(ToolkitKind.SKILL, "a", ToolkitScope.PROJECT))).isEqualTo(Badge.NONE);

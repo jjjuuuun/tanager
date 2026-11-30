@@ -118,7 +118,7 @@ class ToolkitDetailTest {
     }
 
     @Test
-    @DisplayName("가려졌는데 가린 항목이 없으면(관리형 설정이 막음) 그 이유를 보인다")
+    @DisplayName("가려졌는데 가린 항목이 없으면(조직 배포 설정이 막음) 그 이유를 보인다")
     void shadowedByPolicy() {
         // given
         ToolkitItem shadowed =

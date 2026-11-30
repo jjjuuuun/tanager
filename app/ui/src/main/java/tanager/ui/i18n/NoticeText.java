@@ -100,7 +100,8 @@ public final class NoticeText {
         return switch (warning) {
             case ConfigWarning.IgnoredValue(String key, ConfigWarning.IgnoredReason reason) ->
                 t(Msg.CONFIG_IGNORED, key, of(reason));
-            case ConfigWarning.NewerVersion(int found) -> t(Msg.CONFIG_NEWER_VERSION, found);
+            // 버전 번호는 사용자에게 뜻이 없어 화면에 쓰지 않는다(#269) — 로그(describe)에 남는다
+            case ConfigWarning.NewerVersion _ -> t(Msg.CONFIG_NEWER_VERSION);
             case ConfigWarning.OutOfRange(String key, String found, String used) ->
                 t(Msg.CONFIG_OUT_OF_RANGE, key, found, used);
         };
@@ -161,7 +162,7 @@ public final class NoticeText {
             case WorkspaceLoadNotice.PartDiscarded(String part, String _) ->
                 t(WINDOW_PART.equals(part) ? Msg.WORKSPACE_WINDOW_DISCARDED : Msg.WORKSPACE_DISCARDED);
             case WorkspaceLoadNotice.PanesDropped(int count) -> t(Msg.WORKSPACE_PANES_DROPPED, count);
-            case WorkspaceLoadNotice.Migrated(long from, long _) -> t(Msg.WORKSPACE_MIGRATED, from);
+            case WorkspaceLoadNotice.Migrated _ -> t(Msg.WORKSPACE_MIGRATED);
         };
     }
 
@@ -171,7 +172,7 @@ public final class NoticeText {
                 kept.map(name -> t(Msg.HISTORY_RECOVERED_KEPT, name)).orElseGet(() -> t(Msg.HISTORY_RECOVERED));
             case HistoryLoadNotice.CorruptMovedAside(String movedTo) -> t(Msg.HISTORY_CORRUPT_MOVED, movedTo);
             case HistoryLoadNotice.EntriesSkipped(int count) -> t(Msg.HISTORY_ENTRIES_SKIPPED, count);
-            case HistoryLoadNotice.NewerSchema(long version) -> t(Msg.HISTORY_NEWER_SCHEMA, version);
+            case HistoryLoadNotice.NewerSchema _ -> t(Msg.HISTORY_NEWER_SCHEMA);
             case HistoryLoadNotice.LockUnavailable(String detail) -> t(Msg.HISTORY_LOCK_UNAVAILABLE, detail);
             case HistoryLoadNotice.LockedByOtherInstance() -> t(Msg.HISTORY_LOCKED_BY_OTHER);
         };
