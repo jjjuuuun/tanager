@@ -34,6 +34,7 @@ import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.domain.toolkit.ToolkitView;
 import tanager.domain.toolkit.ToolkitWarning;
+import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitController.ToolkitScreen;
@@ -365,5 +366,126 @@ class ToolkitPanelTest {
 
         // then
         assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "deploy");
+    }
+
+    /** 누른 동작을 적고 {@link #typeable} 로 "터미널에 입력"을 켜고 끄는 동작. */
+    private static final class RecordingActions implements ToolkitActions {
+        final List<String> calls = new ArrayList<>();
+        boolean typeable = true;
+
+        @Override
+        public boolean canType(ToolkitItem item) {
+            return typeable;
+        }
+
+        @Override
+        public void typeIntoTerminal(ToolkitItem item) {
+            calls.add("type " + item.name());
+        }
+
+        @Override
+        public void openFile(ToolkitItem item) {
+            calls.add("open " + item.name());
+        }
+
+        @Override
+        public void copyPath(ToolkitItem item) {
+            calls.add("copy " + item.name());
+        }
+    }
+
+    private ToolkitPanel withOpenSkill(RecordingActions actions, ToolkitItem skill) {
+        ToolkitPanel panel = panel(Set.of());
+        onEdt(() -> {
+            panel.show(loaded(new ToolkitView(WORK, List.of(skill), List.of())));
+            panel.actions(actions);
+            panel.clickItem(skill);
+            return null;
+        });
+        return panel;
+    }
+
+    @Test
+    @DisplayName("동작을 붙이면 세 버튼이 켜지고 누르면 그 항목으로 부른다(#218)")
+    void actionButtonsCallActions() {
+        // given
+        RecordingActions actions = new RecordingActions();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withOpenSkill(actions, tdd);
+
+        // when
+        onEdt(() -> {
+            panel.clickAction(Msg.TOOLKIT_ACTION_TYPE_LONG.text("tdd"));
+            panel.clickAction(Msg.TOOLKIT_ACTION_OPEN.text());
+            panel.clickAction(Msg.TOOLKIT_ACTION_COPY.text());
+            return null;
+        });
+
+        // then
+        assertThat(actions.calls).containsExactly("type tdd", "open tdd", "copy tdd");
+    }
+
+    @Test
+    @DisplayName("포커스 창의 셸이 끝나 입력할 수 없으면 '터미널에 입력'만 꺼지고, 알리면 다시 켜진다(#218)")
+    void typeButtonFollowsCanType() {
+        // given
+        RecordingActions actions = new RecordingActions();
+        actions.typeable = false;
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withOpenSkill(actions, tdd);
+
+        // then
+        assertThat(onEdt(() -> panel.actionEnabled(Msg.TOOLKIT_ACTION_TYPE_LONG.text("tdd"))))
+                .isFalse();
+        assertThat(onEdt(() -> panel.actionEnabled(Msg.TOOLKIT_ACTION_OPEN.text())))
+                .isTrue();
+
+        // when
+        actions.typeable = true;
+        onEdt(() -> {
+            panel.actionsChanged();
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> panel.actionEnabled(Msg.TOOLKIT_ACTION_TYPE_LONG.text("tdd"))))
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("목록에서 Enter = 펼친 항목을 터미널에 입력, Ctrl+C = 경로 복사(FR-LAY-09, #218)")
+    void listKeysRunActions() {
+        // given
+        RecordingActions actions = new RecordingActions();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withOpenSkill(actions, tdd);
+
+        // when
+        onEdt(() -> {
+            panel.pressInList("ENTER");
+            panel.pressInList("ctrl C");
+            return null;
+        });
+
+        // then
+        assertThat(actions.calls).containsExactly("type tdd", "copy tdd");
+    }
+
+    @Test
+    @DisplayName("입력할 수 없으면 목록의 Enter 는 아무것도 하지 않는다(#218)")
+    void listEnterRespectsCanType() {
+        // given
+        RecordingActions actions = new RecordingActions();
+        actions.typeable = false;
+        ToolkitPanel panel = withOpenSkill(actions, item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT));
+
+        // when
+        onEdt(() -> {
+            panel.pressInList("ENTER");
+            return null;
+        });
+
+        // then
+        assertThat(actions.calls).isEmpty();
     }
 }

@@ -47,6 +47,7 @@ import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.StartedSession;
 import tanager.application.port.out.TerminalSize;
 import tanager.application.port.out.TerminalStream;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.Orientation;
 import tanager.domain.session.ShellProfile;
@@ -253,6 +254,28 @@ public final class PaneController {
         dispatch(new PaneEvent.CloseRequested());
         dispose();
         return exited;
+    }
+
+    /** 실행 중인 셸의 환경(도구함의 터미널에 입력, #218). 셸이 없거나 끝났으면 empty. EDT 에서 부른다. */
+    public Optional<ShellEnvironment> runningEnvironment() {
+        return state instanceof PaneState.Running running
+                ? Optional.of(running.session().session().profile().env())
+                : Optional.empty();
+    }
+
+    /**
+     * 셸 입력으로 {@code bytes} 를 보낸다(도구함의 터미널에 입력, #218). 쓰기는 입력 파이프가 차면 막힐 수 있어 {@code background} 에서 한다. 셸이 실행
+     * 중이 아니면 무시하고 false. EDT 에서 부른다.
+     */
+    public boolean send(byte[] bytes) {
+        Objects.requireNonNull(bytes, "bytes");
+        if (!(state instanceof PaneState.Running running)) {
+            return false;
+        }
+        TerminalStream stream = running.session().stream();
+        byte[] copy = bytes.clone();
+        background.execute(() -> stream.write(copy));
+        return true;
     }
 
     /** 사이드바의 재시작(#92): 끝난 창이면 Enter 와 같이 같은 경로에서 다시 띄운다. 다른 상태면 아무것도 하지 않는다. EDT 에서 부른다. */

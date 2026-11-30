@@ -24,6 +24,7 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
     private final List<Call> calls = new ArrayList<>();
     private final Map<WorkspacePath, CompletableFuture<ToolkitView>> pending = new HashMap<>();
     private final Map<SourceRef, Instant> modified = new HashMap<>();
+    private final Map<SourceRef, Path> hosts = new HashMap<>();
 
     @Override
     public CompletionStage<ToolkitView> query(WorkspacePath path, Freshness freshness) {
@@ -40,7 +41,7 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
 
     @Override
     public Optional<Path> hostFile(SourceRef source) {
-        return Optional.empty();
+        return Optional.ofNullable(hosts.get(source));
     }
 
     @Override
@@ -55,6 +56,11 @@ final class FakeToolkitQuery implements QueryToolkitUseCase {
 
     FakeToolkitQuery withModified(SourceRef source, Instant at) {
         modified.put(source, at);
+        return this;
+    }
+
+    FakeToolkitQuery withHost(SourceRef source, Path host) {
+        hosts.put(source, host);
         return this;
     }
 

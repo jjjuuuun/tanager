@@ -110,6 +110,42 @@ class PaneControllerTest {
     }
 
     @Test
+    @DisplayName("실행 중인 창에 send 하면 백그라운드에서 그 셸 스트림에 그 바이트를 쓰고, 셸 환경을 알린다(#218)")
+    void sendWritesToRunningStream() {
+        // given
+        startAndConnect();
+
+        // when
+        boolean sent = onEdt(() -> controller.send("/tdd ".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        drain();
+
+        // then
+        assertThat(sent).isTrue();
+        assertThat(sessions.streams.getFirst().written())
+                .extracting(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .containsExactly("/tdd ");
+        assertThat(onEdt(controller::runningEnvironment)).contains(PaneFixtures.CMD.env());
+    }
+
+    @Test
+    @DisplayName("셸이 끝난 창의 send 는 무시하고, 실행 중인 셸 환경이 없다(#218)")
+    void sendIgnoredAfterExit() {
+        // given
+        startAndConnect();
+        sessions.streams.getFirst().exit(0);
+        drain();
+
+        // when
+        boolean sent = onEdt(() -> controller.send("/tdd ".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        drain();
+
+        // then
+        assertThat(sent).isFalse();
+        assertThat(sessions.streams.getFirst().written()).isEmpty();
+        assertThat(onEdt(controller::runningEnvironment)).isEmpty();
+    }
+
+    @Test
     @DisplayName("사이드바의 재시작은 끝난 창에서 Enter 와 같이 끝난 세션으로 restart 를 부른다(#92)")
     void restartFromSidebarRestartsExitedSession() {
         // given

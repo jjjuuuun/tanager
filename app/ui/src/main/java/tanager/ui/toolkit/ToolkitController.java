@@ -60,6 +60,8 @@ public final class ToolkitController {
     private ToolkitScreen current = ToolkitScreen.NONE;
     // 조회마다 올린다 — 이전 조회의 진행 표시 타이머 · 응답을 가린다
     private long generation;
+    // 지금 읽는 중인 조회의 종류(읽는 중이 아니면 의미 없음)
+    private Freshness asking = Freshness.REUSE_IF_UNCHANGED;
 
     public ToolkitController(QueryToolkitUseCase query, Executor ui, Delay delay, Screen screen) {
         this.query = Objects.requireNonNull(query, "query");
@@ -73,9 +75,25 @@ public final class ToolkitController {
         ToolkitTarget.next(current.target(), signal).ifPresent(path -> ask(path, Freshness.REUSE_IF_UNCHANGED));
     }
 
-    /** 새로고침 · 다시 읽기: 지금 대상을 늘 다시 읽는다. 대상이 없으면 아무 일도 없다. */
+    /**
+     * 새로고침 · 다시 읽기: 지금 대상을 늘 다시 읽는다. 대상이 없거나 새로고침이 이미 읽는 중이면 아무 일도 없다(두 번 눌러도 조회는 하나).
+     */
     public void refresh() {
+        if (current.loading() && asking == Freshness.FORCE) {
+            return;
+        }
         current.target().ifPresent(path -> ask(path, Freshness.FORCE));
+    }
+
+    /**
+     * 대상은 그대로지만 파일이 바뀌었을 수 있다(창 포커스 · 메인 창 활성화, FR-TK-08). 지난 결과를 재사용해도 되게 다시 묻는다 — 공급자는 지문이 같으면
+     * 읽지 않는다. 대상이 없거나 이미 읽는 중이면 묻지 않는다.
+     */
+    public void recheck() {
+        if (current.loading()) {
+            return;
+        }
+        current.target().ifPresent(path -> ask(path, Freshness.REUSE_IF_UNCHANGED));
     }
 
     /** 지금 보이는 것. */
@@ -85,6 +103,7 @@ public final class ToolkitController {
 
     private void ask(WorkspacePath path, Freshness freshness) {
         long asked = ++generation;
+        asking = freshness;
         publish(new ToolkitScreen(Optional.of(path), current.view(), true, false));
         delay.after(Duration.ofMillis(PROGRESS_MILLIS), () -> {
             if (asked == generation && current.loading()) {
