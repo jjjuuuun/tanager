@@ -302,7 +302,7 @@ SettingsRegistry                       ← application 포트(읽기 전용 목�
   - 키 경로는 이름 조각의 목록으로 다룬다. `profiles` › `wsl:Ubuntu-24.04` › `startDir` 처럼 조각 안에 `.` 이 들어갈 수 있어서다. 점으로 이은 글자(`appearance.theme`)는 툴팁 · 찾기 · 문서용이다(ADR-0009 개정 #272).
 - 모듈이 섹션을 더하는 길: `SettingsContributor`(ServiceLoader) — 플랫폼 모듈은 셸 목록, toolkit 어댑터는 경로 키, 앞으로 새 AI 도구 · 알림 · 색 구성표 묶음도 같은 길.
 - 화면 글자는 Msg 키(labelKey · helpKey)로만 — `UiTextSourceTest` 규칙 그대로.
-- `terminal.colorScheme.dark` · `.light` 는 시안의 키 이름이다. 키 이름 · 기본값은 #274 에서 확정하고 SDD §9.3 에 더한다.
+- `terminal.colorScheme.dark` · `.light` 는 시안의 키 이름이다. #274 에서 이 이름 그대로 확정했다 — 기본 `soft-midnight` · `soft-paper`, 가져온 구성표는 앱 폴더 `schemes/<id>.json`(SDD §9.1 · §9.3).
 
 **토큰**
 - 새 색 토큰은 없다(§8.5 의 12개 그대로). 탭 줄 바탕에 별칭 하나를 더한다: `Tanager.tabRow.background` = 다크 `@sidebar`(`#181B23`) · 라이트 `@window`(`#F1EEE8`). `Tanager.tab.active` · `Tanager.search.background` 와 같은 방식이다.
