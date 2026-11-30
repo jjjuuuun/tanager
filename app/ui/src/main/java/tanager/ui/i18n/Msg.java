@@ -85,6 +85,7 @@ public enum Msg {
     TAB_SCROLL_LEFT("tab.scrollLeft"),
     TAB_SCROLL_RIGHT("tab.scrollRight"),
     TAB_RENAME_HINT("tab.renameHint"),
+    TITLE_SEARCH_PLACEHOLDER("titleSearch.placeholder"),
     KEYS_TABS_TITLE("keys.tabsTitle"),
     KEYS_TAB_NEIGHBORS("keys.tabNeighbors"),
     KEYS_TAB_SELECT("keys.tabSelect"),

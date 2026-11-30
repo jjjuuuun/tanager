@@ -150,6 +150,20 @@ public final class SidebarPanel {
         search.selectAll();
     }
 
+    /**
+     * 제목 표시줄 검색 상자가 넘긴 글자로 검색한다(#255). 빈 글자(누르기)면 {@link #focusSearch} 와 같고, 글자는 친 것처럼 고른 부분을 바꾸거나
+     * 커서 자리에 넣는다 — 그래서 누른 뒤의 첫 글자가 지난 검색어를 덮는다.
+     */
+    public void searchFor(String typed) {
+        Objects.requireNonNull(typed, "typed");
+        if (typed.isEmpty()) {
+            focusSearch();
+            return;
+        }
+        search.requestFocusInWindow();
+        search.replaceSelection(typed);
+    }
+
     /** 검색어가 빈 채로 Esc 를 누르면 부른다(터미널로 포커스, #85). */
     public void onLeave(Runnable action) {
         this.leave = Objects.requireNonNull(action, "action");

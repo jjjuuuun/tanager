@@ -1,6 +1,5 @@
 package tanager.ui;
 
-import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Desktop;
@@ -32,14 +31,12 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JMenu;
-import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
@@ -98,6 +95,8 @@ import tanager.ui.status.PrefixIndicator;
 import tanager.ui.status.ResourceStatus;
 import tanager.ui.tabs.TabBar;
 import tanager.ui.tabs.TabTitle;
+import tanager.ui.tabs.TitleBar;
+import tanager.ui.tabs.TitleSearch;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
@@ -120,9 +119,6 @@ final class MainWindow {
     private static final int MIN_WIDTH = 640;
     private static final int MIN_HEIGHT = 400;
     private static final int GAP = 6;
-    // 제목 표시줄(ADR-0006 개정 시안 A): 로고 칸 44(로고는 #114 가 채운다) · 창 버튼 앞에 늘 비워 두는 끌 곳 48
-    private static final int LOGO_SLOT = 44;
-    private static final int CAPTION_RESERVE = 48;
     private static final int STATUS_HEIGHT = 28;
     // 좁은 창에서도 상태줄 왼쪽(환경 · 경로)이 이만큼은 남게 리소스 항목을 숨긴다(#188)
     private static final int STATUS_LEFT_RESERVE = 200;
@@ -156,6 +152,8 @@ final class MainWindow {
     private final LayoutView layout;
     // 제목 표시줄 탭(#181). 작업 공간의 탭 목록을 그리기만 하고 바꾸는 일은 유스케이스로 한다
     private final TabBar tabBar;
+    // 제목 표시줄 검색 상자(#255). 사이드바 검색의 입구일 뿐 검색 로직은 사이드바 것이다
+    private final TitleSearch titleSearch;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final ToolkitPanel toolkitPanel;
@@ -224,6 +222,7 @@ final class MainWindow {
                 this::resizeTo,
                 new LayoutView.Drops(this::movePane, opener::openAt));
         this.tabBar = new TabBar(new Tabs(), motion);
+        this.titleSearch = new TitleSearch(this::searchFromTitle, keys.current());
         // 창 머리줄을 제목 표시줄의 탭 위에 놓으면 그 탭으로 옮긴다(FR-LAY-12)
         layout.dropOutside(new TabDrop());
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
@@ -254,7 +253,8 @@ final class MainWindow {
         frame.getContentPane().add(toolkitSlot.component(), BorderLayout.EAST);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
-        frame.setJMenuBar(titleBarTabs());
+        frame.setJMenuBar(new TitleBar(tabBar, titleSearch, settingsButton()).menuBar());
+        ((JComponent) frame.getContentPane()).setBorder(TitleBar.underline());
         frame.getContentPane().add(paneArea(), BorderLayout.CENTER);
         frame.getContentPane().add(statusBar(), BorderLayout.SOUTH);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -379,6 +379,7 @@ final class MainWindow {
         }
         statusLeft.setToolTipText(keysTooltip(keymap));
         settingsButton.setToolTipText(KeyHelp.withKey(keymap, Msg.SETTINGS_OPEN.text(), new KeyAction.OpenSettings()));
+        titleSearch.keysChanged(keymap);
         if (!problems.isEmpty()) {
             notify(problems.stream().map(KeyProblemText::of).toList());
         }
@@ -450,13 +451,19 @@ final class MainWindow {
                 toolkitSlot.toggle();
                 windowTracker.toolkitChanged();
             }
-            case KeyAction.SearchTree search -> {
-                sidebarSlot.show();
-                windowTracker.sidebarChanged();
-                sidebar.focusSearch();
-            }
+            case KeyAction.SearchTree search -> searchFromTitle("");
             case KeyAction.OpenSettings open -> openSettings();
         }
+    }
+
+    // Ctrl+Shift+F 와 제목 표시줄 검색 상자(#255): 사이드바를 보이고 그 검색 칸으로 포커스 · 친 글자를 넘긴다
+    private void searchFromTitle(String typed) {
+        if (closing) {
+            return;
+        }
+        sidebarSlot.show();
+        windowTracker.sidebarChanged();
+        sidebar.searchFor(typed);
     }
 
     // 파일 만들기 · Desktop.open 은 블로킹될 수 있어 백그라운드에서. 열지 못하면 경로를 알려 직접 열게 한다(FR-CFG-03)
@@ -880,27 +887,6 @@ final class MainWindow {
         public void end() {
             tabBar.endPaneHover();
         }
-    }
-
-    // FlatLaf 창 장식이 메뉴 막대를 제목 표시줄 안에 끼운다(ADR-0006 개정 시안 A): 로고 칸 · 탭 막대 · 빈 곳(창 끌기) · 설정 · 끌 곳 48.
-    // 탭이 넘치면 탭 막대만 줄어든다(‹ › 스크롤) — 설정 · 끌 곳 · 창 버튼은 가려지지 않는다
-    private JMenuBar titleBarTabs() {
-        JMenuBar bar = new JMenuBar();
-        bar.setOpaque(false);
-        bar.setBorder(new EmptyBorder(0, 0, 0, 0));
-        bar.add(captionSpace(LOGO_SLOT));
-        bar.add(tabBar.component());
-        bar.add(Box.createHorizontalGlue());
-        bar.add(settingsButton());
-        bar.add(captionSpace(CAPTION_RESERVE));
-        return bar;
-    }
-
-    // 창을 끌 수 있는 고정 폭 빈칸
-    private static JComponent captionSpace(int width) {
-        JComponent space = (JComponent) Box.createRigidArea(new Dimension(width, TabBar.HEIGHT));
-        space.putClientProperty(FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION, true);
-        return space;
     }
 
     // 설정 열기의 마우스 경로(FR-LAY-09 와 같은 원칙). 포커스를 받지 않아 눌러도 키보드 포커스가 터미널에 남는다
