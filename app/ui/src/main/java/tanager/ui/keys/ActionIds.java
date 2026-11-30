@@ -38,6 +38,13 @@ public final class ActionIds {
             case KeyAction.ToggleToolkit toggle -> "toolkit.toggle";
             case KeyAction.OpenSettings open -> "settings.open";
             case KeyAction.ChooseShell choose -> "shell.choose";
+            case KeyAction.OpenSettingsFile open -> "settings.openJson";
+            case KeyAction.OpenFolder open -> "folder.open";
+            case KeyAction.FontBigger bigger -> "font.bigger";
+            case KeyAction.FontSmaller smaller -> "font.smaller";
+            case KeyAction.FontReset reset -> "font.reset";
+            case KeyAction.CommandPalette palette -> "palette.open";
+            case KeyAction.ToggleStatusBar toggle -> "statusBar.toggle";
             case TabAction.New create -> "tab.new";
             case TabAction.Next next -> "tab.next";
             case TabAction.Previous previous -> "tab.prev";
@@ -71,6 +78,13 @@ public final class ActionIds {
         put(table, new KeyAction.ToggleToolkit());
         put(table, new KeyAction.OpenSettings());
         put(table, new KeyAction.ChooseShell());
+        put(table, new KeyAction.OpenSettingsFile());
+        put(table, new KeyAction.OpenFolder());
+        put(table, new KeyAction.FontBigger());
+        put(table, new KeyAction.FontSmaller());
+        put(table, new KeyAction.FontReset());
+        put(table, new KeyAction.CommandPalette());
+        put(table, new KeyAction.ToggleStatusBar());
         put(table, new TabAction.New());
         put(table, new TabAction.Next());
         put(table, new TabAction.Previous());

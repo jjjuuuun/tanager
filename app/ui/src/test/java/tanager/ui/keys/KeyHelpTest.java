@@ -51,6 +51,23 @@ class KeyHelpTest {
     }
 
     @Test
+    @DisplayName("창 구성 키(#273): 폴더에서 열기 · 글자 크게 · 작게 · 원래 크기 · 명령 팔레트 · 설정 파일 열기(키 없음 —)")
+    void chromeRows() {
+        // when
+        List<KeyHelp.Row> rows = KeyHelp.chromeRows(Keymap.defaults());
+
+        // then
+        assertThat(rows)
+                .containsExactly(
+                        new KeyHelp.Row("폴더에서 열기…", "Ctrl+Shift+O"),
+                        new KeyHelp.Row("글자 크게", "Ctrl+="),
+                        new KeyHelp.Row("글자 작게", "Ctrl+-"),
+                        new KeyHelp.Row("원래 크기", "Ctrl+0"),
+                        new KeyHelp.Row("명령 팔레트", "Ctrl+Shift+P"),
+                        new KeyHelp.Row("설정 파일 열기 (JSON)", "—"));
+    }
+
+    @Test
     @DisplayName("도움말은 실제로 쓰는 키를 보인다 — 재정의한 키, 묶을 수 없는 방향 키는 따로, 키를 잃은 동작은 —")
     void rowsFollowOverrides() {
         // given 줌이 포커스 왼쪽 키를 가져가고, 오른쪽 분할을 바꾼다

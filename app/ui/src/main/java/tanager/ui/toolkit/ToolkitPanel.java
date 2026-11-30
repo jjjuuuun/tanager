@@ -53,6 +53,8 @@ import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
 import tanager.domain.toolkit.ToolkitWarning;
+import tanager.ui.chrome.ChromeButton;
+import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
@@ -99,6 +101,10 @@ public final class ToolkitPanel {
     private final JLabel title = new JLabel(Msg.TOOLKIT_TITLE.text());
     private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, 14);
     private final JButton refresh = new JButton(refreshIcon);
+    // 패널 머리 » 접기(#273, ADR-0006 개정 창 구성 A "패널 접기 · 펴기")
+    private final ChromeButton collapse =
+            new ChromeButton(ChromeIcon.Shape.COLLAPSE_RIGHT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
+    private Runnable onCollapse = () -> {};
     private final ProgressLine progress = new ProgressLine();
     private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
     private final JTextField filter = new JTextField();
@@ -175,6 +181,16 @@ public final class ToolkitPanel {
         this.onRefresh = Objects.requireNonNull(action, "action");
     }
 
+    /** 패널 머리의 » 를 누르면 부른다(도구함 접기, #273). */
+    public void onCollapse(Runnable action) {
+        this.onCollapse = Objects.requireNonNull(action, "action");
+    }
+
+    /** 패널 머리의 » (테스트용). */
+    ChromeButton collapseButton() {
+        return collapse;
+    }
+
     /** 섹션을 접거나 폈을 때(저장할 때). */
     public void onCollapsedChanged(Runnable action) {
         this.onCollapsedChanged = Objects.requireNonNull(action, "action");
@@ -232,7 +248,13 @@ public final class ToolkitPanel {
         flat(refresh);
         refresh.setToolTipText(Msg.TOOLKIT_REFRESH.text());
         refresh.addActionListener(e -> onRefresh.run());
-        header.add(refresh, BorderLayout.EAST);
+        collapse.setToolTipText(Msg.PANEL_COLLAPSE.text());
+        collapse.addActionListener(e -> onCollapse.run());
+        JPanel buttons = new JPanel(new java.awt.GridBagLayout());
+        buttons.setOpaque(false);
+        buttons.add(refresh);
+        buttons.add(collapse);
+        header.add(buttons, BorderLayout.EAST);
         top.add(header);
         top.add(progress);
         chips.setOpaque(false);

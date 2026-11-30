@@ -8,7 +8,14 @@ public sealed interface KeyAction
                 KeyAction.SearchTree,
                 KeyAction.ToggleToolkit,
                 KeyAction.OpenSettings,
-                KeyAction.ChooseShell {
+                KeyAction.ChooseShell,
+                KeyAction.OpenSettingsFile,
+                KeyAction.OpenFolder,
+                KeyAction.FontBigger,
+                KeyAction.FontSmaller,
+                KeyAction.FontReset,
+                KeyAction.CommandPalette,
+                KeyAction.ToggleStatusBar {
 
     /** 사이드바 보이기 · 숨기기(FR-UI-04). */
     record ToggleSidebar() implements KeyAction {}
@@ -19,9 +26,29 @@ public sealed interface KeyAction
     /** 도구함 패널 보이기 · 숨기기(FR-UI-04, #217). */
     record ToggleToolkit() implements KeyAction {}
 
-    /** 설정 파일을 OS 기본 편집기로 연다(FR-CFG-03). */
+    /** 설정을 연다(FR-CFG-03). 설정 창(#274)이 들어올 때까지는 설정 파일을 OS 기본 편집기로 연다. */
     record OpenSettings() implements KeyAction {}
 
     /** 셸을 골라 새 탭 · 분할로 열거나 포커스 창의 셸을 바꾸는 메뉴를 연다(#270). */
     record ChooseShell() implements KeyAction {}
+    /** 설정 파일(config.json)을 OS 기본 편집기로 연다(#273). 기본 키가 없다. */
+    record OpenSettingsFile() implements KeyAction {}
+
+    /** 폴더에서 열기(#273): 가운데 찾기 상자로 가서 고른 폴더를 연다. */
+    record OpenFolder() implements KeyAction {}
+
+    /** 터미널 글자 1pt 크게(임시 배율, #273). */
+    record FontBigger() implements KeyAction {}
+
+    /** 터미널 글자 1pt 작게(임시 배율, #273). */
+    record FontSmaller() implements KeyAction {}
+
+    /** 터미널 글자 원래 크기(설정 값, #273). */
+    record FontReset() implements KeyAction {}
+
+    /** 명령 팔레트(#275): 가운데 찾기 상자를 {@code >} 로 연다. */
+    record CommandPalette() implements KeyAction {}
+
+    /** 상태줄 보이기 · 숨기기(#273). 기본 키가 없다. */
+    record ToggleStatusBar() implements KeyAction {}
 }

@@ -510,15 +510,15 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>폴더 찾기 (제목 표시줄 가운데 찾기 상자, #255 · 창 구성 A — 사이드바에는 찾기 칸이 없다)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td><td>—</td></tr>
 <tr><td>명령 팔레트 (찾기 상자를 <code>&gt;</code> 를 넣은 채 연다, #275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td><kbd>:</kbd></td></tr>
 <tr><td>설정 창 (#274 — 지금은 config.json 을 연다)</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td>—</td></tr>
-<tr><td>폴더에서 열기… (#273)</td><td><kbd>Ctrl</kbd>+<kbd>O</kbd> ✱</td><td>—</td></tr>
+<tr><td>폴더에서 열기… (가운데 찾기 상자로 가서 고른 폴더를 연다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> ✱</td><td>—</td></tr>
 <tr><td>터미널 글자 크게 / 작게 / 원래 크기 (임시 배율 — 설정의 <code>terminal.size</code> 는 바꾸지 않는다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>—</td></tr>
 </table></div>
 <p class="small muted">셸·에디터가 쓰는 키(<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd> 등)는 기본 바인딩에 쓰지 않는다. 설정에서 바꿀 때 충돌을 검사한다(FR-CFG-01).</p>
-<p class="small muted">✱ <kbd>Ctrl</kbd>+<kbd>O</kbd> 는 nano 의 저장(Write Out) · readline 의 <code>operate-and-get-next</code> 와 겹쳐 위 원칙과 부딪힌다. 시안(ADR-0006 개정 창 구성 A)의 값이고, #273 에서 기본 키를 넣기 전에 다시 확인한다(대안 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>).</p>
+<p class="small muted">✱ 시안(ADR-0006 개정 창 구성 A)의 <kbd>Ctrl</kbd>+<kbd>O</kbd> 는 nano 의 저장(Write Out) · readline 의 <code>operate-and-get-next</code> 와 겹쳐 위 원칙과 부딪힌다. 그래서 기본 키는 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> 다(#277 리뷰 결정, #273). <kbd>Ctrl</kbd>+<kbd>O</kbd> 는 셸에 남긴다.</p>
 <p class="small muted">메뉴 막대(창 구성 A, #273): <kbd>Alt</kbd> 를 다른 키 없이 눌렀다 떼면 메뉴 막대에 포커스가 가고, 밑줄 글자 <kbd>F</kbd> 파일 · <kbd>E</kbd> 편집 · <kbd>V</kbd> 보기 · <kbd>T</kbd> 터미널 · <kbd>H</kbd> 도움말로 연다. <kbd>Alt</kbd>+<kbd>F</kbd> 처럼 <kbd>Alt</kbd> 와 함께 누른 키는 메뉴를 열지 않고 셸로 간다(readline 의 <kbd>Alt</kbd>+<kbd>F</kbd> · <kbd>B</kbd> 단어 이동).</p>
 <p class="small muted">레이아웃 키는 메인 창이 터미널보다 먼저 가로챈다(#148). 그래서 셸이 같은 키를 써도(readline 의 <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> 단어 이동 등) <b>레이아웃 키가 우선</b>하고 셸에는 가지 않는다. 가로챈 키가 만드는 글자도 셸로 보내지 않는다. 수식키는 정확히 같아야 한다 — AltGr(Windows 는 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>)로 치는 글자는 셸로 간다. 키 목록은 상태줄 왼쪽 툴팁에 보인다.</p>
 <h4>동작 id 와 재정의 (FR-CFG-01, #183)</h4>
-<p>config.json 의 <code>keys.bindings</code> 는 아래 동작 id → 키 원문(<code>KeyStroke.getKeyStroke</code> 형식, 예 <code>"alt shift EQUALS"</code> · <code>"ctrl shift D"</code>. 대소문자는 가리지 않는다)이다. id 는 바꾸지 않는다 — 바꾸면 사용자의 설정이 깨진다. 탭 동작 <code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code> · <code>tab.select1…10</code> 은 탭 막대(#181)가 더한다. 명령 팔레트 · 폴더에서 열기 · 글자 배율의 동작 id 는 그 기능(#275 · #273)이 더한다.</p>
+<p>config.json 의 <code>keys.bindings</code> 는 아래 동작 id → 키 원문(<code>KeyStroke.getKeyStroke</code> 형식, 예 <code>"alt shift EQUALS"</code> · <code>"ctrl shift D"</code>. 대소문자는 가리지 않는다)이다. id 는 바꾸지 않는다 — 바꾸면 사용자의 설정이 깨진다. 탭 동작 <code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code> · <code>tab.select1…10</code> 은 탭 막대(#181)가 더한다. 창 구성 A(#273)의 동작 id 는 아래 표 끝에 있다.</p>
 <div class="tbl-wrap"><table>
 <tr><th>동작 id</th><th>동작</th><th>기본 키</th></tr>
 <tr><td><code>pane.splitRight</code> · <code>pane.splitDown</code></td><td>오른쪽 · 아래로 분할</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> · <kbd>-</kbd></td></tr>
@@ -533,6 +533,10 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td><code>settings.open</code></td><td>설정 <b>창</b> 열기(#274, 이미 열려 있으면 앞으로). 레일 ⚙ 메뉴 · 파일 메뉴의 "설정"도 같다. <b>뜻이 바뀐다</b> — #274 전까지는 설정 파일을 OS 기본 편집기로 열었다(FR-CFG-03). id 와 키는 그대로라 재정의는 깨지지 않는다</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td></tr>
 <tr><td><code>settings.openJson</code></td><td>설정 파일(config.json)을 OS 기본 편집기로 열기 — 예전 <code>settings.open</code> 의 동작(#274). 설정 창 왼쪽 아래 링크 · 레일 ⚙ 메뉴 · 파일 메뉴의 "설정 파일 열기 (JSON)"도 같다</td><td>없음</td></tr>
 <tr><td><code>shell.choose</code></td><td>셸 고르기 팝업(#270): 새 탭에 · 오른쪽에 · 아래에 ▸ 셸, 다른 셸로 다시 열기 ▸, 기본 셸로 지정 ▸. 대상은 포커스 창이다. 창 머리줄 우클릭 메뉴에도 같은 항목이 있다</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td></tr>
+<tr><td><code>folder.open</code></td><td>폴더에서 열기 — 가운데 찾기 상자로 간다(#273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td></tr>
+<tr><td><code>font.bigger</code> · <code>font.smaller</code> · <code>font.reset</code></td><td>터미널 글자 1pt 크게 · 작게 · 원래 크기(임시 배율, 설정의 <code>terminal.size</code> 는 그대로, 8~32pt 안, #273)</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> · <kbd>Ctrl</kbd>+<kbd>-</kbd> · <kbd>Ctrl</kbd>+<kbd>0</kbd></td></tr>
+<tr><td><code>palette.open</code></td><td>명령 팔레트 — 가운데 찾기 상자를 <code>&gt;</code> 로 연다(목록은 #275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td></tr>
+<tr><td><code>statusBar.toggle</code></td><td>상태줄 보이기 · 숨기기(보기 메뉴, 저장하지 않음, #273)</td><td>없음</td></tr>
 </table></div>
 <ul class="small">
 <li><b>재정의가 기본값을 이긴다.</b> 다른 동작의 기본 키를 가져가면 그 동작은 키가 없어지고 <code>Unbound</code> 로 알린다. 그래서 두 동작의 키를 맞바꿀 수 있다(경고 없음).</li>

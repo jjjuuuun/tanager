@@ -835,6 +835,76 @@ class PaneControllerTest {
     }
 
     @Test
+    @DisplayName("머리줄 ⋯ 를 누르면 그 버튼 아래에 이 창의 메뉴를 연다 — 툴팁 '더 보기', 포커스는 받지 않는다(#273)")
+    void moreButtonOpensMenu() {
+        // when
+        onEdt(() -> {
+            controller.moreButton().doClick();
+            return null;
+        });
+
+        // then
+        assertThat(host.menus).containsExactly(Optional.empty());
+        assertThat(host.menuInvokers).containsExactly(onEdt(controller::moreButton));
+        assertThat(onEdt(() -> controller.moreButton().getToolTipText())).isEqualTo("더 보기");
+        assertThat(onEdt(() -> controller.moreButton().isFocusable())).isFalse();
+    }
+
+    @Test
+    @DisplayName("포커스 창이 아니면 분할 · 줌 버튼을 숨기고 ⋯ · × 만 — 마우스를 머리줄에 올리면 다시 보인다(#273)")
+    void unfocusedPaneShowsOnlyMoreAndClose() {
+        // given
+        host.focused = false;
+
+        // when
+        onEdt(() -> {
+            controller.workspaceFocusChanged();
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.ROW))
+                        .isVisible()))
+                .isFalse();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Zoom()).isVisible()))
+                .isFalse();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Close()).isVisible()))
+                .isTrue();
+        assertThat(onEdt(() -> controller.moreButton().isVisible())).isTrue();
+
+        // when: 마우스를 머리줄에 올린다
+        onEdt(() -> {
+            JComponent header = controller.header();
+            header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_ENTERED, 0, 0, 5, 5, 0, false));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.ROW))
+                        .isVisible()))
+                .isTrue();
+        assertThat(onEdt(() -> controller.headerButton(new LayoutAction.Zoom()).isVisible()))
+                .isTrue();
+
+        // when: 포커스 창이 된다
+        host.focused = true;
+        onEdt(() -> {
+            JComponent header = controller.header();
+            header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_EXITED, 0, 0, -5, -5, 0, false));
+            controller.workspaceFocusChanged();
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller
+                        .headerButton(new LayoutAction.Split(Orientation.COLUMN))
+                        .isVisible()))
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("머리줄 더블클릭은 줌을 알린다, 한 번 클릭은 알리지 않는다(#149)")
     void headerDoubleClickRequestsZoom() {
         // when
@@ -1058,6 +1128,8 @@ class PaneControllerTest {
     }
 
     private static final class RecordingHost implements PaneController.Host {
+        volatile boolean focused = true;
+        final List<Component> menuInvokers = new CopyOnWriteArrayList<>();
         final AtomicInteger removed = new AtomicInteger();
         final AtomicInteger focusGained = new AtomicInteger();
         final List<LayoutAction> layout = new CopyOnWriteArrayList<>();
@@ -1071,6 +1143,12 @@ class PaneControllerTest {
         @Override
         public void menuRequested(Optional<ShellProfile> shell, Component invoker, int x, int y) {
             menus.add(shell);
+            menuInvokers.add(invoker);
+        }
+
+        @Override
+        public boolean focused() {
+            return focused;
         }
 
         @Override
