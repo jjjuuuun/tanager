@@ -43,6 +43,8 @@ PowerShell 7(`pwsh`)과 사용자 정의 셸 프로파일은 일부러 지원 �
 
 아직 코드 서명이 없어 Windows SmartScreen 경고가 뜰 수 있습니다. **추가 정보 → 실행**을 누르세요.
 
+v0.4.0 다음 릴리스부터는 파일들의 SHA-256 체크섬 `SHA256SUMS.txt` 도 함께 올립니다. 받은 파일이 릴리스와 같은지 보려면 PowerShell 에서 `Get-FileHash <파일> -Algorithm SHA256` 을 실행해 그 파일의 줄과 해시를 비교하거나(대소문자는 상관없음), 내려받은 폴더에서 `sha256sum -c SHA256SUMS.txt` 를 실행합니다(WSL · Git Bash).
+
 ## 사용 방법
 
 ### v0.4.0 에서 되는 것
