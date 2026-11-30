@@ -8,6 +8,8 @@ import java.awt.Insets;
 import java.awt.KeyEventDispatcher;
 import java.awt.KeyboardFocusManager;
 import java.awt.Point;
+import java.awt.Toolkit;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
@@ -58,6 +60,7 @@ import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.Subscription;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
 import tanager.domain.layout.Ratio;
@@ -101,6 +104,7 @@ import tanager.ui.tabs.TitleSearch;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
+import tanager.ui.toolkit.ToolkitCommands;
 import tanager.ui.toolkit.ToolkitController;
 import tanager.ui.toolkit.ToolkitPanel;
 import tanager.ui.toolkit.ToolkitSection;
@@ -253,6 +257,16 @@ final class MainWindow {
         Coalescer.Timer timer = Coalescer.Timer.swing();
         this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
         toolkitPanel.onRefresh(toolkit::refresh);
+        // 동작 버튼(#218): 입력은 포커스 창으로, 열기는 OS 기본 편집기로(설정 열기와 같은 방식), 복사는 클립보드로
+        toolkitPanel.actions(new ToolkitCommands(
+                toolkitQuery,
+                () -> toolkit.current().view(),
+                new FocusedTerminal(),
+                MainWindow::openWithDesktop,
+                text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null),
+                background,
+                ui,
+                this::notify));
         sidebar.onSelect(path -> toolkit.signal(new ToolkitTarget.Signal.Selected(path)));
         this.toolkitSlot = new ToolkitSlot(toolkitPanel.component(), motion, window.toolkit());
         frame.getContentPane().add(toolkitSlot.component(), BorderLayout.EAST);
@@ -274,6 +288,8 @@ final class MainWindow {
             public void windowActivated(WindowEvent e) {
                 missingPaths.windowActivated();
                 conversations.refresh();
+                // 다른 편집기에서 스킬 · 설정을 고쳤을 수 있다(FR-TK-08) — 지문이 같으면 공급자는 다시 읽지 않는다
+                toolkit.recheck();
             }
         });
         // 최소 크기를 먼저 정해야 저장된 자리가 그보다 작을 때 늘려 놓는다
@@ -365,6 +381,9 @@ final class MainWindow {
         refreshTabs();
         if (focusMoved) {
             toolkit.signal(new ToolkitTarget.Signal.Focused(cwdOf(next.tab().focused())));
+            // 같은 대상이면 위 신호는 묻지 않는다 — 포커스 때 다시 읽기(FR-TK-08). 대상이 바뀌어 읽는 중이면 겹쳐 묻지 않는다
+            toolkit.recheck();
+            toolkitPanel.actionsChanged();
         }
     }
 
@@ -480,6 +499,14 @@ final class MainWindow {
                     error -> Optional.of(Msg.SETTINGS_FILE_FAILED.text(NoticeText.DEFAULT.of(error))));
             problem.ifPresent(message -> ui.execute(() -> notify(List.of(message))));
         });
+    }
+
+    // 도구함 원본 열기(#218). 실패는 ToolkitCommands 가 경로와 함께 알린다
+    private static void openWithDesktop(Path file) throws IOException {
+        if (!Desktop.isDesktopSupported() || !Desktop.getDesktop().isSupported(Desktop.Action.OPEN)) {
+            throw new IOException("이 OS 에서 파일을 열 수 없다");
+        }
+        Desktop.getDesktop().open(file.toFile());
     }
 
     private static Optional<String> open(Path file) {
@@ -726,6 +753,8 @@ final class MainWindow {
             views.put(id, new View(tabTitle, status));
             if (workspace.tab().focused().equals(id)) {
                 showStatusOf(id);
+                // 포커스 창의 셸이 뜨거나 끝났을 수 있다 — "터미널에 입력"을 켜고 끈다(#218)
+                toolkitPanel.actionsChanged();
             }
             // 숨은 탭의 포커스 창도 그 탭 이름이다
             refreshTabs();
@@ -771,6 +800,28 @@ final class MainWindow {
         public void focusGained() {
             if (!closing && !workspace.tab().focused().equals(id) && panes.containsKey(id)) {
                 commands.focus().focus(id);
+            }
+        }
+    }
+
+    /** 도구함의 "터미널에 입력"이 보낼 곳 — 부를 때마다 지금 포커스 창이다(#218). */
+    private final class FocusedTerminal implements ToolkitCommands.Terminal {
+        @Override
+        public Optional<ShellEnvironment> running() {
+            return closing ? Optional.empty() : focused().runningEnvironment();
+        }
+
+        @Override
+        public void send(byte[] bytes) {
+            if (!closing) {
+                focused().send(bytes);
+            }
+        }
+
+        @Override
+        public void focus() {
+            if (!closing) {
+                focused().focus();
             }
         }
     }

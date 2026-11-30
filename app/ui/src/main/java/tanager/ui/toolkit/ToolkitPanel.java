@@ -86,6 +86,8 @@ public final class ToolkitPanel {
     private static final int SPIN_MILLIS = 50;
     private static final float SMALL_FONT = 12f;
     private static final String FOCUS_FILTER = "tanager.toolkit.focusFilter";
+    private static final String TYPE_EXPANDED = "tanager.toolkit.typeExpanded";
+    private static final String COPY_EXPANDED = "tanager.toolkit.copyExpanded";
     // 줄 컴포넌트에 단 "흐리게 그림" 표시(테스트가 읽는다)
     private static final String MUTED_KEY = "tanager.toolkit.muted";
 
@@ -182,6 +184,15 @@ public final class ToolkitPanel {
     public void actions(ToolkitActions next) {
         this.actions = Objects.requireNonNull(next, "next");
         renderRows();
+    }
+
+    /**
+     * 동작을 할 수 있는지가 바뀌었을 수 있다(포커스 창 · 그 셸의 상태, #218). 펼친 상세가 있으면 버튼을 다시 그린다. EDT 에서 부른다.
+     */
+    public void actionsChanged() {
+        if (state.expanded().isPresent()) {
+            renderRows();
+        }
     }
 
     /** 접은 섹션(저장할 것). */
@@ -290,6 +301,26 @@ public final class ToolkitPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 focusFilter();
+            }
+        });
+        // 목록에 포커스가 있을 때만(FR-LAY-09): Enter = 펼친 항목을 터미널에 입력, Ctrl+C = 경로 복사. 터미널의 Ctrl+C 와 겹치지 않는다
+        rows.setFocusable(true);
+        rows.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), TYPE_EXPANDED);
+        rows.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
+                .put(KeyStroke.getKeyStroke(KeyEvent.VK_C, KeyEvent.CTRL_DOWN_MASK), COPY_EXPANDED);
+        rows.getActionMap().put(TYPE_EXPANDED, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                state.expanded().filter(actions::canType).ifPresent(actions::typeIntoTerminal);
+            }
+        });
+        rows.getActionMap().put(COPY_EXPANDED, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                if (actions != ToolkitActions.NONE) {
+                    state.expanded().ifPresent(actions::copyPath);
+                }
             }
         });
     }
@@ -465,6 +496,8 @@ public final class ToolkitPanel {
             @Override
             public void mouseClicked(MouseEvent e) {
                 toggleItem(item);
+                // 펼친 뒤 Enter · Ctrl+C 가 이 목록으로 오게
+                rows.requestFocusInWindow();
             }
         });
         return row;
@@ -533,7 +566,7 @@ public final class ToolkitPanel {
             type.putClientProperty(FlatClientProperties.BUTTON_TYPE, FlatClientProperties.BUTTON_TYPE_ROUND_RECT);
             Themed.foreground(type, ColorToken.ACCENT);
             type.setToolTipText(Msg.TOOLKIT_ACTION_TYPE_LONG.text(name));
-            type.setEnabled(enabled);
+            type.setEnabled(actions.canType(item));
             type.addActionListener(e -> actions.typeIntoTerminal(item));
             row.add(type);
         }
@@ -693,6 +726,39 @@ public final class ToolkitPanel {
 
     void clickItem(ToolkitItem item) {
         toggleItem(item);
+    }
+
+    /** 펼친 상세의 동작 버튼 중 툴팁이 {@code tooltip} 인 것을 누른다. */
+    void clickAction(String tooltip) {
+        actionButton(tooltip).doClick();
+    }
+
+    boolean actionEnabled(String tooltip) {
+        return actionButton(tooltip).isEnabled();
+    }
+
+    private JButton actionButton(String tooltip) {
+        List<JButton> found = new ArrayList<>();
+        openClip.ifPresent(clip -> collectButtons(clip, tooltip, found));
+        return found.stream().findFirst().orElseThrow(() -> new IllegalStateException("동작 버튼 없음: " + tooltip));
+    }
+
+    private static void collectButtons(Component component, String tooltip, List<JButton> out) {
+        if (component instanceof JButton button && tooltip.equals(button.getToolTipText())) {
+            out.add(button);
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                collectButtons(child, tooltip, out);
+            }
+        }
+    }
+
+    /** 목록에 포커스가 있을 때의 키 {@code key}(예 {@code "ENTER"}). */
+    void pressInList(String key) {
+        Object name =
+                rows.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(key));
+        rows.getActionMap().get(name).actionPerformed(null);
     }
 
     void typeFilter(String text) {

@@ -29,7 +29,7 @@ final class ToolkitWarnings {
     }
 
     // 사이드바 환경 노드와 같은 표기
-    private static String environment(ShellEnvironment env) {
+    static String environment(ShellEnvironment env) {
         return switch (env) {
             case ShellEnvironment.Wsl(String distro) -> "WSL · " + distro;
             case ShellEnvironment.Windows _ -> "Windows";

@@ -164,4 +164,61 @@ class ToolkitControllerTest {
         assertThat(last().progress()).isFalse();
         assertThat(last().view()).map(ToolkitView::path).contains(A);
     }
+
+    @Test
+    @DisplayName("같은 대상에서 창 포커스가 바뀌거나 메인 창이 활성화되면 지난 결과 재사용 조회가 한 번 간다(FR-TK-08)")
+    void recheckSameTargetQueriesOnceWithReuse() {
+        // given
+        controller.signal(new Signal.Selected(A));
+        query.complete(A, viewOf(A, "a"));
+
+        // when
+        controller.signal(new Signal.Focused(Optional.of(A)));
+        controller.recheck();
+
+        // then
+        assertThat(query.calls())
+                .containsExactly(
+                        new FakeToolkitQuery.Call(A, Freshness.REUSE_IF_UNCHANGED),
+                        new FakeToolkitQuery.Call(A, Freshness.REUSE_IF_UNCHANGED));
+    }
+
+    @Test
+    @DisplayName("다시 읽기는 조회 중이거나 대상이 없으면 묻지 않는다 — 대상이 바뀐 포커스 뒤에 겹쳐 묻지 않게")
+    void recheckSkipsWhileLoadingOrWithoutTarget() {
+        // when
+        controller.recheck();
+        controller.signal(new Signal.Focused(Optional.of(B)));
+        controller.recheck();
+
+        // then
+        assertThat(query.calls()).containsExactly(new FakeToolkitQuery.Call(B, Freshness.REUSE_IF_UNCHANGED));
+    }
+
+    @Test
+    @DisplayName("새로고침 중에 두 번 눌러도 조회는 하나이고, 읽는 동안 진행 표시다")
+    void refreshTwiceWhileLoadingQueriesOnce() {
+        // given
+        controller.signal(new Signal.Selected(A));
+        query.complete(A, viewOf(A, "a"));
+
+        // when
+        controller.refresh();
+        delay.advance(Duration.ofMillis(200));
+        controller.refresh();
+
+        // then
+        assertThat(query.calls())
+                .containsExactly(
+                        new FakeToolkitQuery.Call(A, Freshness.REUSE_IF_UNCHANGED),
+                        new FakeToolkitQuery.Call(A, Freshness.FORCE));
+        assertThat(last().progress()).isTrue();
+
+        // when
+        query.complete(A, viewOf(A, "a2"));
+        controller.refresh();
+
+        // then
+        assertThat(query.calls()).hasSize(3);
+    }
 }
