@@ -26,11 +26,12 @@ public sealed interface KeyAction
     /** 도구함 패널 보이기 · 숨기기(FR-UI-04, #217). */
     record ToggleToolkit() implements KeyAction {}
 
-    /** 설정을 연다(FR-CFG-03). 설정 창(#274)이 들어올 때까지는 설정 파일을 OS 기본 편집기로 연다. */
+    /** 설정 창을 연다 — 이미 열려 있으면 앞으로(#274). id 는 그대로 {@code settings.open} 이다. */
     record OpenSettings() implements KeyAction {}
 
     /** 셸을 골라 새 탭 · 분할로 열거나 포커스 창의 셸을 바꾸는 메뉴를 연다(#270). */
     record ChooseShell() implements KeyAction {}
+
     /** 설정 파일(config.json)을 OS 기본 편집기로 연다(#273). 기본 키가 없다. */
     record OpenSettingsFile() implements KeyAction {}
 

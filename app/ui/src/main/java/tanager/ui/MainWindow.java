@@ -66,8 +66,11 @@ import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.Subscription;
+import tanager.application.port.out.ThemeMode;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
@@ -208,6 +211,8 @@ final class MainWindow {
     private final Executor background;
     private final Measurement measurement;
     private boolean closing;
+    // 설정 창(#274). 조립 전에는 설정 파일을 연다 — 창이 붙으면 settingsWindow 가 바꾼다
+    private Runnable settingsWindowOpener = this::openSettingsFile;
 
     MainWindow(
             StartSessionUseCase sessions,
@@ -537,7 +542,7 @@ final class MainWindow {
     }
 
     // Ctrl+Shift+E: 사이드바 보이기 · 숨기기(밀어 넣고 빼는 전환, FR-UI-04), Ctrl+Shift+F: 사이드바 검색, Ctrl+Shift+K: 도구함 보이기 · 숨기기,
-    // Ctrl+,: 설정 열기(SDD §8.2 기본값)
+    // Ctrl+,: 설정 창 · settings.openJson: 설정 파일(SDD §8.2, #274)
     private void run(KeyAction action) {
         switch (action) {
             case LayoutAction layout -> run(layout);
@@ -547,7 +552,7 @@ final class MainWindow {
             case KeyAction.SearchTree search -> searchFromTitle("");
             case KeyAction.ChooseShell choose -> showShellPopup();
             case KeyAction.OpenSettings open -> openSettingsWindow();
-            case KeyAction.OpenSettingsFile open -> openSettings();
+            case KeyAction.OpenSettingsFile open -> openSettingsFile();
             // 폴더 고르기 창 대신 가운데 찾기 상자로 간다 — 고른 폴더는 Enter · 더블클릭으로 연다(#273)
             case KeyAction.OpenFolder open -> searchFromTitle("");
             case KeyAction.FontBigger bigger -> settings.zoomBigger();
@@ -609,9 +614,30 @@ final class MainWindow {
         LOG.log(System.Logger.Level.DEBUG, "명령 팔레트 입력 — 길이 {0}(목록은 아직 없다)", text.length());
     }
 
-    // 설정 창 자리(#274). 설정 창이 들어올 때까지는 설정 파일을 연다
-    private void openSettingsWindow() {
-        openSettings();
+    /**
+     * 설정 창을 연다(#274) — 이미 열려 있으면 앞으로. 설정으로 가는 길은 모두 여기로 온다: {@code Ctrl+,} · 파일 › 설정 · 레일 ⚙ › 설정 · 보기 › 색
+     * 구성표… · 탭 줄 ▾ 의 "기본 셸로 지정…". EDT 에서 부른다.
+     */
+    void openSettingsWindow() {
+        settingsWindowOpener.run();
+    }
+
+    // 보기 › 테마 ▸(#273): 설정 창과 같은 길로 appearance.theme 하나만 바로 쓴다(주석 유지, #272) — 반영은 SettingsChanged 로 온다
+    private void chooseTheme(ThemeMode mode) {
+        Map<ConfigPath, Optional<JsonValue>> change =
+                Map.of(ConfigPath.of("appearance", "theme"), Optional.of(new JsonValue.Text(mode.name())));
+        background.execute(() -> {
+            Result<SettingsUseCase.SettingsChange, ConfigError> written;
+            try {
+                written = settingsFile.change(change);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.ERROR, "테마를 쓰다 예외가 났다", e);
+                written = Result.err(new ConfigError.WriteFailed(e.toString()));
+            }
+            written.error()
+                    .map(error -> Msg.SETTINGS_WINDOW_SAVE_FAILED.text(NoticeText.DEFAULT.of(error)))
+                    .ifPresent(message -> ui.execute(() -> notify(List.of(message))));
+        });
     }
 
     private void menuKey(MenuKeys.Menu menu) {
@@ -649,8 +675,8 @@ final class MainWindow {
             case AppMenus.Command.Exit exit -> closeRequested();
             case AppMenus.Command.Copy copy -> focused().copy();
             case AppMenus.Command.Paste paste -> focused().paste();
-            // 테마 · 색 구성표는 설정 창(#274)이 바로 바꾼다. 그때까지는 설정 파일을 연다
-            case AppMenus.Command.Theme theme -> openSettingsWindow();
+            // 테마는 그 자리에서 바로 쓰고, 색 구성표는 설정 창(#274)에서 고른다
+            case AppMenus.Command.Theme(ThemeMode mode) -> chooseTheme(mode);
             case AppMenus.Command.ColorSchemes schemes -> openSettingsWindow();
             case AppMenus.Command.ShowKeys show -> showKeys();
             case AppMenus.Command.About about -> about();
@@ -773,8 +799,21 @@ final class MainWindow {
         sidebar.searchFor(typed);
     }
 
-    // 파일 만들기 · Desktop.open 은 블로킹될 수 있어 백그라운드에서. 열지 못하면 경로를 알려 직접 열게 한다(FR-CFG-03)
-    private void openSettings() {
+    /** {@link #openSettingsWindow()} 가 띄울 설정 창(#274). 조립 루트가 창을 만든 뒤 한 번 넣는다. EDT 에서 부른다. */
+    void settingsWindow(Runnable open) {
+        this.settingsWindowOpener = Objects.requireNonNull(open, "open");
+    }
+
+    /** 다른 창(설정 창)을 처음 띄울 때 기준으로 둘 메인 창. */
+    Component frame() {
+        return frame;
+    }
+
+    /**
+     * 설정 파일(config.json)을 OS 기본 편집기로 연다 — {@code settings.openJson} · 설정 창의 "설정 파일 열기 (JSON)"(#274). 파일 만들기 ·
+     * Desktop.open 은 블로킹될 수 있어 백그라운드에서. 열지 못하면 경로를 알려 직접 열게 한다(FR-CFG-03). EDT 에서 부른다.
+     */
+    void openSettingsFile() {
         background.execute(() -> {
             Result<Path, ConfigError> file = settingsFile.file();
             Optional<String> problem = file.fold(

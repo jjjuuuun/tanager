@@ -70,8 +70,10 @@ class PlainWordingTest {
     }
 
     @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = {"messages.properties", "messages_ko.properties"})
-    @DisplayName("두 번들의 화면 문구에 개발자 용어(schemaVersion · 상태 파일 · 거르기 · 공급자 등)가 없다")
+    @ValueSource(
+            strings = {"messages.properties", "messages_ko.properties", "settings.properties", "settings_ko.properties"
+            })
+    @DisplayName("화면 문구(설정 창 글자 포함, #274)에 개발자 용어(schemaVersion · 상태 파일 · 거르기 · 공급자 등)가 없다")
     void bundleValuesHaveNoJargon(String file) throws IOException {
         // given
         Properties bundle = load(file);

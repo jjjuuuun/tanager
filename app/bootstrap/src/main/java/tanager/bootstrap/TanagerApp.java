@@ -79,6 +79,8 @@ public final class TanagerApp {
                         PaneCommands.of(assembly.panes()),
                         assembly.panes(),
                         assembly.settings(),
+                        assembly.settingsRegistry(),
+                        assembly.colorSchemes(),
                         events,
                         assembly.resources(),
                         assembly.missingPaths(),
