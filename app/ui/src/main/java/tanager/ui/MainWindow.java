@@ -53,16 +53,19 @@ import tanager.application.port.in.OpenPaneUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
+import tanager.application.port.in.Reopened;
 import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
+import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.Subscription;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
+import tanager.domain.layout.Orientation;
 import tanager.domain.layout.Ratio;
 import tanager.domain.layout.SplitPath;
 import tanager.domain.session.ShellProfile;
@@ -90,6 +93,7 @@ import tanager.ui.layout.LayoutView;
 import tanager.ui.layout.PaneDiff;
 import tanager.ui.layout.PaneMenu;
 import tanager.ui.layout.PaneMinimum;
+import tanager.ui.layout.ShellMenu;
 import tanager.ui.measure.Measurement;
 import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Motion;
@@ -175,6 +179,8 @@ final class MainWindow {
     private final ListProfilesUseCase profiles;
     private final SettingsUseCase settingsFile;
     private final PaneCommands commands;
+    // 셸 골라 열기 · 다시 열기 · 기본 셸 지정(#270). 머리줄 메뉴와 Ctrl+Shift+Space 팝업이 같이 쓴다
+    private final ShellActions shellActions;
     private final TerminalSettings settings;
     private final Supplier<Motion> motion;
     private final Executor ui = SwingUtilities::invokeLater;
@@ -213,6 +219,7 @@ final class MainWindow {
         this.sessions = Objects.requireNonNull(sessions, "sessions");
         this.profiles = Objects.requireNonNull(profiles, "profiles");
         this.commands = Objects.requireNonNull(commands, "commands");
+        this.shellActions = new ShellActions(commands.shells(), background, ui, this::notify);
         this.settings = Objects.requireNonNull(settings, "settings");
         this.motion = Objects.requireNonNull(motion, "motion");
         this.background = Objects.requireNonNull(background, "background");
@@ -480,6 +487,7 @@ final class MainWindow {
             }
             case KeyAction.SearchTree search -> searchFromTitle("");
             case KeyAction.OpenSettings open -> openSettings();
+            case KeyAction.ChooseShell choose -> showShellPopup();
         }
     }
 
@@ -535,30 +543,41 @@ final class MainWindow {
         });
     }
 
-    // 머리줄 우클릭(#149): 셸 목록은 블로킹될 수 있어 백그라운드에서 읽고 EDT 에서 메뉴를 띄운다
+    // 머리줄 우클릭(#149): 셸 목록 · 기본 셸은 블로킹될 수 있어 백그라운드에서 읽고 EDT 에서 메뉴를 띄운다(#270)
     private void showMenu(PaneId id, Optional<ShellProfile> shell, Component invoker, int x, int y) {
-        background.execute(() -> {
-            List<ShellProfile> shells;
-            try {
-                shells = profiles.list();
-            } catch (RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "셸 목록을 읽지 못했다 — 다른 프로파일로 분할 없이 메뉴를 띄운다", e);
-                shells = List.of();
+        shellActions.choices(choices -> {
+            if (closing || !panes.containsKey(id) || !invoker.isShowing()) {
+                return;
             }
-            List<ShellProfile> found = shells;
-            ui.execute(() -> {
-                if (closing || !panes.containsKey(id) || !invoker.isShowing()) {
-                    return;
-                }
-                List<PaneMenu.Entry> entries = PaneMenu.entries(
-                        workspace.tab().root(), id, layout.area(), layout.gap(), shell, found, keys.current());
-                JPopupMenu menu = new JPopupMenu();
-                for (PaneMenu.Entry entry : entries) {
-                    menu.add(menuItem(id, entry));
-                }
-                menu.show(invoker, x, y);
-            });
+            List<PaneMenu.Entry> entries = PaneMenu.entries(
+                    workspace.tab().root(), id, layout.area(), layout.gap(), shell, choices, keys.current());
+            popup(id, entries).show(invoker, x, y);
         });
+    }
+
+    // Ctrl+Shift+Space(#270): 포커스 창 머리줄 아래에 셸 고르기 팝업 — 새 탭 · 분할 · 다시 열기 · 기본 셸 지정. 방향키로 고른다
+    private void showShellPopup() {
+        PaneId id = workspace.tab().focused();
+        PaneController pane = panes.get(id);
+        if (closing || pane == null) {
+            return;
+        }
+        Optional<ShellProfile> shell = pane.currentShell();
+        shellActions.choices(choices -> {
+            JComponent invoker = pane.component();
+            if (closing || !panes.containsKey(id) || !invoker.isShowing()) {
+                return;
+            }
+            popup(id, ShellMenu.popup(choices, shell)).show(invoker, GAP, PaneController.headerHeight());
+        });
+    }
+
+    private JPopupMenu popup(PaneId id, List<PaneMenu.Entry> entries) {
+        JPopupMenu menu = new JPopupMenu();
+        for (PaneMenu.Entry entry : entries) {
+            menu.add(menuItem(id, entry));
+        }
+        return menu;
     }
 
     private JMenuItem menuItem(PaneId id, PaneMenu.Entry entry) {
@@ -577,6 +596,14 @@ final class MainWindow {
                 }
                 yield sub;
             }
+            case PaneMenu.Group group -> {
+                JMenu sub = new JMenu(group.label());
+                sub.setEnabled(group.enabled());
+                for (PaneMenu.Submenu submenu : group.submenus()) {
+                    sub.add(menuItem(id, submenu));
+                }
+                yield sub;
+            }
         };
     }
 
@@ -585,9 +612,31 @@ final class MainWindow {
             case PaneMenu.Command.Act(LayoutAction action) ->
                 logFailure(commands.runOn(id, action, layout.area(), layout.gap()));
             case PaneMenu.Command.SplitBefore(var orientation) -> logFailure(commands.splitBefore(id, orientation));
-            case PaneMenu.Command.SplitWith(ShellProfile profile) -> logFailure(commands.splitWith(id, profile));
+            case PaneMenu.Command.OpenWith(OpenPlacement placement, ShellProfile shell) ->
+                openWith(id, placement, shell);
+            case PaneMenu.Command.ReopenWith(ShellProfile shell) ->
+                shellActions.reopen(id, shell, (pane, reopened) -> reopened(pane, shell, reopened));
+            case PaneMenu.Command.MakeDefault(ShellProfile shell) -> shellActions.makeDefault(shell);
+            case PaneMenu.Command.Nothing nothing -> {}
             case PaneMenu.Command.ToNewTab toNewTab ->
                 logFailure(commands.move().moveToNewTab(id));
+        }
+    }
+
+    // 셸 골라 열기(#270): 오른쪽 · 아래는 그 창 옆에 그 창의 경로를 바꿔, 새 탭은 그 셸의 시작 경로에서
+    private void openWith(PaneId id, OpenPlacement placement, ShellProfile shell) {
+        switch (placement) {
+            case RIGHT -> logFailure(commands.splitWith(id, Orientation.ROW, shell));
+            case DOWN -> logFailure(commands.splitWith(id, Orientation.COLUMN, shell));
+            case NEW_TAB -> shellActions.openTab(shell);
+        }
+    }
+
+    // 명세가 바뀐 창(#270): 그 창이 옛 셸을 닫고 새 명세의 경로에서 고른 셸을 띄운다. 그사이 닫힌 창이면 버린다
+    private void reopened(PaneId id, ShellProfile shell, Reopened reopened) {
+        PaneController pane = panes.get(id);
+        if (!closing && pane != null) {
+            pane.reopen(shell, reopened.spec().dir());
         }
     }
 

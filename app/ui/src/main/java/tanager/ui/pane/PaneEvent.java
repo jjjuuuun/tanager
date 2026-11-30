@@ -68,6 +68,15 @@ sealed interface PaneEvent {
         }
     }
 
+    /**
+     * 이 창을 다른 셸로 다시 연다(#270). 띄우는 중 · 닫힌 창은 받지 않는다. 실행 중이면 옛 셸을 닫고 {@code chosen} 을 띄운다.
+     */
+    record ReopenRequested(Attempt.Chosen chosen) implements PaneEvent {
+        public ReopenRequested {
+            Objects.requireNonNull(chosen, "chosen");
+        }
+    }
+
     /** 셸 통합이 이 창의 셸이 지금 있는 경로를 알렸다(#82). 실행 중인 창만 받아들인다. */
     record CwdReported(WorkspacePath path) implements PaneEvent {
         public CwdReported {

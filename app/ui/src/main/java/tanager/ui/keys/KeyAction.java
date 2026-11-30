@@ -7,7 +7,8 @@ public sealed interface KeyAction
                 KeyAction.ToggleSidebar,
                 KeyAction.SearchTree,
                 KeyAction.ToggleToolkit,
-                KeyAction.OpenSettings {
+                KeyAction.OpenSettings,
+                KeyAction.ChooseShell {
 
     /** 사이드바 보이기 · 숨기기(FR-UI-04). */
     record ToggleSidebar() implements KeyAction {}
@@ -20,4 +21,7 @@ public sealed interface KeyAction
 
     /** 설정 파일을 OS 기본 편집기로 연다(FR-CFG-03). */
     record OpenSettings() implements KeyAction {}
+
+    /** 셸을 골라 새 탭 · 분할로 열거나 포커스 창의 셸을 바꾸는 메뉴를 연다(#270). */
+    record ChooseShell() implements KeyAction {}
 }

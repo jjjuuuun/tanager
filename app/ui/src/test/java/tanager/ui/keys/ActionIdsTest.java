@@ -78,4 +78,12 @@ class ActionIdsTest {
         assertThat(ActionIds.actionOf("tab.select0")).isEmpty();
         assertThat(ActionIds.actionOf("tab.select11")).isEmpty();
     }
+
+    @Test
+    @DisplayName("셸 골라 열기 id(#270): shell.choose")
+    void chooseShellId() {
+        // then
+        assertThat(ActionIds.actionOf("shell.choose")).contains(new KeyAction.ChooseShell());
+        assertThat(ActionIds.idOf(new KeyAction.ChooseShell())).isEqualTo("shell.choose");
+    }
 }

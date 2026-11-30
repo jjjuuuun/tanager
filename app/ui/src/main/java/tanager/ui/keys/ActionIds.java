@@ -37,6 +37,7 @@ public final class ActionIds {
             case KeyAction.SearchTree search -> "tree.search";
             case KeyAction.ToggleToolkit toggle -> "toolkit.toggle";
             case KeyAction.OpenSettings open -> "settings.open";
+            case KeyAction.ChooseShell choose -> "shell.choose";
             case TabAction.New create -> "tab.new";
             case TabAction.Next next -> "tab.next";
             case TabAction.Previous previous -> "tab.prev";
@@ -69,6 +70,7 @@ public final class ActionIds {
         put(table, new KeyAction.SearchTree());
         put(table, new KeyAction.ToggleToolkit());
         put(table, new KeyAction.OpenSettings());
+        put(table, new KeyAction.ChooseShell());
         put(table, new TabAction.New());
         put(table, new TabAction.Next());
         put(table, new TabAction.Previous());

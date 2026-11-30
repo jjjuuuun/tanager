@@ -285,6 +285,24 @@ public final class PaneController {
         }
     }
 
+    /**
+     * 이 창을 {@code shell} 로 다시 연다(#270). 실행 중이면 옛 셸을 닫고, {@code dir}(그 셸의 환경 경로, 비면 그 셸의 시작 경로 → 홈)에서 새 위젯으로
+     * 띄운다. 기본 셸로 저장하지 않는다. 띄우는 중이거나 닫힌 창이면 아무것도 하지 않는다. EDT 에서 부른다.
+     */
+    public void reopen(ShellProfile shell, Optional<WorkspacePath> dir) {
+        dispatch(new PaneEvent.ReopenRequested(new Attempt.Chosen(shell, false, dir)));
+    }
+
+    /** 이 창의 셸(셸 고르기 팝업, #270). 모르면(선택 화면 · 기동 중) empty. EDT 에서 부른다. */
+    public Optional<ShellProfile> currentShell() {
+        return shell();
+    }
+
+    /** 머리줄 높이(px) — 머리줄 바로 아래에 팝업을 띄울 때 쓴다(#270). */
+    public static int headerHeight() {
+        return HEADER_HEIGHT;
+    }
+
     /** 지금 상태(테스트용). */
     PaneState state() {
         return state;
@@ -334,7 +352,7 @@ public final class PaneController {
         return Optional.ofNullable(headerButtons.get(action)).orElseThrow();
     }
 
-    // 메뉴의 "다른 프로파일로 분할" 후보를 정하려고 이 창의 셸을 알린다
+    // 메뉴의 다시 열기 · 기본 셸로 지정 대상을 정하려고 이 창의 셸을 알린다
     private Optional<ShellProfile> shell() {
         return switch (state) {
             case PaneState.Running running ->
@@ -462,9 +480,15 @@ public final class PaneController {
         widget.getTerminalPanel().setFocusable(true);
         widget.start();
         session.stream().start();
+        TerminalStream stream = session.stream();
         session.exited().whenComplete((exited, error) -> {
             if (exited != null) {
-                ui.execute(() -> dispatch(new PaneEvent.ShellExited(exited)));
+                ui.execute(() -> {
+                    // 다른 셸로 다시 연 뒤 옛 셸의 종료가 늦게 오면(ConPTY 는 닫은 뒤에도 끝나기까지 걸린다) 새 셸 창을 끝난 것으로 만들지 않는다
+                    if (!(state instanceof PaneState.Running running) || running.session().stream() == stream) {
+                        dispatch(new PaneEvent.ShellExited(exited));
+                    }
+                });
             } else {
                 LOG.log(System.Logger.Level.ERROR, "셸 종료를 받지 못했다", error);
             }
