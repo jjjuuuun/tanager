@@ -504,6 +504,29 @@ class SidebarPanelTest {
     }
 
     @Test
+    @DisplayName("폴더를 고르면 그 경로, 세션을 고르면 그 세션의 cwd 를 도구함 대상으로 알린다. cwd 모르는 세션 · 환경은 알리지 않는다(#217)")
+    void selectionReportsToolkitTarget() {
+        // given
+        live.set(List.of(RUNNING, EXITED));
+        SidebarPanel panel = expandedPanel(history("/home/me/a", "/home/me/b"));
+        List<WorkspacePath> targets = new ArrayList<>();
+
+        // when
+        onEdt(() -> {
+            panel.onSelect(targets::add);
+            JTree tree = panel.tree();
+            tree.setSelectionPath(pathOf(tree, "b"));
+            tree.setSelectionPath(pathOf(tree, SidebarText.session(RUNNING)));
+            tree.setSelectionPath(pathOf(tree, SidebarText.session(EXITED)));
+            tree.setSelectionPath(pathOf(tree, "WSL · Ubuntu"));
+            return null;
+        });
+
+        // then
+        assertThat(targets).containsExactly(wsl("/home/me/b"), wsl("/home/me/a"));
+    }
+
+    @Test
     @DisplayName("폴더를 한 번 누르면 아무것도 열지 않는다 — 여는 것은 더블클릭이다(#92)")
     void singleClickOnFolderDoesNotOpen() {
         // given

@@ -41,12 +41,13 @@ public final class KeyHelp {
                         arrows(keymap, LayoutAction.Swap::new, List.of(Direction.LEFT, Direction.RIGHT))));
     }
 
-    /** 레이아웃 밖의 키(사이드바 · 트리 검색 · 설정 열기)마다 한 줄. */
+    /** 레이아웃 밖의 키(사이드바 · 트리 검색 · 도구함 · 설정 열기)마다 한 줄. */
     public static List<Row> appRows(Keymap keymap) {
         Objects.requireNonNull(keymap, "keymap");
         return List.of(
                 new Row(Msg.KEYS_SIDEBAR_TOGGLE.text(), key(keymap, new KeyAction.ToggleSidebar())),
                 new Row(Msg.KEYS_TREE_SEARCH.text(), key(keymap, new KeyAction.SearchTree())),
+                new Row(Msg.KEYS_TOOLKIT_TOGGLE.text(), key(keymap, new KeyAction.ToggleToolkit())),
                 new Row(Msg.SETTINGS_OPEN.text(), key(keymap, new KeyAction.OpenSettings())));
     }
 

@@ -53,6 +53,7 @@ class ActionIdsTest {
         assertThat(ActionIds.actionOf("sidebar.toggle")).contains(new KeyAction.ToggleSidebar());
         assertThat(ActionIds.actionOf("tree.search")).contains(new KeyAction.SearchTree());
         assertThat(ActionIds.actionOf("settings.open")).contains(new KeyAction.OpenSettings());
+        assertThat(ActionIds.actionOf("toolkit.toggle")).contains(new KeyAction.ToggleToolkit());
     }
 
     @Test

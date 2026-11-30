@@ -407,7 +407,7 @@ final class Assembly {
         return missingPaths;
     }
 
-    /** 고른 폴더 · 세션의 도구함(FR-TK-01, #209). 패널은 후속 UI 이슈. */
+    /** 고른 폴더 · 세션의 도구함(FR-TK-01, #209). 도구함 패널(#217)이 쓴다. */
     QueryToolkitUseCase toolkit() {
         return toolkit;
     }

@@ -1,6 +1,7 @@
 package tanager.application.port.in;
 
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
@@ -8,6 +9,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.SourceRef;
+import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
 
 /** 한 경로의 도구함(FR-TK-01 · FR-TK-08 · NFR-07, SDD §8.1, ADR-0019). 도구함 패널이 쓴다. */
@@ -36,4 +38,17 @@ public interface QueryToolkitUseCase {
 
     /** 항목 원본을 OS 편집기로 열 경로(파일 열기, FR-TK-06). 순수 — 파일시스템을 보지 않는다. 열 수 없으면 empty. */
     Optional<Path> hostFile(SourceRef source);
+
+    /**
+     * 가려진 항목을 가린 항목(상세의 "가려짐", FR-TK-05, #217). 그 항목 공급자의 규칙 표(이름 공간 · 대소문자 무시 · 독점)로 {@code view} 에서
+     * 찾는다. 등록되지 않은 공급자면 같은 종류 · 이름으로 찾는다. 가려지지 않았거나 가린 항목이 없으면(독점 범위가 비어 막힘) empty. 순수 — EDT 에서
+     * 불러도 된다.
+     */
+    Optional<ToolkitItem> winnerOf(ToolkitView view, ToolkitItem shadowed);
+
+    /**
+     * 그 경로의 지난 읽기가 지문으로 적어 둔 원본 파일의 수정 시각(상세의 "수정", #217). 파일을 다시 보지 않는다 — 지문이 없거나 그 파일을 적지 않았으면
+     * empty. EDT 에서 불러도 된다.
+     */
+    Optional<Instant> modified(WorkspacePath path, SourceRef source);
 }

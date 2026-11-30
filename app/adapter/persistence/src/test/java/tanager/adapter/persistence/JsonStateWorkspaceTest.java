@@ -638,6 +638,67 @@ class JsonStateWorkspaceTest {
     }
 
     @Test
+    @DisplayName("toolkit.collapsed 는 접은 종류 섹션 id 목록이다 — 문자열이 아닌 원소 · 빈 글자 · 겹침은 버리고 알리지 않는다(#217)")
+    void readsToolkitCollapsed() throws IOException {
+        // given
+        write(
+                file(),
+                "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                        + " \"panes\": { \"p1\": {} } }, \"window\": { \"toolkit\": { \"width\": 320,"
+                        + " \"collapsed\": [\"MEMORY\", 3, \"\", \"MEMORY\", \"FUTURE\"] } } }");
+
+        // when
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        WindowState window = loaded.snapshot().orElseThrow().window();
+        assertThat(window.toolkit()).isEqualTo(new PanelState(true, 320));
+        assertThat(window.toolkitCollapsed()).containsExactly("MEMORY", "FUTURE");
+        assertThat(loaded.notices()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("toolkit.collapsed 가 배열이 아니면 없는 것으로 읽는다 — 창 상태는 버리지 않는다")
+    void toolkitCollapsedNotArray() throws IOException {
+        // given
+        write(
+                file(),
+                "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                        + " \"panes\": { \"p1\": {} } }, \"window\": { \"maximized\": true,"
+                        + " \"toolkit\": { \"collapsed\": \"MEMORY\" } } }");
+
+        // when
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        WindowState window = loaded.snapshot().orElseThrow().window();
+        assertThat(window.maximized()).isTrue();
+        assertThat(window.toolkitCollapsed()).isEmpty();
+        assertThat(loaded.notices()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("접은 섹션을 저장하면 toolkit 안에 collapsed 배열로 쓰고 다시 읽으면 같다. toolkit.tab 은 남는다")
+    void writesToolkitCollapsed() throws IOException {
+        // given
+        write(file(), fixture("v2.json"));
+        JsonStateRepository repository = repository();
+        WorkspaceSnapshot loaded = ok(repository.loadWorkspace()).snapshot().orElseThrow();
+        WindowState changed = loaded.window().withToolkitCollapsed(List.of("SKILL", "HOOK"));
+
+        // when
+        ok(repository.saveWorkspace(new WorkspaceSnapshot(loaded.workspace(), changed)));
+
+        // then
+        JsonNode toolkit = onDisk().get("window").get("toolkit");
+        assertThat(toolkit.get("collapsed")).isEqualTo(JSON.readTree("[\"SKILL\", \"HOOK\"]"));
+        assertThat(toolkit.get("tab").stringValue()).isEqualTo("SKILL");
+        repository.close();
+        assertThat(ok(repository().loadWorkspace()).snapshot().orElseThrow().window())
+                .isEqualTo(changed);
+    }
+
+    @Test
     @DisplayName("작업 공간 없이 window 만 있으면 스냅샷은 비지만, 이력을 저장해도 window 는 남는다")
     void windowWithoutWorkspaceSurvivesHistorySave() throws IOException {
         // given

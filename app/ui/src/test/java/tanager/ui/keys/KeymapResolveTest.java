@@ -48,6 +48,8 @@ class KeymapResolveTest {
         assertThat(keymap.actionFor(KeyEvent.VK_F, CTRL_SHIFT)).contains(new KeyAction.SearchTree());
         assertThat(keymap.actionFor(KeyEvent.VK_COMMA, CTRL_DOWN_MASK)).contains(new KeyAction.OpenSettings());
         assertThat(keymap.keyOf(new KeyAction.OpenSettings())).contains("Ctrl+,");
+        assertThat(keymap.actionFor(KeyEvent.VK_K, CTRL_SHIFT)).contains(new KeyAction.ToggleToolkit());
+        assertThat(keymap.keyOf(new KeyAction.ToggleToolkit())).contains("Ctrl+Shift+K");
     }
 
     @Test

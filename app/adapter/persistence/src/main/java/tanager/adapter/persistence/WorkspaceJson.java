@@ -64,6 +64,7 @@ final class WorkspaceJson {
     private static final String TOOLKIT = "toolkit";
     private static final String VISIBLE = "visible";
     private static final String WIDTH = "width";
+    private static final String COLLAPSED = "collapsed";
 
     private WorkspaceJson() {}
 
@@ -311,7 +312,23 @@ final class WorkspaceJson {
                 bounds.value().orElseThrow(),
                 maximized != null && maximized.booleanValue(),
                 sidebar.get(),
-                toolkit.get()));
+                toolkit.get(),
+                collapsed(window.get(TOOLKIT))));
+    }
+
+    // 도구함의 접은 종류 섹션 id(#217). 접기는 다시 하면 되는 화면 상태라 틀린 값은 창 상태를 버리지 않고 없는 것으로 읽는다 — 배열이 아니면 빈 목록,
+    // 문자열이 아니거나 빈 원소 · 겹친 원소는 뺀다. 모르는 id 는 UI 가 무시한다
+    private static List<String> collapsed(JsonNode toolkit) {
+        if (!(toolkit instanceof ObjectNode panel) || !(panel.get(COLLAPSED) instanceof ArrayNode ids)) {
+            return List.of();
+        }
+        List<String> kept = new ArrayList<>();
+        for (JsonNode id : ids) {
+            if (id.isString() && !id.stringValue().isBlank() && !kept.contains(id.stringValue())) {
+                kept.add(id.stringValue());
+            }
+        }
+        return List.copyOf(kept);
     }
 
     // 좌표 넷이 모두 없으면 OS 가 정한 자리, 일부만 있거나 정수가 아니거나 크기 < 1 이면 오류
@@ -404,7 +421,7 @@ final class WorkspaceJson {
         return out;
     }
 
-    /** {@code base}(load 때 읽은 window) 위에 아는 필드만 덮어써 모르는 필드(예: {@code toolkit.tab})를 보존한다. */
+    /** {@code base}(load 때 읽은 window) 위에 아는 필드만 덮어써 모르는 필드(예: {@code toolkit.tab})를 보존한다. {@code toolkit.collapsed} 는 아는 필드라 지금 값으로 쓴다(비면 지운다, #217). */
     static ObjectNode window(WindowState state, Optional<ObjectNode> base) {
         ObjectNode out = base.map(ObjectNode::deepCopy).orElseGet(NODES::objectNode);
         state.bounds()
@@ -417,6 +434,14 @@ final class WorkspaceJson {
         out.put(MAXIMIZED, state.maximized());
         panel(out, SIDEBAR, state.sidebar());
         panel(out, TOOLKIT, state.toolkit());
+        // 비면 지운다 — 남기면 모두 편 뒤에도 load 때 읽은 옛 목록이 다시 쓰인다
+        ObjectNode toolkit = (ObjectNode) out.get(TOOLKIT);
+        if (state.toolkitCollapsed().isEmpty()) {
+            toolkit.remove(COLLAPSED);
+        } else {
+            ArrayNode collapsed = toolkit.putArray(COLLAPSED);
+            state.toolkitCollapsed().forEach(collapsed::add);
+        }
         return out;
     }
 

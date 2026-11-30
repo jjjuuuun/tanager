@@ -52,6 +52,7 @@ import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
@@ -67,6 +68,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.shared.TabId;
+import tanager.domain.workspace.PaneSpec;
 import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
@@ -99,9 +101,13 @@ import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
+import tanager.ui.toolkit.ToolkitController;
+import tanager.ui.toolkit.ToolkitPanel;
+import tanager.ui.toolkit.ToolkitSection;
+import tanager.ui.toolkit.ToolkitTarget;
 
 /**
- * 메인 창(시안 D): 제목 표시줄 안 탭 · 사이드바 · 분할한 터미널 창들(#89) · 상태줄. EDT 에서만 만진다.
+ * 메인 창(시안 D): 제목 표시줄 안 탭 · 사이드바 · 분할한 터미널 창들(#89) · 도구함 패널(#217) · 상태줄. EDT 에서만 만진다.
  *
  * <p>앱 종료 순서(ADR-0011): 셸 닫기(기동 중이면 기동이 끝난 뒤) → 창 dispose(바로 사라진다) → 비데몬 스레드가 앱 종료 훅(남은 명령 처리 ·
  * 미저장 이력 저장 최대 2초)을 데몬 스레드에서 돌리고 기한까지만 기다림 → 셸 종료 대기 → {@code System.exit(0)}. 훅과 셸 대기는 닫은 때부터 4초 안에 끝내고, 훅이
@@ -152,6 +158,11 @@ final class MainWindow {
     private final TabBar tabBar;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
+    private final ToolkitPanel toolkitPanel;
+    private final ToolkitSlot toolkitSlot;
+    private final ToolkitController toolkit;
+    // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
+    private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
     private final WindowTracker windowTracker;
     private final PaneOpener opener;
     private final KeyEventDispatcher shortcuts = this::shortcut;
@@ -178,6 +189,7 @@ final class MainWindow {
             WatchResourcesUseCase resources,
             CheckMissingPathsUseCase missingPaths,
             ImportConversationsUseCase conversations,
+            QueryToolkitUseCase toolkitQuery,
             Runnable onShutdown,
             TerminalSettings settings,
             Supplier<Motion> motion,
@@ -217,6 +229,7 @@ final class MainWindow {
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
         for (PaneId id : panesOf(workspace)) {
             panes.put(id, newPane(id));
+            rememberStartDir(workspace, id);
         }
         this.sidebar = new SidebarPanel(historyTree, historyManager, ui);
         sidebar.onLeave(() -> focused().focus());
@@ -225,6 +238,20 @@ final class MainWindow {
         // 저장된 사이드바 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다(#180)
         this.sidebarSlot = new SidebarSlot(sidebar.component(), motion, window.sidebar());
         frame.getContentPane().add(sidebarSlot.component(), BorderLayout.WEST);
+        // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 폭 · 표시 · 접기로 띄우기 전에 놓는다
+        Objects.requireNonNull(toolkitQuery, "toolkitQuery");
+        this.toolkitPanel = new ToolkitPanel(
+                toolkitQuery,
+                motion,
+                ToolkitSection.fromIds(window.toolkitCollapsed()),
+                InstantSource.system(),
+                ZoneId.systemDefault());
+        Coalescer.Timer timer = Coalescer.Timer.swing();
+        this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
+        toolkitPanel.onRefresh(toolkit::refresh);
+        sidebar.onSelect(path -> toolkit.signal(new ToolkitTarget.Signal.Selected(path)));
+        this.toolkitSlot = new ToolkitSlot(toolkitPanel.component(), motion, window.toolkit());
+        frame.getContentPane().add(toolkitSlot.component(), BorderLayout.EAST);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
         frame.setJMenuBar(titleBarTabs());
@@ -246,7 +273,16 @@ final class MainWindow {
         });
         // 최소 크기를 먼저 정해야 저장된 자리가 그보다 작을 때 늘려 놓는다
         frame.setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
-        this.windowTracker = WindowTracker.place(frame, window, sidebarSlot, windowState, new Dimension(WIDTH, HEIGHT));
+        this.windowTracker = WindowTracker.place(
+                frame,
+                window,
+                sidebarSlot,
+                toolkitSlot,
+                () -> ToolkitSection.ids(toolkitPanel.collapsed()),
+                windowState,
+                new Dimension(WIDTH, HEIGHT));
+        toolkitPanel.onCollapsedChanged(windowTracker::toolkitChanged);
+        toolkitSlot.onResized(windowTracker::toolkitChanged);
     }
 
     /** 창을 띄우고(아직 연결하지 않은 위젯이 놓인다) 첫 셸들을 띄운다. */
@@ -265,6 +301,15 @@ final class MainWindow {
         focused().focus();
         showStatusOf(workspace.tab().focused());
         refreshTabs();
+        toolkit.signal(new ToolkitTarget.Signal.Focused(cwdOf(workspace.tab().focused())));
+    }
+
+    private Optional<WorkspacePath> cwdOf(PaneId id) {
+        return Optional.ofNullable(cwds.get(id));
+    }
+
+    private void rememberStartDir(Workspace source, PaneId id) {
+        source.spec(id).flatMap(PaneSpec::dir).ifPresent(dir -> cwds.put(id, dir));
     }
 
     // 탭 순서 → 트리 순서
@@ -295,12 +340,14 @@ final class MainWindow {
         for (PaneId id : diff.removed()) {
             PaneController removed = panes.remove(id);
             views.remove(id);
+            cwds.remove(id);
             if (removed != null) {
                 removed.shutdown();
             }
         }
         for (PaneId id : diff.added()) {
             panes.put(id, newPane(id));
+            rememberStartDir(next, id);
         }
         layout.show(next.tab().root(), next.tab().zoomed(), components());
         for (PaneId id : diff.added()) {
@@ -311,6 +358,9 @@ final class MainWindow {
         }
         showStatusOf(next.tab().focused());
         refreshTabs();
+        if (focusMoved) {
+            toolkit.signal(new ToolkitTarget.Signal.Focused(cwdOf(next.tab().focused())));
+        }
     }
 
     /**
@@ -386,7 +436,8 @@ final class MainWindow {
         };
     }
 
-    // Ctrl+Shift+E: 사이드바 보이기 · 숨기기(밀어 넣고 빼는 전환, FR-UI-04), Ctrl+Shift+F: 사이드바 검색, Ctrl+,: 설정 열기(SDD §8.2 기본값)
+    // Ctrl+Shift+E: 사이드바 보이기 · 숨기기(밀어 넣고 빼는 전환, FR-UI-04), Ctrl+Shift+F: 사이드바 검색, Ctrl+Shift+K: 도구함 보이기 · 숨기기,
+    // Ctrl+,: 설정 열기(SDD §8.2 기본값)
     private void run(KeyAction action) {
         switch (action) {
             case LayoutAction layout -> run(layout);
@@ -394,6 +445,10 @@ final class MainWindow {
             case KeyAction.ToggleSidebar toggle -> {
                 sidebarSlot.toggle();
                 windowTracker.sidebarChanged();
+            }
+            case KeyAction.ToggleToolkit toggle -> {
+                toolkitSlot.toggle();
+                windowTracker.toolkitChanged();
             }
             case KeyAction.SearchTree search -> {
                 sidebarSlot.show();
@@ -518,6 +573,9 @@ final class MainWindow {
         PaneController pane = panes.get(paneId);
         if (pane != null) {
             pane.cwdReported(cwd);
+            cwds.put(paneId, cwd);
+            toolkit.signal(
+                    new ToolkitTarget.Signal.Moved(workspace.tab().focused().equals(paneId), cwd));
         }
     }
 

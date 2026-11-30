@@ -91,6 +91,12 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
         return ID;
     }
 
+    // scan 이 shadowed 를 정한 표 그대로 — 패널이 '가려 준 항목' 을 같은 규칙으로 찾는다(#217)
+    @Override
+    public ScopePrecedence precedence() {
+        return PRECEDENCE;
+    }
+
     /** 위치 표가 모든 OS 계열의 위치를 가진다 — 환경 종류로 가리지 않는다(#251). */
     @Override
     public boolean supports(ShellEnvironment env) {

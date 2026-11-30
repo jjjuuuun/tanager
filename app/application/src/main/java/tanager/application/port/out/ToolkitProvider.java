@@ -6,6 +6,7 @@ import java.util.Set;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ProviderId;
+import tanager.domain.toolkit.ScopePrecedence;
 
 /**
  * 특정 AI 도구의 구성을 읽는 공급자(SPI, SDD §7.4, ADR-0019). {@code ServiceLoader} 로 여럿 찾는다. 구현은 {@code
@@ -47,5 +48,13 @@ public interface ToolkitProvider {
      */
     default Optional<ScanStamp> stamp(ToolkitQuery query) {
         return Optional.empty();
+    }
+
+    /**
+     * 이 공급자의 가려짐 규칙 표(ADR-0019, #247). scan 이 {@code shadowed} 를 정할 때 쓴 표와 같아야 한다 — 패널이 '가려 준 항목' 을 같은 규칙으로
+     * 찾는다({@code Shadowing.winnerOf}). 순수 · 빠르다. 기본은 규칙 없는 표(같은 종류 · 이름, 대소문자 구분).
+     */
+    default ScopePrecedence precedence() {
+        return new ScopePrecedence(Map.of());
     }
 }

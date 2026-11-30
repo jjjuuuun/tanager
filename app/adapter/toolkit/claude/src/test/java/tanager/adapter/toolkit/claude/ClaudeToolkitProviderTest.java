@@ -84,6 +84,16 @@ class ClaudeToolkitProviderTest {
     }
 
     @Test
+    @DisplayName("가려짐 규칙 표를 SPI 로 내놓는다 — 패널이 '가려 준 항목' 을 같은 규칙으로 찾는다(#217)")
+    void exposesPrecedence() {
+        // given
+        ToolkitProvider provider = new ClaudeToolkitProvider();
+
+        // when / then
+        assertThat(provider.precedence()).isEqualTo(ClaudeToolkitProvider.PRECEDENCE);
+    }
+
+    @Test
     @DisplayName("ServiceLoader 가 ToolkitProvider 로 이 공급자를 찾는다")
     void registeredAsService() {
         // when
