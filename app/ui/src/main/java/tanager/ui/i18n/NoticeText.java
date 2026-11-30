@@ -127,6 +127,7 @@ public final class NoticeText {
             case UNKNOWN_ENVIRONMENT -> t(Msg.CONFIG_IGNORED_UNKNOWN_ENVIRONMENT);
             case NOT_ABSOLUTE_PATH -> t(Msg.CONFIG_IGNORED_NOT_ABSOLUTE_PATH);
             case INVALID_NAME -> t(Msg.CONFIG_IGNORED_INVALID_NAME);
+            case INVALID_SCHEME_ID -> t(Msg.CONFIG_IGNORED_INVALID_SCHEME_ID);
         };
     }
 

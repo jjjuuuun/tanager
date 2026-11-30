@@ -81,6 +81,8 @@ public sealed interface ConfigWarning {
         /** 그 환경(환경을 정하지 않았으면 어느 환경)의 절대 경로가 아니다(#251). */
         NOT_ABSOLUTE_PATH,
         /** 폴더 이름 하나가 아니다 — 구분자 · {@code .} · {@code ..} 가 있다(#251). */
-        INVALID_NAME
+        INVALID_NAME,
+        /** 터미널 색 구성표 id 형식({@code [a-z0-9][a-z0-9-]{0,63}})이 아니다(#274). */
+        INVALID_SCHEME_ID
     }
 }

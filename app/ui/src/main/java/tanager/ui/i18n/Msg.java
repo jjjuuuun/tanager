@@ -177,6 +177,7 @@ public enum Msg {
     CONFIG_IGNORED_UNKNOWN_ENVIRONMENT("config.ignored.unknownEnvironment"),
     CONFIG_IGNORED_NOT_ABSOLUTE_PATH("config.ignored.notAbsolutePath"),
     CONFIG_IGNORED_INVALID_NAME("config.ignored.invalidName"),
+    CONFIG_IGNORED_INVALID_SCHEME_ID("config.ignored.invalidSchemeId"),
     CONFIG_OUT_OF_RANGE("config.outOfRange"),
     CONFIG_NEWER_VERSION("config.newerVersion"),
     SETTINGS_KEPT_PREVIOUS("settings.keptPrevious"),
