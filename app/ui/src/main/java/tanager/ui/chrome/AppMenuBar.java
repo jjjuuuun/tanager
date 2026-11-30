@@ -7,7 +7,6 @@ import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
-import java.awt.event.InputEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -54,18 +53,7 @@ public final class AppMenuBar {
             menu.setDisplayedMnemonicIndex(now.get(i).mnemonicIndex());
             menu.setFocusable(false);
             int index = i;
-            menu.addMenuListener(new MenuListener() {
-                @Override
-                public void menuSelected(MenuEvent e) {
-                    fill(index);
-                }
-
-                @Override
-                public void menuDeselected(MenuEvent e) {}
-
-                @Override
-                public void menuCanceled(MenuEvent e) {}
-            });
+            onOpen(menu, () -> fill(index));
             menus.add(menu);
         }
     }
@@ -113,55 +101,16 @@ public final class AppMenuBar {
         return false;
     }
 
-    /** 메뉴 {@code index} 의 항목(테스트용 — 지금 모델로 채운 뒤). */
-    JPopupMenu filled(int index) {
-        fill(index);
-        return menus.get(index).getPopupMenu();
-    }
-
     private void fill(int index) {
         JMenu menu = menus.get(index);
         AppMenus.Menu now = model.get().get(index);
         menu.setText(now.title());
         menu.setDisplayedMnemonicIndex(now.mnemonicIndex());
-        menu.removeAll();
-        for (AppMenus.Entry entry : now.entries()) {
-            add(menu, entry);
-        }
+        fill(menu.getPopupMenu(), now.entries());
     }
 
-    private void add(JMenu menu, AppMenus.Entry entry) {
-        switch (entry) {
-            case AppMenus.Item item -> menu.add(item(item));
-            case AppMenus.Submenu submenu -> {
-                JMenu sub = new JMenu(submenu.label());
-                for (AppMenus.Item item : submenu.items()) {
-                    sub.add(item(item));
-                }
-                menu.add(sub);
-            }
-            case AppMenus.Shells shells -> {
-                JMenu sub = new JMenu(shells.label());
-                sub.addMenuListener(new MenuListener() {
-                    @Override
-                    public void menuSelected(MenuEvent e) {
-                        handler.fillShells(sub);
-                    }
-
-                    @Override
-                    public void menuDeselected(MenuEvent e) {}
-
-                    @Override
-                    public void menuCanceled(MenuEvent e) {}
-                });
-                menu.add(sub);
-            }
-            case AppMenus.Separator separator -> menu.addSeparator();
-        }
-    }
-
-    /** 메뉴 · 팝업에 넣을 항목 하나. 레일 ⚙ 메뉴도 이것으로 만든다. */
-    public JMenuItem item(AppMenus.Item item) {
+    /** 메뉴 · 팝업에 넣을 항목 하나. */
+    private JMenuItem item(AppMenus.Item item) {
         JMenuItem row = item.checked().isPresent()
                 ? new KeyedCheckItem(item.label(), item.key(), item.checked().get())
                 : new KeyedItem(item.label(), item.key());
@@ -169,7 +118,7 @@ public final class AppMenuBar {
         return row;
     }
 
-    /** {@code entries}(레일 ⚙ 메뉴처럼 항목만)를 {@code popup} 에 채운다. */
+    /** {@code entries} 로 {@code popup} 을 다시 채운다 — 메뉴 막대의 메뉴와 레일 ⚙ 메뉴가 같이 쓴다. */
     public void fill(JPopupMenu popup, List<AppMenus.Entry> entries) {
         popup.removeAll();
         for (AppMenus.Entry entry : entries) {
@@ -183,15 +132,34 @@ public final class AppMenuBar {
                     }
                     popup.add(sub);
                 }
-                case AppMenus.Shells shells -> {}
+                case AppMenus.Shells shells -> {
+                    JMenu sub = new JMenu(shells.label());
+                    onOpen(sub, () -> handler.fillShells(sub));
+                    popup.add(sub);
+                }
             }
         }
     }
 
+    // 메뉴가 열릴 때마다(선택될 때) 부른다
+    private static void onOpen(JMenu menu, Runnable action) {
+        menu.addMenuListener(new MenuListener() {
+            @Override
+            public void menuSelected(MenuEvent e) {
+                action.run();
+            }
+
+            @Override
+            public void menuDeselected(MenuEvent e) {}
+
+            @Override
+            public void menuCanceled(MenuEvent e) {}
+        });
+    }
+
     /** 누를 때 Alt 를 눌렀는가(셸 목록의 Alt+클릭). */
     public static boolean altDown(ActionEvent event) {
-        return (event.getModifiers() & ActionEvent.ALT_MASK) != 0
-                || (event.getModifiers() & InputEvent.ALT_DOWN_MASK) != 0;
+        return (event.getModifiers() & ActionEvent.ALT_MASK) != 0;
     }
 
     // 단축키 글자를 항목 오른쪽에 muted 로 그린다(고른 줄은 고른 글자색)
@@ -234,10 +202,6 @@ public final class AppMenuBar {
             this.key = key;
         }
 
-        Optional<String> key() {
-            return key;
-        }
-
         @Override
         public Dimension getPreferredSize() {
             return withKey(this, super.getPreferredSize(), key);
@@ -257,10 +221,6 @@ public final class AppMenuBar {
         KeyedCheckItem(String label, Optional<String> key, boolean checked) {
             super(label, checked);
             this.key = key;
-        }
-
-        Optional<String> key() {
-            return key;
         }
 
         @Override
