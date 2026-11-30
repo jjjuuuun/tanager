@@ -45,6 +45,8 @@ Download one of these from the [latest release](https://github.com/jjjuuuun/tana
 
 The executable is not code-signed yet, so Windows SmartScreen may warn you. Choose **More info → Run anyway**.
 
+Releases after v0.4.0 also include `SHA256SUMS.txt`, the SHA-256 checksums of the files. To check that a download matches the release, run `Get-FileHash <file> -Algorithm SHA256` in PowerShell and compare the hash with the line for that file (letter case does not matter), or run `sha256sum -c SHA256SUMS.txt` in the download folder (WSL or Git Bash).
+
 ## Usage
 
 ### What works in v0.5.0
