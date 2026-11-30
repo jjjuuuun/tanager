@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -86,6 +87,9 @@ public final class SidebarPanel {
     private Runnable leave = () -> {};
     private SidebarOpener opener = SidebarOpener.NONE;
     private SidebarSessions sessions = SidebarSessions.NONE;
+    private Consumer<WorkspacePath> onSelect = _ -> {};
+    // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
+    private boolean restoring;
     private boolean pending;
     private boolean drawn;
     private boolean searching;
@@ -127,6 +131,11 @@ public final class SidebarPanel {
         bindMenu();
         bindOpen();
         bindDrag();
+        tree.addTreeSelectionListener(e -> {
+            if (!restoring) {
+                selectedItem().flatMap(SidebarPanel::targetOf).ifPresent(onSelect);
+            }
+        });
         JPanel body = new JPanel(new BorderLayout());
         body.setOpaque(false);
         body.add(empty, BorderLayout.NORTH);
@@ -231,6 +240,15 @@ public final class SidebarPanel {
      * 지금 바로 다시 투영한다. 처음에는 환경 노드와 '고정됨'을 펼친다. 검색 중에는 전부 펼치고, 검색이 끝나면 검색 전 펼침 상태로 돌아간다.
      */
     void refresh() {
+        restoring = true;
+        try {
+            reproject();
+        } finally {
+            restoring = false;
+        }
+    }
+
+    private void reproject() {
         ExpansionState before = capture();
         String text = search.getText();
         boolean nowSearching = !text.isBlank();
@@ -261,6 +279,23 @@ public final class SidebarPanel {
             }
         }
         restored.selected().ifPresentOrElse(key -> tree.setSelectionPath(pathOf(key)), tree::clearSelection);
+    }
+
+    /**
+     * 사용자가 폴더(그 경로) · 세션(그 세션의 cwd)을 고르면 그 경로를 알린다 — 도구함 대상(#217). cwd 를 모르는 세션 · 환경 · '고정됨' 머리는
+     * 알리지 않는다. 다시 투영하며 선택을 되살릴 때도 알리지 않는다. EDT 에서 부른다.
+     */
+    public void onSelect(Consumer<WorkspacePath> listener) {
+        this.onSelect = Objects.requireNonNull(listener, "listener");
+    }
+
+    // 고른 노드가 가리키는 경로
+    private static Optional<WorkspacePath> targetOf(SidebarItem item) {
+        return item.target().flatMap(target -> switch (target) {
+            case MenuTarget.Folder folder -> Optional.of(folder.path());
+            case MenuTarget.Session session -> session.cwd();
+            case MenuTarget.Environment _ -> Optional.<WorkspacePath>empty();
+        });
     }
 
     /** 창을 여는 길을 붙인다(#91). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */

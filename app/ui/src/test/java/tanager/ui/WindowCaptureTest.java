@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Frame;
 import java.awt.Rectangle;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -104,5 +105,33 @@ class WindowCaptureTest {
         assertThat(hidden.bounds()).isEqualTo(PLACED.bounds());
         assertThat(hidden.toolkit()).isEqualTo(PLACED.toolkit());
         assertThat(shownAgain).isEqualTo(PLACED);
+    }
+
+    @Test
+    @DisplayName("도구함을 접거나 폭을 바꾸면 표시 여부 · 폭 · 접은 섹션을 쓰고 나머지는 그대로다(#217)")
+    void toolkitRecordsPanelAndSections() {
+        // when
+        WindowState next = WindowCapture.toolkit(PLACED, new PanelState(true, 320), List.of("MEMORY"));
+
+        // then
+        assertThat(next.toolkit()).isEqualTo(new PanelState(true, 320));
+        assertThat(next.toolkitCollapsed()).containsExactly("MEMORY");
+        assertThat(next.sidebar()).isEqualTo(PLACED.sidebar());
+        assertThat(next.bounds()).isEqualTo(PLACED.bounds());
+    }
+
+    @Test
+    @DisplayName("프레임 · 사이드바를 기록해도 도구함의 접은 섹션은 남는다")
+    void framedKeepsCollapsedSections() {
+        // given
+        WindowState folded = PLACED.withToolkitCollapsed(List.of("SKILL", "HOOK"));
+
+        // when
+        WindowState moved = WindowCapture.framed(folded, new Rectangle(1, 2, 300, 200), Frame.NORMAL);
+        WindowState hidden = WindowCapture.sidebar(moved, false);
+
+        // then
+        assertThat(moved.toolkitCollapsed()).containsExactly("SKILL", "HOOK");
+        assertThat(hidden.toolkitCollapsed()).containsExactly("SKILL", "HOOK");
     }
 }

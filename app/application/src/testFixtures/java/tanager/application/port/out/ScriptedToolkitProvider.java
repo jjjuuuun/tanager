@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ProviderId;
+import tanager.domain.toolkit.ScopePrecedence;
 
 /**
  * {@link ToolkitProvider} 의 수작업 Fake(#209). {@link #withScan} 으로 정한 결과를 돌려주고(정하지 않으면 빈 scan), {@link #withStamp}
@@ -27,6 +28,7 @@ public final class ScriptedToolkitProvider implements ToolkitProvider {
     private Runnable duringScan = () -> {};
     private Optional<RuntimeException> failure = Optional.empty();
     private Set<String> variables = Set.of();
+    private ScopePrecedence precedence = new ScopePrecedence(java.util.Map.of());
 
     public ScriptedToolkitProvider(String id, Predicate<ShellEnvironment> supported) {
         this.id = new ProviderId(Objects.requireNonNull(id, "id"));
@@ -73,9 +75,20 @@ public final class ScriptedToolkitProvider implements ToolkitProvider {
         return this;
     }
 
+    /** {@link #precedence()} 가 돌려줄 가려짐 규칙 표. */
+    public synchronized ScriptedToolkitProvider withPrecedence(ScopePrecedence next) {
+        this.precedence = Objects.requireNonNull(next, "next");
+        return this;
+    }
+
     @Override
     public synchronized Set<String> variables() {
         return variables;
+    }
+
+    @Override
+    public synchronized ScopePrecedence precedence() {
+        return precedence;
     }
 
     @Override

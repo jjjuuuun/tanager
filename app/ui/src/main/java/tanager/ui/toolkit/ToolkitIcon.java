@@ -1,0 +1,169 @@
+package tanager.ui.toolkit;
+
+import java.awt.BasicStroke;
+import java.awt.Component;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.RenderingHints;
+import java.awt.geom.Arc2D;
+import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
+import java.awt.geom.RoundRectangle2D;
+import java.util.Objects;
+import javax.swing.Icon;
+import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.ThemeColors;
+
+/**
+ * 도구함 패널의 인라인 벡터 아이콘(ADR-0006 개정 #203 — 컬러 이모지 대신). 글꼴에 기대지 않고 직접 그린다. 색은 테마 토큰이고 그릴 때 읽는다(테마를
+ * 바꿔도 따라간다).
+ */
+final class ToolkitIcon implements Icon {
+    private static final float STROKE = 1.4f;
+
+    /** 그릴 모양. */
+    enum Shape {
+        SKILL,
+        AGENT,
+        MEMORY,
+        MCP,
+        HOOK,
+        REFRESH,
+        OPEN_FILE,
+        COPY,
+        WARN,
+        CHEVRON_RIGHT,
+        CHEVRON_DOWN
+    }
+
+    private final Shape shape;
+    private final ColorToken color;
+    private final int size;
+    // 도는 표시(읽는 중)의 각도 — REFRESH 만 쓴다
+    private double turn;
+
+    ToolkitIcon(Shape shape, ColorToken color, int size) {
+        this.shape = Objects.requireNonNull(shape, "shape");
+        this.color = Objects.requireNonNull(color, "color");
+        this.size = size;
+    }
+
+    /** 섹션 머리의 14px 종류 아이콘. */
+    static ToolkitIcon of(ToolkitSection section) {
+        Shape shape = switch (section) {
+            case SKILL -> Shape.SKILL;
+            case AGENT -> Shape.AGENT;
+            case MEMORY -> Shape.MEMORY;
+            case MCP -> Shape.MCP;
+            case HOOK -> Shape.HOOK;
+        };
+        return new ToolkitIcon(shape, ColorToken.MUTED, 14);
+    }
+
+    /** 도는 표시의 각도(0..1 바퀴). */
+    void turn(double fraction) {
+        this.turn = fraction;
+    }
+
+    @Override
+    public void paintIcon(Component c, Graphics g, int x, int y) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        try {
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
+            g2.setColor(ThemeColors.get(color));
+            g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            g2.translate(x, y);
+            float s = size;
+            float pad = s * 0.15f;
+            float span = s - 2 * pad;
+            switch (shape) {
+                case SKILL -> {
+                    // 번개
+                    Path2D bolt = new Path2D.Float();
+                    bolt.moveTo(pad + span * 0.6f, pad);
+                    bolt.lineTo(pad + span * 0.2f, pad + span * 0.55f);
+                    bolt.lineTo(pad + span * 0.5f, pad + span * 0.55f);
+                    bolt.lineTo(pad + span * 0.4f, pad + span);
+                    bolt.lineTo(pad + span * 0.8f, pad + span * 0.42f);
+                    bolt.lineTo(pad + span * 0.5f, pad + span * 0.42f);
+                    bolt.closePath();
+                    g2.draw(bolt);
+                }
+                case AGENT -> {
+                    g2.draw(new Ellipse2D.Float(pad + span * 0.3f, pad, span * 0.4f, span * 0.4f));
+                    g2.draw(new Arc2D.Float(pad, pad + span * 0.5f, span, span, 0, 180, Arc2D.OPEN));
+                }
+                case MEMORY -> {
+                    g2.draw(new RoundRectangle2D.Float(pad + span * 0.12f, pad, span * 0.76f, span, 3, 3));
+                    for (int line = 1; line <= 3; line++) {
+                        float y0 = pad + span * line / 4f;
+                        g2.draw(new Line2D.Float(pad + span * 0.3f, y0, pad + span * 0.7f, y0));
+                    }
+                }
+                case MCP -> {
+                    // 플러그
+                    g2.draw(new RoundRectangle2D.Float(
+                            pad + span * 0.2f, pad + span * 0.3f, span * 0.6f, span * 0.4f, 3, 3));
+                    g2.draw(new Line2D.Float(pad + span * 0.38f, pad, pad + span * 0.38f, pad + span * 0.3f));
+                    g2.draw(new Line2D.Float(pad + span * 0.62f, pad, pad + span * 0.62f, pad + span * 0.3f));
+                    g2.draw(new Line2D.Float(pad + span * 0.5f, pad + span * 0.7f, pad + span * 0.5f, pad + span));
+                }
+                case HOOK -> {
+                    g2.draw(new Line2D.Float(pad + span * 0.6f, pad, pad + span * 0.6f, pad + span * 0.6f));
+                    g2.draw(new Arc2D.Float(
+                            pad + span * 0.2f, pad + span * 0.3f, span * 0.4f, span * 0.6f, 180, 180, Arc2D.OPEN));
+                }
+                case REFRESH -> {
+                    double start = 60 - turn * 360;
+                    g2.draw(new Arc2D.Float(pad, pad, span, span, (float) start, 280, Arc2D.OPEN));
+                }
+                case OPEN_FILE -> {
+                    g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.2f, span * 0.8f, span * 0.8f, 3, 3));
+                    g2.draw(new Line2D.Float(pad + span * 0.45f, pad + span * 0.55f, pad + span, pad));
+                    g2.draw(new Line2D.Float(pad + span * 0.65f, pad, pad + span, pad));
+                    g2.draw(new Line2D.Float(pad + span, pad, pad + span, pad + span * 0.35f));
+                }
+                case COPY -> {
+                    g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.3f, span * 0.7f, span * 0.7f, 3, 3));
+                    g2.draw(new RoundRectangle2D.Float(pad + span * 0.3f, pad, span * 0.7f, span * 0.7f, 3, 3));
+                }
+                case WARN -> {
+                    Path2D triangle = new Path2D.Float();
+                    triangle.moveTo(pad + span / 2, pad);
+                    triangle.lineTo(pad + span, pad + span);
+                    triangle.lineTo(pad, pad + span);
+                    triangle.closePath();
+                    g2.fill(triangle);
+                }
+                case CHEVRON_RIGHT -> {
+                    Path2D chevron = new Path2D.Float();
+                    chevron.moveTo(pad + span * 0.35f, pad + span * 0.2f);
+                    chevron.lineTo(pad + span * 0.65f, pad + span * 0.5f);
+                    chevron.lineTo(pad + span * 0.35f, pad + span * 0.8f);
+                    g2.draw(chevron);
+                }
+                case CHEVRON_DOWN -> {
+                    Path2D chevron = new Path2D.Float();
+                    chevron.moveTo(pad + span * 0.2f, pad + span * 0.35f);
+                    chevron.lineTo(pad + span * 0.5f, pad + span * 0.65f);
+                    chevron.lineTo(pad + span * 0.8f, pad + span * 0.35f);
+                    g2.draw(chevron);
+                }
+            }
+        } finally {
+            g2.dispose();
+        }
+    }
+
+    @Override
+    public int getIconWidth() {
+        return size;
+    }
+
+    @Override
+    public int getIconHeight() {
+        return size;
+    }
+}

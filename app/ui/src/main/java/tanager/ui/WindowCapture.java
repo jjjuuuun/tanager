@@ -2,6 +2,7 @@ package tanager.ui;
 
 import java.awt.Frame;
 import java.awt.Rectangle;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.domain.workspace.Bounds;
@@ -37,7 +38,7 @@ final class WindowCapture {
             }
             bounds = Optional.of(new Bounds(frame.x, frame.y, frame.width, frame.height));
         }
-        return new WindowState(bounds, maximized, current.sidebar(), current.toolkit());
+        return new WindowState(bounds, maximized, current.sidebar(), current.toolkit(), current.toolkitCollapsed());
     }
 
     /** 사이드바를 보이거나 접었다. 폭은 기억한다. */
@@ -47,6 +48,13 @@ final class WindowCapture {
                 current.bounds(),
                 current.maximized(),
                 new PanelState(visible, current.sidebar().width()),
-                current.toolkit());
+                current.toolkit(),
+                current.toolkitCollapsed());
+    }
+
+    /** 도구함을 접거나 폈거나 폭 · 접은 섹션이 바뀌었다(#217). */
+    static WindowState toolkit(WindowState current, PanelState toolkit, List<String> collapsed) {
+        Objects.requireNonNull(current, "current");
+        return new WindowState(current.bounds(), current.maximized(), current.sidebar(), toolkit, collapsed);
     }
 }

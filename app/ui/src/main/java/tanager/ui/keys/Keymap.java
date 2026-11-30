@@ -70,6 +70,7 @@ public final class Keymap {
                 new Binding(KeyEvent.VK_RIGHT, CTRL_SHIFT, "Ctrl+Shift+→", new LayoutAction.Swap(Direction.RIGHT)),
                 new Binding(KeyEvent.VK_E, CTRL_SHIFT, "Ctrl+Shift+E", new KeyAction.ToggleSidebar()),
                 new Binding(KeyEvent.VK_F, CTRL_SHIFT, "Ctrl+Shift+F", new KeyAction.SearchTree()),
+                new Binding(KeyEvent.VK_K, CTRL_SHIFT, "Ctrl+Shift+K", new KeyAction.ToggleToolkit()),
                 new Binding(KeyEvent.VK_COMMA, CTRL, "Ctrl+,", new KeyAction.OpenSettings()),
                 // 탭(#181). Ctrl+Tab 은 AWT 의 포커스 이동 키지만 키 표가 먼저 가로챈다
                 new Binding(KeyEvent.VK_T, CTRL_SHIFT, "Ctrl+Shift+T", new TabAction.New()),

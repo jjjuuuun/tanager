@@ -2,6 +2,7 @@ package tanager.application.service;
 
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -33,6 +34,8 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ProviderId;
+import tanager.domain.toolkit.ScopePrecedence;
+import tanager.domain.toolkit.Shadowing;
 import tanager.domain.toolkit.SourceRef;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
@@ -148,6 +151,48 @@ public final class ToolkitQueryService implements QueryToolkitUseCase {
     @Override
     public Optional<Path> hostFile(SourceRef source) {
         return hostFiles.hostPath(Objects.requireNonNull(source, "source").file());
+    }
+
+    @Override
+    public Optional<ToolkitItem> winnerOf(ToolkitView view, ToolkitItem shadowed) {
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(shadowed, "shadowed");
+        Optional<ScopePrecedence> rules = providerOf(shadowed.provider()).map(ToolkitProvider::precedence);
+        return rules.isPresent() ? Shadowing.winnerOf(view.items(), shadowed, rules.get()) : view.winnerOf(shadowed);
+    }
+
+    @Override
+    public Optional<Instant> modified(WorkspacePath path, SourceRef source) {
+        Objects.requireNonNull(path, "path");
+        Optional<Path> file =
+                hostFiles.hostPath(Objects.requireNonNull(source, "source").file());
+        if (file.isEmpty()) {
+            return Optional.empty();
+        }
+        synchronized (lock) {
+            Map<ProviderId, ToolkitScan> scans = cache.get(path);
+            if (scans == null) {
+                return Optional.empty();
+            }
+            for (ToolkitScan scan : scans.values()) {
+                Optional<Instant> seen = scan.stamp()
+                        .flatMap(stamp -> Optional.ofNullable(stamp.inputs().get(file.get())))
+                        .flatMap(at -> at);
+                if (seen.isPresent()) {
+                    return seen;
+                }
+            }
+            return Optional.empty();
+        }
+    }
+
+    private Optional<ToolkitProvider> providerOf(ProviderId id) {
+        for (ToolkitProvider provider : providers) {
+            if (provider.id().equals(id)) {
+                return Optional.of(provider);
+            }
+        }
+        return Optional.empty();
     }
 
     // 설정 toolkit.providers(비면 모두) 중 그 환경을 지원하는 공급자, 등록 순

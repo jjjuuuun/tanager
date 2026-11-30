@@ -35,6 +35,7 @@ public final class ActionIds {
             case LayoutAction.Close close -> "pane.close";
             case KeyAction.ToggleSidebar toggle -> "sidebar.toggle";
             case KeyAction.SearchTree search -> "tree.search";
+            case KeyAction.ToggleToolkit toggle -> "toolkit.toggle";
             case KeyAction.OpenSettings open -> "settings.open";
             case TabAction.New create -> "tab.new";
             case TabAction.Next next -> "tab.next";
@@ -66,6 +67,7 @@ public final class ActionIds {
         put(table, new LayoutAction.Close());
         put(table, new KeyAction.ToggleSidebar());
         put(table, new KeyAction.SearchTree());
+        put(table, new KeyAction.ToggleToolkit());
         put(table, new KeyAction.OpenSettings());
         put(table, new TabAction.New());
         put(table, new TabAction.Next());
