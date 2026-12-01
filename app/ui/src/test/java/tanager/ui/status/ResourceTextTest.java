@@ -19,6 +19,7 @@ import tanager.application.port.out.ProbeError;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.ResourceLevels;
 import tanager.domain.monitor.ResourceSample;
+import tanager.domain.monitor.Thresholds;
 import tanager.domain.monitor.Usage;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.monitor.WslUsage;
@@ -40,12 +41,11 @@ class ResourceTextTest {
     }
 
     static ResourceLevels normal() {
-        return new ResourceLevels(
-                UsageLevel.NORMAL, UsageLevel.NORMAL, Optional.empty(), Optional.empty(), Optional.empty());
+        return new ResourceLevels(UsageLevel.LOW, UsageLevel.LOW, Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     static ResourceReport report(ResourceSample sample, ResourceLevels levels, Set<MonitorItem> items) {
-        return new ResourceReport(sample, levels, items, Optional.empty());
+        return new ResourceReport(sample, levels, items, Optional.empty(), Thresholds.DEFAULT);
     }
 
     static ResourceReport full() {
@@ -57,11 +57,11 @@ class ResourceTextTest {
                 Optional.of(new DiskUsage("C:\\", gb(210, 476))),
                 Optional.of(new WslUsage("Ubuntu", gb(3.2, 16), gb(41, 1007))));
         ResourceLevels levels = new ResourceLevels(
-                UsageLevel.NORMAL,
-                UsageLevel.NORMAL,
-                Optional.of(UsageLevel.NORMAL),
-                Optional.of(UsageLevel.NORMAL),
-                Optional.of(UsageLevel.NORMAL));
+                UsageLevel.LOW,
+                UsageLevel.LOW,
+                Optional.of(UsageLevel.LOW),
+                Optional.of(UsageLevel.LOW),
+                Optional.of(UsageLevel.LOW));
         return report(sample, levels, EnumSet.allOf(MonitorItem.class));
     }
 
@@ -92,11 +92,11 @@ class ResourceTextTest {
     }
 
     @Test
-    @DisplayName("메모리가 WARN 이면 그 항목만 WARN 이고 툴팁에 사용 가능 메모리가 있다. CPU · 메모리는 그래프를 단다(#286)")
+    @DisplayName("메모리가 위험이면 그 항목만 위험이고 툴팁에 사용 가능 메모리가 있다. CPU · 메모리는 그래프를 단다(#286)")
     void memoryWarn() {
         // given
         ResourceLevels levels = new ResourceLevels(
-                UsageLevel.NORMAL, UsageLevel.WARN, Optional.empty(), Optional.empty(), Optional.empty());
+                UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty());
         ResourceReport report = report(host(0.23, gb(28, 32)), levels, EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
 
         // when
@@ -104,11 +104,58 @@ class ResourceTextTest {
 
         // then
         ItemText memory = only(items, MonitorItem.MEMORY);
-        assertThat(memory.level()).isEqualTo(UsageLevel.WARN);
+        assertThat(memory.level()).isEqualTo(UsageLevel.CRITICAL);
         assertThat(memory.graph()).isTrue();
         assertThat(memory.tooltip()).contains("사용 가능 4.0 GB", "사용량이 많다 — 경고 기준을 넘었다");
-        assertThat(only(items, MonitorItem.CPU).level()).isEqualTo(UsageLevel.NORMAL);
+        assertThat(only(items, MonitorItem.CPU).level()).isEqualTo(UsageLevel.LOW);
         assertThat(only(items, MonitorItem.CPU).graph()).isTrue();
+    }
+
+    @Test
+    @DisplayName("값 항목의 툴팁에 단계 이름과 경계가 있다 — CPU 의 위험은 지속 시간까지(#295)")
+    void levelTooltip() {
+        // given
+        ResourceLevels levels = new ResourceLevels(
+                UsageLevel.HIGH,
+                UsageLevel.MODERATE,
+                Optional.of(UsageLevel.CRITICAL),
+                Optional.empty(),
+                Optional.empty());
+        ResourceSample sample = new ResourceSample(
+                AT, 0.8, 8, gb(20, 32), Optional.of(new DiskUsage("C:\\", gb(450, 476))), Optional.empty());
+        ResourceReport report = report(sample, levels, EnumSet.allOf(MonitorItem.class));
+
+        // when
+        List<ItemText> ko = ResourceText.format(report, Locale.KOREA, UTC);
+        List<ItemText> en = ResourceText.format(report, Locale.US, UTC);
+
+        // then
+        assertThat(only(ko, MonitorItem.CPU).tooltip()).contains("단계 높음 — 보통 50% · 높음 75% · 위험 90% 가 10초 이어지면");
+        assertThat(only(ko, MonitorItem.MEMORY).tooltip()).contains("단계 보통 — 보통 50% · 높음 75% · 위험 85% 부터");
+        assertThat(only(ko, MonitorItem.DISK).tooltip())
+                .contains("단계 위험 — 보통 50% · 높음 75% · 위험 90% 부터", "사용량이 많다 — 경고 기준을 넘었다");
+        assertThat(only(en, MonitorItem.MEMORY).tooltip())
+                .contains("Level moderate — moderate from 50%, high from 75%, critical from 85%");
+        assertThat(only(en, MonitorItem.CPU).tooltip())
+                .contains("Level high — moderate from 50%, high from 75%, critical at 90% for 10 s");
+    }
+
+    @Test
+    @DisplayName("임계값이 75% 아래면 툴팁의 높음 경계도 임계값으로 내려온다")
+    void levelTooltipLowThreshold() {
+        // given
+        ResourceReport report = new ResourceReport(
+                host(0.55, gb(20, 32)),
+                normal(),
+                EnumSet.of(MonitorItem.MEMORY),
+                Optional.empty(),
+                new Thresholds(0.9, Duration.ofSeconds(10), 0.6, 0.9));
+
+        // when
+        ItemText memory = only(ResourceText.format(report, Locale.KOREA, UTC), MonitorItem.MEMORY);
+
+        // then
+        assertThat(memory.tooltip()).contains("단계 낮음 — 보통 50% · 높음 60% · 위험 60% 부터");
     }
 
     @Test
@@ -243,7 +290,8 @@ class ResourceTextTest {
                 host(0.5, gb(1, 2)),
                 normal(),
                 EnumSet.allOf(MonitorItem.class),
-                Optional.of(new ProbeError.TimedOut(Duration.ofSeconds(1))));
+                Optional.of(new ProbeError.TimedOut(Duration.ofSeconds(1))),
+                Thresholds.DEFAULT);
 
         // when
         List<ItemText> ko = ResourceText.format(report, Locale.KOREA, UTC);
@@ -253,7 +301,7 @@ class ResourceTextTest {
         ItemText wsl = only(ko, MonitorItem.WSL);
         assertThat(wsl.text()).isEqualTo("WSL —");
         assertThat(wsl.slot()).isEqualTo(Slot.WSL_TAG);
-        assertThat(wsl.level()).isEqualTo(UsageLevel.NORMAL);
+        assertThat(wsl.level()).isEqualTo(UsageLevel.LOW);
         assertThat(wsl.tooltip()).contains("WSL 사용량을 읽지 못했다 — 1000ms 안에 응답이 없다");
         assertThat(only(en, MonitorItem.WSL).tooltip())
                 .contains("Could not read WSL usage — no response within 1000 ms");
@@ -276,7 +324,8 @@ class ResourceTextTest {
                                                 host(0.5, gb(1, 2)),
                                                 normal(),
                                                 EnumSet.of(MonitorItem.WSL),
-                                                Optional.of(error)),
+                                                Optional.of(error),
+                                                Thresholds.DEFAULT),
                                         Locale.KOREA,
                                         UTC),
                                 MonitorItem.WSL)
@@ -297,7 +346,11 @@ class ResourceTextTest {
     void hiddenItems() {
         // given
         ResourceReport report = new ResourceReport(
-                full().sample(), full().levels(), EnumSet.of(MonitorItem.MEMORY, MonitorItem.DISK), Optional.empty());
+                full().sample(),
+                full().levels(),
+                EnumSet.of(MonitorItem.MEMORY, MonitorItem.DISK),
+                Optional.empty(),
+                Thresholds.DEFAULT);
 
         // when
         List<ItemText> items = ResourceText.format(report, Locale.KOREA, UTC);

@@ -36,9 +36,11 @@ class UsageTest {
     }
 
     @Test
-    @DisplayName("ratio 가 임계값 이상이면 WARN, 아래면 NORMAL 이다")
+    @DisplayName("ratio 가 임계값 이상이면 위험, 75% 이상이면 높음, 50% 이상이면 보통, 아래면 낮음이다")
     void levelAgainstThreshold() {
-        assertThat(new Usage(85, 100).level(0.85)).isEqualTo(UsageLevel.WARN);
-        assertThat(new Usage(84, 100).level(0.85)).isEqualTo(UsageLevel.NORMAL);
+        assertThat(new Usage(85, 100).level(0.85)).isEqualTo(UsageLevel.CRITICAL);
+        assertThat(new Usage(84, 100).level(0.85)).isEqualTo(UsageLevel.HIGH);
+        assertThat(new Usage(50, 100).level(0.85)).isEqualTo(UsageLevel.MODERATE);
+        assertThat(new Usage(49, 100).level(0.85)).isEqualTo(UsageLevel.LOW);
     }
 }

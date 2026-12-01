@@ -31,6 +31,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.HostUsage;
+import tanager.domain.monitor.Thresholds;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -263,7 +264,7 @@ class ResourceWatcherTest {
         assertThat(probe.wslCalls()).hasSizeBetween(1, 2).containsOnly("Ubuntu");
         assertThat(probe.wslTimeouts()).containsOnly(Duration.ofSeconds(1));
         assertThat(reports).allSatisfy(r -> assertThat(r.sample().wsl()).isPresent());
-        assertThat(last().levels().wslMemory()).contains(UsageLevel.NORMAL);
+        assertThat(last().levels().wslMemory()).contains(UsageLevel.MODERATE);
     }
 
     @Test
@@ -483,7 +484,7 @@ class ResourceWatcherTest {
     }
 
     @Test
-    @DisplayName("설정 임계값으로 판정한다 — CPU 가 지속 시간 동안 임계값 이상이면 WARN")
+    @DisplayName("설정 임계값으로 판정한다 — CPU 가 지속 시간 동안 임계값 이상이면 위험, 그 전에는 높음. 보고에 임계값이 실린다")
     void usesConfiguredThresholds() {
         // given: CPU 0.5 · 4초 지속, 주기 2초 → 2개 연속
         settingsChanged(m -> new MonitorConfig(true, 2, m.items(), 0.5, 4, 0.85, 0.90));
@@ -493,9 +494,10 @@ class ResourceWatcherTest {
         subscribe();
 
         // then
-        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.NORMAL);
+        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.HIGH);
+        assertThat(last().thresholds()).isEqualTo(new Thresholds(0.5, Duration.ofSeconds(4), 0.85, 0.90));
         tick(Duration.ofSeconds(2));
-        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.WARN);
+        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.CRITICAL);
     }
 
     @Test

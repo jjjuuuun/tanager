@@ -41,6 +41,7 @@ import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.monitor.ResourceLevels;
+import tanager.domain.monitor.Thresholds;
 import tanager.domain.monitor.UsageLevel;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
@@ -72,7 +73,7 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("보고를 받으면 항목마다 글자 · 툴팁을 보이고, 보통 항목은 보조 글자색이다")
+    @DisplayName("보고를 받으면 항목마다 글자 · 툴팁을 보이고, 명칭은 보조 글자색 · 낮음 값은 ok 색이다")
     void showsItems() {
         // when
         List<String> texts = onEdt(() -> {
@@ -94,7 +95,7 @@ class ResourceStatusTest {
         onEdt(() -> {
             ResourceStatus.ItemView cpu = item("CPU 23%");
             assertThat(cpu.nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            assertThat(cpu.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            assertThat(cpu.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.OK));
             assertThat(cpu.valueLabel().getToolTipText()).startsWith("<html>").contains("CPU 사용률 23% · 코어 8개");
             assertThat(cpu.nameLabel().getToolTipText())
                     .isEqualTo(cpu.valueLabel().getToolTipText());
@@ -103,23 +104,23 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("메모리가 WARN 이면 글자와 그래프가 warn 토큰 색이고 툴팁에 사용 가능 메모리가 있다. CPU 그래프는 강조색이다")
+    @DisplayName("메모리가 위험이면 글자와 그래프가 bad 토큰 색이고 툴팁에 사용 가능 메모리가 있다. 낮음 CPU 그래프는 ok 색이다")
     void warnColor() {
         // given
         ResourceReport report = ResourceTextTest.report(
                 ResourceTextTest.host(0.23, ResourceTextTest.gb(28, 32)),
                 new ResourceLevels(
-                        UsageLevel.NORMAL, UsageLevel.WARN, Optional.empty(), Optional.empty(), Optional.empty()),
+                        UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty()),
                 EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
 
         // when / then
         onEdt(() -> {
             status.show(report);
             ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
-            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
-            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.BAD));
+            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             assertThat(memory.valueLabel().getToolTipText()).contains("사용 가능 4.0 GB");
-            assertThat(graph(item("CPU 23%")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+            assertThat(graph(item("CPU 23%")).line()).isEqualTo(ThemeColors.get(ColorToken.OK));
             return null;
         });
     }
@@ -141,7 +142,7 @@ class ResourceStatusTest {
             }
             assertThat(item("CPU 23%").nameLabel().getText()).isEqualTo("CPU");
             assertThat(item("CPU 23%").valueLabel().getText()).isEqualTo("23%");
-            assertThat(graph(item("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+            assertThat(graph(item("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.OK));
             for (String text : List.of("디스크 C: 44%", "디스크 41.0/1007 GB")) {
                 assertThat(item(text).valueLabel().getIcon()).as(text).isNull();
             }
@@ -244,7 +245,8 @@ class ResourceStatusTest {
                     ResourceTextTest.full().sample(),
                     ResourceTextTest.full().levels(),
                     EnumSet.of(MonitorItem.MEMORY, MonitorItem.DISK, MonitorItem.WSL),
-                    Optional.empty());
+                    Optional.empty(),
+                    Thresholds.DEFAULT);
             status.show(withoutCpu);
             checkbox(status.menu(), "CPU").doClick();
             status.show(ResourceTextTest.full());
@@ -291,7 +293,7 @@ class ResourceStatusTest {
         ResourceReport report = ResourceTextTest.report(
                 ResourceTextTest.host(0.23, ResourceTextTest.gb(28, 32)),
                 new ResourceLevels(
-                        UsageLevel.NORMAL, UsageLevel.WARN, Optional.empty(), Optional.empty(), Optional.empty()),
+                        UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty()),
                 EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
         onEdt(() -> {
             status.show(report);
@@ -304,11 +306,11 @@ class ResourceStatusTest {
             install(new SoftLightLaf());
             SwingUtilities.updateComponentTreeUI(status.component());
             assertThat(ThemeColors.get(ColorToken.MUTED)).isNotEqualTo(darkMuted);
-            assertThat(item("CPU 23%").valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            assertThat(item("CPU 23%").valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.OK));
             assertThat(item("CPU 23%").nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
             ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
-            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
-            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.BAD));
+            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             return null;
         });
     }
@@ -372,7 +374,8 @@ class ResourceStatusTest {
                 ResourceTextTest.full().sample(),
                 ResourceTextTest.full().levels(),
                 EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.WSL),
-                Optional.empty());
+                Optional.empty(),
+                Thresholds.DEFAULT);
         onEdt(() -> {
             status.show(withoutDisk);
             return null;
@@ -508,7 +511,8 @@ class ResourceStatusTest {
                                     "Debian", ResourceTextTest.gb(3.2, 16), ResourceTextTest.gb(41, 1007)))),
                     ResourceTextTest.full().levels(),
                     EnumSet.allOf(MonitorItem.class),
-                    Optional.empty());
+                    Optional.empty(),
+                    Thresholds.DEFAULT);
             status.show(debian);
 
             // then

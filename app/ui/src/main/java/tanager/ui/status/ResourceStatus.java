@@ -34,7 +34,6 @@ import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.Subscription;
 import tanager.domain.history.OsFamily;
-import tanager.domain.monitor.UsageLevel;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
@@ -198,7 +197,12 @@ public final class ResourceStatus {
 
     private void render() {
         List<ItemText> items = last.map(report -> ResourceText.format(
-                        new ResourceReport(report.sample(), report.levels(), effectiveItems(), report.wslUnavailable()),
+                        new ResourceReport(
+                                report.sample(),
+                                report.levels(),
+                                effectiveItems(),
+                                report.wslUnavailable(),
+                                report.thresholds()),
                         locale,
                         zone))
                 .orElse(List.of());
@@ -329,7 +333,7 @@ public final class ResourceStatus {
             this.item = item.item();
             this.text = item.text();
             name.tint(ColorToken.MUTED);
-            value.tint(item.level() == UsageLevel.WARN ? ColorToken.WARN : ColorToken.MUTED);
+            value.tint(LevelTone.of(item.level()));
             name.setText(item.name());
             value.setText(item.value());
             graph = item.graph()

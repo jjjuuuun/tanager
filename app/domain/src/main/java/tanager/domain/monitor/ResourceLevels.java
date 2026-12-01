@@ -4,7 +4,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 표본 하나의 항목별 경고 단계(FR-MON-03). 표본에 없는 항목은 단계도 없다. */
+/** 표본 하나의 항목별 사용률 단계(FR-MON-03, #295). 표본에 없는 항목은 단계도 없다. */
 public record ResourceLevels(
         UsageLevel cpu,
         UsageLevel memory,

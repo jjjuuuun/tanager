@@ -15,7 +15,7 @@ class ResourceLevelsTest {
     private static final Usage GIB_16 = new Usage(8L << 30, 16L << 30);
 
     @Test
-    @DisplayName("메모리 · 디스크 · WSL 은 비율을 임계값과 비교하고, CPU 는 이동 창으로 판정한다")
+    @DisplayName("메모리 · 디스크 · WSL 은 비율로 4단계를 정하고, CPU 위험은 이동 창으로 판정한다")
     void judgesEachItem() {
         // given
         ResourceSample sample = new ResourceSample(
@@ -30,14 +30,14 @@ class ResourceLevelsTest {
         // when
         ResourceLevels levels = ResourceLevels.of(sample, window, Thresholds.DEFAULT, INTERVAL);
 
-        // then: CPU 는 한 번뿐이라 아직 NORMAL
+        // then: CPU 는 한 번뿐이라 아직 위험이 아니라 높음
         assertThat(levels)
                 .isEqualTo(new ResourceLevels(
-                        UsageLevel.NORMAL,
-                        UsageLevel.WARN,
-                        Optional.of(UsageLevel.NORMAL),
-                        Optional.of(UsageLevel.NORMAL),
-                        Optional.of(UsageLevel.WARN)));
+                        UsageLevel.HIGH,
+                        UsageLevel.CRITICAL,
+                        Optional.of(UsageLevel.MODERATE),
+                        Optional.of(UsageLevel.LOW),
+                        Optional.of(UsageLevel.CRITICAL)));
     }
 
     @Test

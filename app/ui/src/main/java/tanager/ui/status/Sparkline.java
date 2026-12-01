@@ -19,7 +19,7 @@ import tanager.ui.theme.ThemeColors;
 
 /**
  * CPU · 메모리 이름표 앞의 작은 실시간 그래프(#286). 세로는 0~100% 고정이라 작업 관리자처럼 높이가 곧 사용률이다. 가장 새 표본이 오른쪽 끝이고, 이력이
- * 덜 찼으면 왼쪽이 비어 있다. 색은 그릴 때마다 테마 토큰에서 읽는다 — 바닥선 = border, 선 · 옅은 채움 = accent(경고면 warn).
+ * 덜 찼으면 왼쪽이 비어 있다. 색은 그릴 때마다 테마 토큰에서 읽는다 — 바닥선 = border, 선 · 옅은 채움 = 지금 단계의 색({@link LevelTone}, #295).
  */
 final class Sparkline implements Icon {
     private static final int WIDTH = 44;
@@ -41,7 +41,7 @@ final class Sparkline implements Icon {
 
     /** 선 색(지금 테마). */
     Color line() {
-        return ThemeColors.get(level == UsageLevel.WARN ? ColorToken.WARN : ColorToken.ACCENT);
+        return ThemeColors.get(LevelTone.of(level));
     }
 
     /**
