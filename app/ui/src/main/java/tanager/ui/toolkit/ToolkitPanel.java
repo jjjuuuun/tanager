@@ -59,6 +59,7 @@ import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
+import tanager.ui.motion.Spin;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
@@ -119,6 +120,8 @@ public final class ToolkitPanel {
     private final JButton reread = new JButton(Msg.TOOLKIT_REREAD.text());
     private final JPanel body = new JPanel(new BorderLayout());
     private final Timer spinner = new Timer(SPIN_MILLIS, e -> spin());
+    // 새로고침 ↻ 가 한 바퀴 돈다(#308) — 누르면 바로, 진행 표시가 뜨면 끝날 때까지
+    private final Spin refreshSpin;
     private ToolkitRows.State state;
     private ToolkitScreen screen = ToolkitScreen.NONE;
     private List<Row> shown = List.of();
@@ -149,6 +152,19 @@ public final class ToolkitPanel {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.zone = Objects.requireNonNull(zone, "zone");
         this.state = ToolkitRows.State.initial(collapsed);
+        this.refreshSpin = new Spin(motion, new Spin.Face() {
+            @Override
+            public void turn(double fraction) {
+                refreshIcon.turn(fraction);
+                refresh.repaint();
+            }
+
+            @Override
+            public void highlight(boolean on) {
+                refreshIcon.color(on ? ColorToken.ACCENT : ColorToken.MUTED);
+                refresh.repaint();
+            }
+        });
         Themed.background(panel, ColorToken.SIDEBAR);
         // 왼쪽 사이드바 자리(#287)라 작업 폴더와 같이 오른쪽 경계 선 — 끌어 폭을 바꾸는 곳(#294)
         panel.setBorder(Themed.line(0, 0, 0, 1, ColorToken.BORDER));
@@ -249,7 +265,7 @@ public final class ToolkitPanel {
         header.add(title, BorderLayout.CENTER);
         flat(refresh);
         refresh.setToolTipText(Msg.TOOLKIT_REFRESH.text());
-        refresh.addActionListener(e -> onRefresh.run());
+        refresh.addActionListener(e -> refreshClicked());
         collapse.setToolTipText(Msg.PANEL_COLLAPSE.text());
         collapse.addActionListener(e -> onCollapse.run());
         JPanel buttons = new JPanel(new java.awt.GridBagLayout());
@@ -307,7 +323,7 @@ public final class ToolkitPanel {
         message.setBorder(new EmptyBorder(24, 16, 16, 16));
         Themed.foreground(messageText, ColorToken.TEXT);
         Themed.foreground(messageDetail, ColorToken.MUTED);
-        reread.addActionListener(e -> onRefresh.run());
+        reread.addActionListener(e -> refreshClicked());
         for (JComponent part : List.<JComponent>of(messageText, messageDetail, reread)) {
             part.setAlignmentX(Component.CENTER_ALIGNMENT);
         }
@@ -361,8 +377,12 @@ public final class ToolkitPanel {
             spinner.start();
         } else {
             spinner.stop();
-            refreshIcon.turn(0);
             progress.at(0);
+        }
+        if (spinning) {
+            refreshSpin.start();
+        } else if (!screen.loading()) {
+            refreshSpin.finish();
         }
         Optional<ToolkitView> view = screen.view();
         boolean empty = view.map(v -> v.items().isEmpty()).orElse(false);
@@ -697,10 +717,20 @@ public final class ToolkitPanel {
 
     private void spin() {
         spin = (spin + SPIN_MILLIS / 1000.0) % 1.0;
-        refreshIcon.turn(spin);
         progress.at(spin);
-        refresh.repaint();
         progress.repaint();
+    }
+
+    // 새로고침 · 다시 읽기: 누르면 ↻ 가 바로 돈다. 도는 중에 또 누르면 다시 읽지 않는다. 대상이 없거나 조회가 바로 끝나 읽는 중이 아니면 이
+    // 바퀴만 돌고 멈춘다
+    private void refreshClicked() {
+        if (!refreshSpin.start()) {
+            return;
+        }
+        onRefresh.run();
+        if (!screen.loading()) {
+            refreshSpin.finish();
+        }
     }
 
     // ---- 테스트용 ----
@@ -834,6 +864,26 @@ public final class ToolkitPanel {
     /** 진행 표시가 도는 중인가(스피너 타이머). */
     boolean spinning() {
         return spinner.isRunning();
+    }
+
+    /** 머리줄 ↻ (테스트용). */
+    JButton refreshButton() {
+        return refresh;
+    }
+
+    /** ↻ 가 도는(애니메이션을 껐으면 강조한) 중인가. */
+    boolean refreshTurning() {
+        return refreshSpin.active();
+    }
+
+    /** ↻ 의 지금 각도(0..1 바퀴). */
+    double refreshAngle() {
+        return refreshIcon.turn();
+    }
+
+    /** ↻ 를 강조색으로 그리는가. */
+    boolean refreshHighlighted() {
+        return refreshIcon.color() == ColorToken.ACCENT;
     }
 
     // ---- 부품 ----

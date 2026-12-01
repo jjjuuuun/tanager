@@ -38,7 +38,7 @@ final class ToolkitIcon implements Icon {
     }
 
     private final Shape shape;
-    private final ColorToken color;
+    private ColorToken color;
     private final int size;
     // 도는 표시(읽는 중)의 각도 — REFRESH 만 쓴다
     private double turn;
@@ -64,6 +64,21 @@ final class ToolkitIcon implements Icon {
     /** 도는 표시의 각도(0..1 바퀴). */
     void turn(double fraction) {
         this.turn = fraction;
+    }
+
+    /** 지금 각도(0..1 바퀴). */
+    double turn() {
+        return turn;
+    }
+
+    /** 색 토큰을 바꾼다(애니메이션을 껐을 때 도는 대신 강조, #308). */
+    void color(ColorToken next) {
+        this.color = Objects.requireNonNull(next, "next");
+    }
+
+    /** 지금 색 토큰. */
+    ColorToken color() {
+        return color;
     }
 
     @Override

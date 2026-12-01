@@ -9,7 +9,7 @@ import javax.swing.border.Border;
 import javax.swing.border.EmptyBorder;
 
 /**
- * 대화 상자 · 팝업 · 툴팁의 안쪽 여백 기준(#306). 숫자의 원본은 {@code themes/soft-spacing.properties} 하나이고, 같은 파일이 FlatLaf
+ * 대화 상자 · 팝업 · 툴팁 · 대화 상자 제목 표시줄의 안쪽 여백 기준(#306 · #308). 숫자의 원본은 {@code themes/soft-spacing.properties} 하나이고, 같은 파일이 FlatLaf
  * 컴포넌트(JOptionPane · JPopupMenu · JMenuItem · JList · JToolTip)의 기본 여백도 정한다 — 직접 만든 대화 상자 · 팝업 행 · 셀 렌더러는
  * 여기 값을 써서 FlatLaf 것과 같은 여백이 된다.
  *
@@ -36,7 +36,9 @@ public enum Spacing {
     /** 툴팁 안쪽 위아래. */
     TOOLTIP_Y("Tanager.space.tooltipY"),
     /** 긴 툴팁 문장을 낱말 사이에서 줄 바꿀 폭. */
-    TOOLTIP_WIDTH("Tanager.space.tooltipWidth");
+    TOOLTIP_WIDTH("Tanager.space.tooltipWidth"),
+    /** 대화 상자 제목 표시줄에서 제목 글자의 좌우(#308). 아이콘이 없어 왼쪽 끝에서 시작하던 제목을 띄운다. */
+    TITLE_X("Tanager.space.titleX");
 
     /** 여백 기준 파일(클래스패스). */
     public static final String RESOURCE = "themes/soft-spacing.properties";

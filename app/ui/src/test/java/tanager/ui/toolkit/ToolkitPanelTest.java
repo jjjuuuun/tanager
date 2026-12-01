@@ -43,6 +43,7 @@ import tanager.ui.toolkit.ToolkitRows.Row;
 /** 도구함 패널(Swing, 화면 없이). 목록 · 칩 · 경고 띠 · 빈 결과 · 상세 · 진행 표시를 본다(#217). */
 class ToolkitPanelTest {
     private static final Motion OFF = new Motion(Duration.ofMillis(180), false);
+    private static final Motion ON = new Motion(Duration.ofMillis(180), true);
     private static final InstantSource CLOCK = InstantSource.fixed(Instant.parse("2026-11-30T03:00:00Z"));
 
     private final FakeToolkitQuery query = new FakeToolkitQuery();
@@ -82,7 +83,11 @@ class ToolkitPanelTest {
     }
 
     private ToolkitPanel panel(Set<ToolkitSection> collapsed) {
-        return onEdt(() -> new ToolkitPanel(query, () -> OFF, collapsed, CLOCK, ZoneId.of("Asia/Seoul")));
+        return panel(OFF, collapsed);
+    }
+
+    private ToolkitPanel panel(Motion motion, Set<ToolkitSection> collapsed) {
+        return onEdt(() -> new ToolkitPanel(query, () -> motion, collapsed, CLOCK, ZoneId.of("Asia/Seoul")));
     }
 
     private static ToolkitScreen loaded(ToolkitView view) {
@@ -507,5 +512,53 @@ class ToolkitPanelTest {
         assertThat(collapsed).hasValue(1);
         assertThat(onEdt(() -> panel.collapseButton().isFocusable())).isFalse();
         assertThat(onEdt(() -> panel.collapseButton().getToolTipText())).isEqualTo("접기");
+    }
+
+    @Test
+    @DisplayName("새로고침을 누르면 바로 아이콘이 돌기 시작하고 다시 읽기를 한 번 부른다 — 도는 중에 또 누르면 부르지 않는다(#308)")
+    void refreshClickTurnsOnceAndIgnoresRepeat() {
+        // given
+        ToolkitPanel panel = panel(ON, Set.of());
+        AtomicInteger refreshes = new AtomicInteger();
+        ToolkitView view =
+                new ToolkitView(WORK, List.of(item(ToolkitKind.SKILL, "deploy", ToolkitScope.PROJECT)), List.of());
+
+        // when — 조회가 바로 끝난 화면(로딩 아님)에서 두 번 누른다
+        boolean turning = onEdt(() -> {
+            panel.onRefresh(refreshes::incrementAndGet);
+            panel.show(loaded(view));
+            panel.refreshButton().doClick();
+            boolean first = panel.refreshTurning();
+            panel.refreshButton().doClick();
+            return first;
+        });
+
+        // then
+        assertThat(turning).isTrue();
+        assertThat(refreshes).hasValue(1);
+        assertThat(onEdt(panel::refreshHighlighted)).isFalse();
+        assertThat(onEdt(() -> panel.refreshButton().getToolTipText())).isEqualTo(Msg.TOOLKIT_REFRESH.text());
+    }
+
+    @Test
+    @DisplayName("애니메이션을 끄면 새로고침을 눌러도 돌지 않고 강조색으로 보인다(#308)")
+    void refreshClickHighlightsWhenMotionOff() {
+        // given
+        ToolkitPanel panel = panel(OFF, Set.of());
+        AtomicInteger refreshes = new AtomicInteger();
+
+        // when
+        onEdt(() -> {
+            panel.onRefresh(refreshes::incrementAndGet);
+            panel.show(loaded(new ToolkitView(WORK, List.of(), List.of())));
+            panel.refreshButton().doClick();
+            return null;
+        });
+
+        // then
+        assertThat(refreshes).hasValue(1);
+        assertThat(onEdt(panel::refreshTurning)).isTrue();
+        assertThat(onEdt(panel::refreshHighlighted)).isTrue();
+        assertThat(onEdt(panel::refreshAngle)).isZero();
     }
 }
