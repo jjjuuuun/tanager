@@ -4,12 +4,15 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import javax.swing.AbstractAction;
@@ -39,8 +42,9 @@ import tanager.ui.i18n.NoticeText;
 
 /**
  * 설정 창 S1(#274, ADR-0006 개정): 모달이 아닌 별도 창 900×640(최소 720×480). 한 번 만든 창을 닫으면 숨기기만 해서 앱이 도는 동안 마지막 크기 · 자리를
- * 기억하고, 이미 열려 있으면 앞으로 가져온다. 바꾼 값은 백그라운드에서 바로 config.json 에 쓴다({@link SettingsUseCase#change}) — 반영은 다른 길과 같이
- * {@code SettingsChanged} 로 온다. EDT 에서만 쓴다.
+ * 기억하고, 이미 열려 있으면 앞으로 가져온다. [저장] · [적용]을 누르면 바뀐 키를 백그라운드에서 한 번에 config.json 에 쓴다({@link
+ * SettingsUseCase#change}, #310) — 반영은 다른 길과 같이 {@code SettingsChanged} 로 온다. Enter = 저장, Esc · 창 닫기 = 취소(저장하지 않은
+ * 변경이 있으면 묻는다). EDT 에서만 쓴다.
  */
 public final class SettingsWindow {
     private static final System.Logger LOG = System.getLogger(SettingsWindow.class.getName());
@@ -49,6 +53,7 @@ public final class SettingsWindow {
     private static final int MIN_WIDTH = 720;
     private static final int MIN_HEIGHT = 480;
     private static final String FIND = "tanager.settings.find";
+    private static final String CANCEL = "tanager.settings.cancel";
 
     /** 창이 밖에서 받는 것들. {@code startValues}: 시작할 때만 읽는 키(화면 언어, #302)의 이번 실행 시작 값. */
     public record Services(
@@ -138,7 +143,14 @@ public final class SettingsWindow {
         content.schemesChanged(schemes);
         JFrame window = new JFrame(Msg.SETTINGS_WINDOW_TITLE.text());
         window.setIconImages(AppIcon.images());
-        window.setDefaultCloseOperation(WindowConstants.HIDE_ON_CLOSE);
+        // 닫기는 패널이 정한다 — 저장하지 않은 변경이 있으면 묻는다(#310)
+        window.setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
+        window.addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                content.cancel();
+            }
+        });
         window.setContentPane(content.component());
         window.setMinimumSize(new Dimension(MIN_WIDTH, MIN_HEIGHT));
         window.setSize(WIDTH, HEIGHT);
@@ -153,6 +165,14 @@ public final class SettingsWindow {
                 content.focusSearch();
             }
         });
+        root.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), CANCEL);
+        root.getActionMap().put(CANCEL, new AbstractAction() {
+            @Override
+            public void actionPerformed(java.awt.event.ActionEvent e) {
+                content.cancel();
+            }
+        });
+        window.getRootPane().setDefaultButton(content.defaultButton());
         frame = Optional.of(window);
         panel = Optional.of(content);
         loadShells(content);
@@ -200,7 +220,7 @@ public final class SettingsWindow {
                 services.ui()
                         .execute(() -> panel.ifPresent(p -> done.fold(
                                 change -> {
-                                    p.written(change.warnings());
+                                    p.saved(change.config(), change.warnings());
                                     return true;
                                 },
                                 error -> {
@@ -253,6 +273,24 @@ public final class SettingsWindow {
                     Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
                     Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
                     ConfirmDialog.Kind.QUESTION);
+        }
+
+        @Override
+        public SettingsPanel.Unsaved confirmUnsaved(Component parent, int count) {
+            OptionalInt chosen = ConfirmDialog.choose(
+                    parent,
+                    Msg.SETTINGS_WINDOW_UNSAVED_TITLE.text(),
+                    Msg.SETTINGS_WINDOW_UNSAVED_CONFIRM.text(count),
+                    ConfirmDialog.Kind.QUESTION,
+                    List.of(
+                            Msg.SETTINGS_WINDOW_SAVE.text(),
+                            Msg.SETTINGS_WINDOW_DISCARD.text(),
+                            Msg.SETTINGS_WINDOW_CANCEL.text()));
+            return switch (chosen.orElse(-1)) {
+                case 0 -> SettingsPanel.Unsaved.SAVE;
+                case 1 -> SettingsPanel.Unsaved.DISCARD;
+                default -> SettingsPanel.Unsaved.KEEP;
+            };
         }
 
         @Override

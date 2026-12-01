@@ -94,7 +94,7 @@ class CoreSettingsTest {
     }
 
     @Test
-    @DisplayName("일반 섹션 첫 항목은 언어(appearance.language) — 시스템 따라가기 · English · 한국어, 기본은 SYSTEM(#302)")
+    @DisplayName("일반 섹션 첫 항목은 언어(appearance.language) — 시스템 · English · 한국어, 기본은 SYSTEM(#302)")
     void languageChoice() {
         // when
         SettingsSection general = sections.getFirst();

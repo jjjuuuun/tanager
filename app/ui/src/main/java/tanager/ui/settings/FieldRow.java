@@ -44,7 +44,10 @@ import tanager.ui.theme.Themed;
 /**
  * 오른쪽 폼의 항목 줄 하나(ADR-0006 개정 설정 창 S1): 왼쪽 이름(13px 600) + 설명(12px {@code muted}), 오른쪽 컨트롤, 바뀐 항목은 왼쪽 2px
  * {@code accent} + "↺ 변경됨", 아래에 그 칸의 경고와 안내(시작할 때만 읽는 값을 바꾸면 "다시 시작하면 적용됩니다", #302). 마우스를 올리면 툴팁에 JSON 키. 값을 쓰기 전에 항목 종류의 검사({@link FieldType#check})와 글꼴의
- * 한글 검사를 하고, 걸리면 쓰지 않고 그 칸에 알린다. EDT 에서만 쓴다.
+ * 한글 검사를 하고, 걸리면 받지 않고 그 칸에 알린다. EDT 에서만 쓴다.
+ *
+ * <p>저장해야 반영(#310): 값을 바꾸면 창 안 값({@link SettingsDraft})만 바꾸고, 저장하지 않은 변경이 있는 줄은 이름 왼쪽에 점을 보인다. 받지 않은
+ * 값({@link #invalid})이 있는 줄은 고칠 때까지 적은 글자를 그대로 두고 경고를 보인다 — 그동안 창은 저장하지 않는다.
  *
  * <p>줄 배치(#296): 이름이 한 줄로 들어갈 폭이 남으면 컨트롤을 오른쪽에, 아니면(색 구성표 카드처럼 넓은 컨트롤) 이름 아래로 내린다. 이름 칸은 가장 긴 낱말보다
  * 좁아지지 않고, 줄을 바꿔야 하면 낱말 사이에서만 바꾼다({@link WordWrap}). 컨트롤이 줄 폭보다 넓으면 그 폭에서 여러 줄로 놓인 높이를 잡는다.
@@ -62,10 +65,13 @@ final class FieldRow implements FieldEditor.Sink {
     private static final int LINE_GAP = 4;
     // 옆에 둘 때 이름 칸의 최소 폭 — 설명이 너무 잘게 줄 바뀌지 않게
     private static final int WORDS_MIN = 200;
+    // 저장하지 않은 변경 점(#310) — 줄 왼쪽 여백(PAD) 안, 이름 첫 줄 높이 가운데
+    private static final String DOT = "●";
+    private static final int DOT_SIZE = 10;
 
     private final SettingField field;
     private final FieldEditor editor;
-    private final Consumer<Map<ConfigPath, Optional<JsonValue>>> write;
+    private final Consumer<Map<ConfigPath, Optional<JsonValue>>> edit;
     private final Consumer<Optional<String>> preview;
     // 폼(BoxLayout)이 줄을 세로로 늘리지 않게 — 최대 높이는 지금 내용의 높이
     private final JPanel panel = new JPanel(new RowLayout()) {
@@ -81,21 +87,24 @@ final class FieldRow implements FieldEditor.Sink {
     // 경고 원문 — 칸에는 줄 폭에서 낱말 사이로 줄을 바꿔 보인다(#306, 긴 경고가 줄 오른쪽 끝에서 잘렸다)
     private String warningMessage = "";
     private final JLabel notice = new JLabel();
+    private final JLabel unsaved = new JLabel(DOT);
     private final FieldEditors.Context context;
     private final String plainLabel;
     private final List<TextRange> hits;
     private final String helpText;
-    private AppConfig config = AppConfig.defaults();
+    private SettingsDraft draft = SettingsDraft.of(AppConfig.defaults());
+    // 검사에 걸려 받지 않은 값이 칸에 있다
+    private boolean invalid;
 
     FieldRow(
             SettingsSection section,
             SettingField field,
             List<TextRange> hits,
             FieldEditors.Context context,
-            Consumer<Map<ConfigPath, Optional<JsonValue>>> write,
+            Consumer<Map<ConfigPath, Optional<JsonValue>>> edit,
             Consumer<Optional<String>> preview) {
         this.field = Objects.requireNonNull(field, "field");
-        this.write = Objects.requireNonNull(write, "write");
+        this.edit = Objects.requireNonNull(edit, "edit");
         this.preview = Objects.requireNonNull(preview, "preview");
         this.context = Objects.requireNonNull(context, "context");
         this.editor = FieldEditors.create(section, field, context, this);
@@ -120,6 +129,10 @@ final class FieldRow implements FieldEditor.Sink {
         changed.setBorderPainted(false);
         Themed.foreground(changed, ColorToken.ACCENT);
         changed.addActionListener(e -> reset());
+        unsaved.setFont(unsaved.getFont().deriveFont((float) DOT_SIZE));
+        unsaved.setToolTipText(Msg.SETTINGS_WINDOW_UNSAVED_TIP.text());
+        Themed.foreground(unsaved, ColorToken.ACCENT);
+        unsaved.setVisible(false);
 
         panel.setOpaque(false);
         panel.add(label);
@@ -128,6 +141,7 @@ final class FieldRow implements FieldEditor.Sink {
         panel.add(editor.component());
         panel.add(warning);
         panel.add(notice);
+        panel.add(unsaved);
         panel.setToolTipText(Msg.SETTINGS_WINDOW_KEY_TIP.text(field.id()));
         label.setToolTipText(panel.getToolTipText());
         help.setToolTipText(panel.getToolTipText());
@@ -146,14 +160,17 @@ final class FieldRow implements FieldEditor.Sink {
         return editor;
     }
 
-    /** 설정이 바뀌었다 — 값 · "↺ 변경됨" 을 맞춘다. */
-    void update(AppConfig next) {
-        this.config = Objects.requireNonNull(next, "next");
-        editor.show(next);
-        mark(SettingsValues.changed(field, next));
-        // 시작할 때의 값과 다르면 다시 시작해야 적용된다(화면 언어, #302)
+    /** 창 안 값이 바뀌었다 — 값 · "↺ 변경됨" · 저장하지 않은 변경 점을 맞춘다. 받지 않은 값이 칸에 있으면 그 글자는 그대로 둔다. */
+    void update(SettingsDraft next) {
+        this.draft = Objects.requireNonNull(next, "next");
+        if (!invalid) {
+            editor.show(next);
+        }
+        mark(next.changed(field));
+        unsaved.setVisible(next.pendingFor(field));
+        // 시작할 때의 값과 저장한 값이 다르면 다시 시작해야 적용된다(화면 언어, #302) — 저장한 뒤에 보인다(#310)
         boolean restart = context.startValue(field.key())
-                .map(started -> !Optional.of(started).equals(SettingsValues.valueOf(next, field.key())))
+                .map(started -> !Optional.of(started).equals(SettingsValues.valueOf(next.saved(), field.key())))
                 .orElse(false);
         if (restart != notice.isVisible()) {
             notice.setVisible(restart);
@@ -163,6 +180,21 @@ final class FieldRow implements FieldEditor.Sink {
 
     boolean changedShown() {
         return changed.isVisible();
+    }
+
+    boolean unsavedShown() {
+        return unsaved.isVisible();
+    }
+
+    /** 검사에 걸려 받지 않은 값이 칸에 있다 — 고칠 때까지 저장하지 않는다. */
+    boolean invalid() {
+        return invalid;
+    }
+
+    /** 변경을 버렸다 — 받지 않은 값 · 경고도 지운다. 값은 다음 {@link #update} 로 맞춘다. */
+    void discard() {
+        invalid = false;
+        clearWarning();
     }
 
     String labelText() {
@@ -191,29 +223,34 @@ final class FieldRow implements FieldEditor.Sink {
         return notice.isVisible() ? Optional.of(notice.getText()) : Optional.empty();
     }
 
-    /** "↺ 변경됨": 이 항목만 기본값으로(키를 지운다). */
+    /** "↺ 변경됨": 이 항목만 창 안에서 기본값으로(저장할 때 키를 지운다, #310). */
     void reset() {
-        List<ConfigPath> keys = SettingsValues.resetKeys(field, config);
+        List<ConfigPath> keys = draft.resetKeys(field);
+        invalid = false;
+        clearWarning();
         if (keys.isEmpty()) {
+            editor.show(draft);
             return;
         }
         Map<ConfigPath, Optional<JsonValue>> changes = new TreeMap<>();
         for (ConfigPath key : keys) {
             changes.put(key, Optional.empty());
         }
-        clearWarning();
-        write.accept(changes);
+        edit.accept(changes);
     }
 
     @Override
     public void submit(ConfigPath key, Optional<JsonValue> value) {
         Optional<String> problem = value.flatMap(this::problem);
         if (problem.isPresent()) {
+            invalid = true;
             warn(problem.get());
+            edit.accept(Map.of());
             return;
         }
+        invalid = false;
         clearWarning();
-        write.accept(Map.of(key, value));
+        edit.accept(Map.of(key, value));
     }
 
     @Override
@@ -444,6 +481,13 @@ final class FieldRow implements FieldEditor.Sink {
             setText(label, labelHtml(plan.words()));
             setText(help, helpHtml(Math.min(HELP_WIDTH, plan.words())));
             label.setBounds(x, y, plan.words(), plan.labelHeight());
+            Dimension dot = unsaved.getPreferredSize();
+            int firstLine = label.getFontMetrics(label.getFont()).getHeight();
+            unsaved.setBounds(
+                    Math.max(0, x - dot.width - 1),
+                    y + Math.max(0, (firstLine - dot.height) / 2),
+                    dot.width,
+                    dot.height);
             help.setBounds(x, y + plan.labelHeight(), plan.words(), plan.helpHeight());
             Dimension changedSize = changed.getPreferredSize();
             int controlX = x + width - plan.controlWidth();

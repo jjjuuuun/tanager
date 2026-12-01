@@ -139,7 +139,7 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("설정 › 테마 ▸ 는 시스템 따라가기 · 다크 · 라이트이고 설정의 테마에 ✓ — 보기 메뉴에는 없다(#302)")
+    @DisplayName("설정 › 테마 ▸ 는 시스템 · 다크 · 라이트이고 설정의 테마에 ✓ — 보기 메뉴에는 없다(#302)")
     void themeSubmenu() {
         // when
         List<AppMenus.Menu> menus =
@@ -151,7 +151,7 @@ class AppMenusTest {
                 .orElseThrow();
 
         // then
-        assertThat(lines(List.copyOf(theme.items()))).containsExactly("시스템 따라가기 ☐", "다크 ☐", "라이트 ✓");
+        assertThat(lines(List.copyOf(theme.items()))).containsExactly("시스템 ☐", "다크 ☐", "라이트 ✓");
         assertThat(menu(menus, 'V').entries()).noneMatch(AppMenus.Submenu.class::isInstance);
         assertThat(theme.items())
                 .extracting(AppMenus.Item::command)
@@ -211,13 +211,13 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("레일 맨 아래 테마 버튼의 메뉴: 다크 · 라이트 · 시스템 따라가기, 지금 설정에 ✓(#302)")
+    @DisplayName("레일 맨 아래 테마 버튼의 메뉴: 다크 · 라이트 · 시스템, 지금 설정에 ✓(#302)")
     void railThemeMenu() {
         // when
         List<AppMenus.Entry> entries = AppMenus.themeChoices(ThemeMode.DARK);
 
         // then
-        assertThat(lines(entries)).containsExactly("다크 ✓", "라이트 ☐", "시스템 따라가기 ☐");
+        assertThat(lines(entries)).containsExactly("다크 ✓", "라이트 ☐", "시스템 ☐");
         assertThat(entries)
                 .extracting(entry -> ((AppMenus.Item) entry).command())
                 .containsExactly(

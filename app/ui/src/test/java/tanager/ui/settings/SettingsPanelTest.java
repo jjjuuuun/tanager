@@ -33,6 +33,7 @@ import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.AppearanceConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
+import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.UiLanguage;
 import tanager.application.service.CoreSettings;
@@ -41,12 +42,17 @@ import tanager.ui.keys.Key;
 import tanager.ui.keys.KeySettings;
 import tanager.ui.theme.SoftDarkLaf;
 
-/** 설정 창 S1 의 내용(화면 없이, #274): 왼쪽 목록 · 찾기 · 오른쪽 폼 · 바로 적용 · 되돌리기 · 키 충돌. */
+/** 설정 창 S1 의 내용(화면 없이, #274): 왼쪽 목록 · 찾기 · 오른쪽 폼 · 저장해야 반영(#310) · 되돌리기 · 키 충돌. */
 class SettingsPanelTest {
     private static final ConfigPath LANGUAGE = ConfigPath.of("appearance", "language");
+    private static final ConfigPath THEME = ConfigPath.of("appearance", "theme");
+    private static final ConfigPath SIZE = ConfigPath.of("terminal", "size");
     private final List<Map<ConfigPath, Optional<JsonValue>>> writes = new ArrayList<>();
     private final List<String> confirmations = new ArrayList<>();
+    private final List<Integer> unsavedAsked = new ArrayList<>();
     private final List<Optional<String>> previews = new ArrayList<>();
+    private SettingsPanel.Unsaved unsavedAnswer = SettingsPanel.Unsaved.KEEP;
+    private int closed;
     private LookAndFeel previous;
     private SettingsPanel panel;
 
@@ -68,6 +74,12 @@ class SettingsPanelTest {
         public boolean confirmReset(Component parent, String section, int count) {
             confirmations.add(section + ":" + count);
             return true;
+        }
+
+        @Override
+        public SettingsPanel.Unsaved confirmUnsaved(Component parent, int count) {
+            unsavedAsked.add(count);
+            return unsavedAnswer;
         }
 
         @Override
@@ -145,6 +157,7 @@ class SettingsPanelTest {
             SettingsCatalog registry =
                     new SettingsCatalog(List.of(new CoreSettings(), new KeySettings(), new TestSettingsContributor()));
             panel = new SettingsPanel(registry, SettingsText.of(Locale.KOREA), host, AppConfig.defaults());
+            panel.onClose(() -> closed++);
         });
     }
 
@@ -159,14 +172,35 @@ class SettingsPanelTest {
         });
     }
 
+    private static AppConfig terminalSize(int size) {
+        AppConfig base = AppConfig.defaults();
+        return new AppConfig(
+                base.defaultProfile(),
+                base.profiles(),
+                base.openPlacement(),
+                base.appearance(),
+                new TerminalConfig(
+                        base.terminal().font(),
+                        size,
+                        base.terminal().lineHeight(),
+                        base.terminal().scrollback(),
+                        base.terminal().colorScheme()),
+                base.history(),
+                base.monitor(),
+                base.keys(),
+                base.toolkit());
+    }
+
     @Test
-    @DisplayName("왼쪽 목록은 앱 섹션 여덟 개와 더한 섹션이고, 처음에는 일반이 열린다")
+    @DisplayName("왼쪽 목록은 앱 섹션 여덟 개와 더한 섹션이고, 처음에는 일반이 열린다 — 변경이 없으면 아래 줄 문구가 없고 저장 · 적용은 꺼져 있다")
     void listsSections() {
         assertThat(onEdt(panel::listedSections))
                 .containsExactly(
                         "general", "appearance", "terminal", "shell", "keys", "toolkit", "history", "status", "notify");
         assertThat(onEdt(panel::selected)).contains("general");
-        assertThat(onEdt(panel::footerText)).contains("바로 적용").contains("config.json");
+        assertThat(onEdt(panel::footerText)).isEmpty();
+        assertThat(onEdt(panel::canSave)).isFalse();
+        assertThat(onEdt(panel::canApply)).isFalse();
     }
 
     @Test
@@ -194,8 +228,8 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("모양 › 테마를 다크로 고르면 appearance.theme 하나만 바로 쓴다")
-    void choosingThemeWritesOneKey() {
+    @DisplayName("모양 › 테마를 다크로 고르면 쓰지 않고 창 안 값만 바뀐다 — 그 행에 점, 아래에 '저장하지 않은 변경 1개'(#310)")
+    void choosingThemeOnlyChangesTheWindow() {
         // given
         run(() -> panel.select("appearance"));
 
@@ -203,24 +237,107 @@ class SettingsPanelTest {
         run(() -> panel.choose("appearance.theme", "DARK"));
 
         // then
-        assertThat(writes)
-                .containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.of(new JsonValue.Text("DARK"))));
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("DARK"));
+        assertThat(onEdt(() -> panel.unsavedMark("appearance.theme"))).isTrue();
+        assertThat(onEdt(() -> panel.unsavedMark("appearance.animations"))).isFalse();
+        assertThat(onEdt(panel::footerText)).isEqualTo("저장하지 않은 변경 1개");
+        assertThat(onEdt(panel::canSave)).isTrue();
+        assertThat(onEdt(panel::canApply)).isTrue();
     }
 
     @Test
-    @DisplayName("일반 › 언어는 시스템 따라가기 · English · 한국어 이고, 고르면 appearance.language 하나만 바로 쓴다(#302)")
+    @DisplayName("테마 · 글꼴 크기를 바꾸고 [적용] 을 누르면 두 키를 한 번에 쓰고 창은 열려 있다 — 끝나면 '✓ 저장됨' 이 잠깐 보인다(#310)")
+    void applyWritesAllChangesAtOnce() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+        run(() -> panel.select("terminal"));
+        run(() -> panel.enter("terminal.size", new JsonValue.Int(16)));
+        assertThat(onEdt(panel::footerText)).isEqualTo("저장하지 않은 변경 2개");
+
+        // when
+        run(panel::apply);
+
+        // then 한 번에 쓴다
+        assertThat(writes)
+                .containsExactly(Map.of(
+                        THEME, Optional.of(new JsonValue.Text("DARK")),
+                        SIZE, Optional.of(new JsonValue.Int(16))));
+        assertThat(onEdt(panel::canSave)).isFalse();
+
+        // when 쓴 뒤 다시 읽은 설정이 돌아왔다
+        run(() -> panel.saved(terminalSize(16), List.of()));
+
+        // then
+        assertThat(closed).isZero();
+        assertThat(onEdt(panel::pendingCount)).isZero();
+        assertThat(onEdt(panel::footerText)).isEqualTo("✓ 저장됨");
+        assertThat(onEdt(() -> panel.unsavedMark("terminal.size"))).isFalse();
+        assertThat(onEdt(panel::canSave)).isFalse();
+        assertThat(onEdt(panel::savedFlashMillis)).isEqualTo(2000);
+
+        // when 2초가 지났다
+        run(panel::endSavedFlash);
+
+        // then
+        assertThat(onEdt(panel::footerText)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("[저장] 은 쓰기가 끝나야 창을 닫는다(#310)")
+    void saveClosesAfterWriting() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+
+        // when
+        run(panel::save);
+
+        // then
+        assertThat(writes).containsExactly(Map.of(THEME, Optional.of(new JsonValue.Text("DARK"))));
+        assertThat(closed).isZero();
+
+        // when
+        run(() -> panel.saved(appearance(ThemeMode.DARK, AnimationMode.AUTO), List.of()));
+
+        // then
+        assertThat(closed).isOne();
+    }
+
+    @Test
+    @DisplayName("쓰지 못하면 경고를 계속 보이고 변경을 남긴 채 창도 닫지 않는다(#310)")
+    void failedSaveKeepsChanges() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+        run(panel::save);
+
+        // when
+        run(() -> panel.failed("디스크가 꽉 찼다"));
+
+        // then
+        assertThat(closed).isZero();
+        assertThat(onEdt(panel::pendingCount)).isOne();
+        assertThat(onEdt(panel::footerText)).contains("저장하지 못했습니다").contains("디스크가 꽉 찼다");
+        assertThat(onEdt(panel::canSave)).isTrue();
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("DARK"));
+    }
+
+    @Test
+    @DisplayName("일반 › 언어는 시스템 · English · 한국어 이고, 고르면 저장할 때 appearance.language 하나만 쓴다(#302)")
     void choosingLanguageWritesOneKey() {
         // given
         run(() -> panel.select("general"));
 
         // when
         run(() -> panel.choose("appearance.language", "KO"));
+        run(panel::apply);
 
         // then
         assertThat(onEdt(() -> panel.shownFields())).startsWith("appearance.language");
         assertThat(onEdt(() -> panel.labelText("appearance.language"))).contains("언어");
-        assertThat(onEdt(() -> panel.optionLabels("appearance.language")))
-                .containsExactly("시스템 따라가기", "English", "한국어");
+        assertThat(onEdt(() -> panel.optionLabels("appearance.language"))).containsExactly("시스템", "English", "한국어");
         assertThat(writes).containsExactly(Map.of(LANGUAGE, Optional.of(new JsonValue.Text("KO"))));
     }
 
@@ -246,7 +363,27 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("기본값과 다른 항목에 '↺ 변경됨' 이 보이고, 누르면 그 키만 지운다")
+    @DisplayName("언어를 골라도 저장하기 전에는 '다시 시작하면 적용됩니다' 가 없고, 저장한 뒤에 보인다(#310)")
+    void restartNoticeAfterSave() {
+        // given
+        run(() -> panel.select("general"));
+
+        // when
+        run(() -> panel.choose("appearance.language", "KO"));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).isEmpty();
+
+        // when
+        run(panel::apply);
+        run(() -> panel.saved(language(UiLanguage.KO), List.of()));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).contains("다시 시작하면 적용됩니다");
+    }
+
+    @Test
+    @DisplayName("기본값과 다른 항목에 '↺ 변경됨' 이 보이고, 누르면 창 안 값만 기본값으로 — 저장할 때 그 키만 지운다")
     void changedMarkResetsOneField() {
         // given
         run(() -> panel.select("appearance"));
@@ -260,11 +397,20 @@ class SettingsPanelTest {
         // then
         assertThat(marked).isTrue();
         assertThat(other).isFalse();
-        assertThat(writes).containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.empty()));
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("SYSTEM"));
+        assertThat(onEdt(() -> panel.changedMark("appearance.theme"))).isFalse();
+        assertThat(onEdt(() -> panel.unsavedMark("appearance.theme"))).isTrue();
+
+        // when
+        run(panel::apply);
+
+        // then
+        assertThat(writes).containsExactly(Map.of(THEME, Optional.empty()));
     }
 
     @Test
-    @DisplayName("섹션 '기본값으로 되돌리기' 는 되돌릴 개수를 확인받고 그 섹션의 바뀐 키를 모두 지운다")
+    @DisplayName("섹션 '기본값으로 되돌리기' 는 되돌릴 개수를 확인받고 창 안 값만 되돌린다 — 저장할 때 바뀐 키를 모두 지운다")
     void sectionResetClearsChangedKeys() {
         // given
         run(() -> panel.select("appearance"));
@@ -275,6 +421,13 @@ class SettingsPanelTest {
 
         // then
         assertThat(confirmations).containsExactly("모양:2");
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isEqualTo(2);
+
+        // when
+        run(panel::apply);
+
+        // then
         assertThat(writes)
                 .containsExactly(Map.of(
                         ConfigPath.of("appearance", "animations"), Optional.empty(),
@@ -282,7 +435,7 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("바뀐 것이 없는 섹션은 되돌리기를 묻지도 쓰지도 않는다")
+    @DisplayName("바뀐 것이 없는 섹션은 되돌리기를 묻지도 바꾸지도 않는다")
     void sectionResetWithoutChanges() {
         // given
         run(() -> panel.select("terminal"));
@@ -292,11 +445,11 @@ class SettingsPanelTest {
 
         // then
         assertThat(confirmations).isEmpty();
-        assertThat(writes).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isZero();
     }
 
     @Test
-    @DisplayName("키 칸에 이미 쓰는 키를 누르면 저장하지 않고 그 칸에 충돌을 알린다")
+    @DisplayName("키 칸에 이미 쓰는 키를 누르면 받지 않고 그 칸에 충돌을 알린다")
     void conflictingKeyIsNotSaved() {
         // given
         run(() -> panel.select("keys"));
@@ -307,14 +460,14 @@ class SettingsPanelTest {
                 new Key(KeyEvent.VK_W, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)));
 
         // then
-        assertThat(writes).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isZero();
         assertThat(onEdt(() -> panel.warning("keys.bindings.pane.splitRight")))
                 .hasValueSatisfying(
                         text -> assertThat(text).contains("Ctrl+Shift+W").contains("창 닫기"));
     }
 
     @Test
-    @DisplayName("비어 있는 키를 누르면 그 동작의 바인딩 하나만 쓴다")
+    @DisplayName("비어 있는 키를 누르면 저장할 때 그 동작의 바인딩 하나만 쓴다")
     void freeKeyIsSaved() {
         // given
         run(() -> panel.select("keys"));
@@ -323,6 +476,7 @@ class SettingsPanelTest {
         run(() -> panel.pressKey(
                 "keys.bindings.pane.splitRight",
                 new Key(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK)));
+        run(panel::apply);
 
         // then
         assertThat(writes)
@@ -333,21 +487,54 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("범위 밖 숫자는 쓰지 않고 그 칸에 알린다")
-    void outOfRangeNumberIsNotSaved() {
+    @DisplayName("저장하지 않은 바인딩과도 충돌을 검사한다(#310)")
+    void unsavedBindingTakesTheKey() {
+        // given
+        run(() -> panel.select("keys"));
+        Key key = new Key(KeyEvent.VK_D, InputEvent.CTRL_DOWN_MASK | InputEvent.SHIFT_DOWN_MASK);
+        run(() -> panel.pressKey("keys.bindings.pane.splitRight", key));
+
+        // when
+        run(() -> panel.pressKey("keys.bindings.pane.splitDown", key));
+
+        // then
+        assertThat(onEdt(panel::pendingCount)).isOne();
+        assertThat(onEdt(() -> panel.warning("keys.bindings.pane.splitDown"))).isPresent();
+    }
+
+    @Test
+    @DisplayName("범위 밖 숫자는 받지 않고 그 칸에 알린다 — 그런 칸이 있으면 다른 변경이 있어도 저장 · 적용이 꺼진다(#310)")
+    void outOfRangeNumberBlocksSaving() {
         // given
         run(() -> panel.select("terminal"));
+        run(() -> panel.enter("terminal.scrollback", new JsonValue.Int(20000)));
 
         // when
         run(() -> panel.enter("terminal.size", new JsonValue.Int(99)));
 
         // then
-        assertThat(writes).isEmpty();
         assertThat(onEdt(() -> panel.warning("terminal.size"))).isPresent();
+        assertThat(onEdt(panel::pendingCount)).isOne();
+        assertThat(onEdt(panel::canSave)).isFalse();
+        assertThat(onEdt(panel::canApply)).isFalse();
+        assertThat(onEdt(panel::footerText)).contains("쓸 수 없는 값");
+
+        // when 저장을 눌러도
+        run(panel::save);
+
+        // then
+        assertThat(writes).isEmpty();
+
+        // when 고치면
+        run(() -> panel.enter("terminal.size", new JsonValue.Int(15)));
+
+        // then
+        assertThat(onEdt(() -> panel.warning("terminal.size"))).isEmpty();
+        assertThat(onEdt(panel::canSave)).isTrue();
     }
 
     @Test
-    @DisplayName("한글 글자가 없거나 없는 글꼴은 쓰지 않고 그 칸에 알린다")
+    @DisplayName("한글 글자가 없거나 없는 글꼴은 받지 않고 그 칸에 알린다")
     void missingFontIsNotSaved() {
         // given
         run(() -> panel.select("terminal"));
@@ -356,12 +543,13 @@ class SettingsPanelTest {
         run(() -> panel.enter("terminal.font", new JsonValue.Text("No Such Font 274")));
 
         // then
-        assertThat(writes).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isZero();
         assertThat(onEdt(() -> panel.warning("terminal.font"))).isPresent();
+        assertThat(onEdt(panel::canSave)).isFalse();
     }
 
     @Test
-    @DisplayName("색 구성표 카드에 마우스를 올리면 미리 보고, 고르면 그 테마용 키를 쓴다")
+    @DisplayName("색 구성표 카드에 마우스를 올리면 미리 보고, 고르면 저장할 때 그 테마용 키를 쓴다")
     void schemeCards() {
         // given
         run(() -> panel.select("appearance"));
@@ -370,6 +558,7 @@ class SettingsPanelTest {
         run(() -> panel.hoverScheme("terminal.colorScheme.dark", Optional.of("soft-paper")));
         run(() -> panel.hoverScheme("terminal.colorScheme.dark", Optional.empty()));
         run(() -> panel.choose("terminal.colorScheme.dark", "soft-paper"));
+        run(panel::apply);
 
         // then
         assertThat(previews).containsExactly(Optional.of("soft-paper"), Optional.empty());
@@ -380,13 +569,70 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("설정 창에는 '설정 파일 열기 (JSON)' 버튼이 없다 — 설정 창에서 전부 바꿀 수 있다(#302)")
-    void noJsonButton() {
+    @DisplayName("설정 창 아래 버튼은 저장 · 취소 · 적용이고 '설정 파일 열기 (JSON)' · '바로 적용' 문구는 없다(#302 · #310)")
+    void footerButtons() {
         // when
         List<String> buttons = onEdt(() -> buttonTexts(panel.component()));
 
         // then
-        assertThat(buttons).isNotEmpty().noneMatch(text -> text.contains("JSON") || text.contains("{ }"));
+        assertThat(buttons).noneMatch(text -> text.contains("JSON") || text.contains("{ }"));
+        assertThat(buttons).containsSubsequence("저장", "취소", "적용");
+        assertThat(onEdt(() -> labelTexts(panel.component()))).noneMatch(text -> text.contains("바로 적용"));
+    }
+
+    @Test
+    @DisplayName("변경이 없으면 닫기는 묻지 않고 닫는다")
+    void closeWithoutChanges() {
+        // when
+        run(panel::cancel);
+
+        // then
+        assertThat(unsavedAsked).isEmpty();
+        assertThat(closed).isOne();
+    }
+
+    @Test
+    @DisplayName("저장하지 않은 변경이 있으면 닫기 전에 묻는다 — 취소면 그대로, 버리기면 저장한 값으로 돌아가 닫힌다(#310)")
+    void closeWithChangesAsks() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+
+        // when 취소
+        unsavedAnswer = SettingsPanel.Unsaved.KEEP;
+        run(panel::cancel);
+
+        // then
+        assertThat(unsavedAsked).containsExactly(1);
+        assertThat(closed).isZero();
+        assertThat(onEdt(panel::pendingCount)).isOne();
+
+        // when 버리기
+        unsavedAnswer = SettingsPanel.Unsaved.DISCARD;
+        run(panel::cancel);
+
+        // then
+        assertThat(closed).isOne();
+        assertThat(writes).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isZero();
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("SYSTEM"));
+    }
+
+    @Test
+    @DisplayName("닫을 때 묻는 창에서 저장을 고르면 쓰고, 쓰기가 끝나면 닫힌다(#310)")
+    void closeWithChangesSaves() {
+        // given
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+        unsavedAnswer = SettingsPanel.Unsaved.SAVE;
+
+        // when
+        run(panel::cancel);
+        run(() -> panel.saved(appearance(ThemeMode.DARK, AnimationMode.AUTO), List.of()));
+
+        // then
+        assertThat(writes).containsExactly(Map.of(THEME, Optional.of(new JsonValue.Text("DARK"))));
+        assertThat(closed).isOne();
     }
 
     @Test
@@ -400,6 +646,41 @@ class SettingsPanelTest {
 
         // then
         assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("LIGHT"));
+    }
+
+    @Test
+    @DisplayName("밖에서 설정이 바뀌어도 저장하지 않은 변경이 있는 행은 사용자 값을 유지하고, 없는 행은 새 값을 보인다(#310)")
+    void externalChangeKeepsUnsavedRows() {
+        // given 테마만 다크로 바꿨다
+        run(() -> panel.select("appearance"));
+        run(() -> panel.choose("appearance.theme", "DARK"));
+
+        // when 밖에서 테마 라이트 · 애니메이션 끔
+        run(() -> panel.configChanged(appearance(ThemeMode.LIGHT, AnimationMode.OFF)));
+
+        // then
+        assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("DARK"));
+        assertThat(onEdt(() -> panel.shownValue("appearance.animations"))).contains(new JsonValue.Text("OFF"));
+        assertThat(onEdt(panel::pendingCount)).isOne();
+
+        // when 저장하면 사용자 값으로 덮어쓴다
+        run(panel::apply);
+
+        // then
+        assertThat(writes).containsExactly(Map.of(THEME, Optional.of(new JsonValue.Text("DARK"))));
+    }
+
+    private static List<String> labelTexts(Component component) {
+        List<String> texts = new ArrayList<>();
+        if (component instanceof JLabel label && label.isVisible()) {
+            texts.add(String.valueOf(label.getText()));
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                texts.addAll(labelTexts(child));
+            }
+        }
+        return texts;
     }
 
     private static List<String> buttonTexts(Component component) {
