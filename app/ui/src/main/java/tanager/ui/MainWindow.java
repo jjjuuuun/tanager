@@ -90,7 +90,6 @@ import tanager.ui.chrome.ActivityRail;
 import tanager.ui.chrome.AppMenuBar;
 import tanager.ui.chrome.AppMenus;
 import tanager.ui.chrome.MenuKeys;
-import tanager.ui.chrome.PanelToggles;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
@@ -190,7 +189,6 @@ final class MainWindow {
     private MenuKeys menuKeys = MenuKeys.idle();
     private final ChangeListener menuWatcher = e -> menuSelectionChanged();
     // 패널 토글 ◧ ◨ · 왼쪽 레일(#273). 사이드바 · 도구함 상태가 바뀔 때마다 모양을 맞춘다
-    private final PanelToggles toggles;
     private final ActivityRail rail;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
@@ -296,7 +294,6 @@ final class MainWindow {
             public void changedUpdate(DocumentEvent e) {}
         });
         this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
-        this.toggles = new PanelToggles(this::toggleSidebar, this::toggleToolkit, keys.current());
         this.rail = new ActivityRail(new Rail());
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
@@ -338,7 +335,8 @@ final class MainWindow {
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().addChangeListener(menuWatcher);
-        frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch, toggles.component()).menuBar());
+        frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch).menuBar());
+        TitleBar.hideWindowTitle(frame.getRootPane());
         ((JComponent) frame.getContentPane()).setBorder(TitleBar.underline());
         frame.getContentPane().add(centerArea(), BorderLayout.CENTER);
         frame.getContentPane().add(statusBar(), BorderLayout.SOUTH);
@@ -477,7 +475,6 @@ final class MainWindow {
         }
         statusLeft.setToolTipText(keysTooltip(keymap));
         titleSearch.keysChanged(keymap);
-        toggles.keysChanged(keymap);
         if (!problems.isEmpty()) {
             notify(problems.stream().map(KeyProblemText::of).toList());
         }
@@ -589,9 +586,8 @@ final class MainWindow {
         frame.getContentPane().revalidate();
     }
 
-    // 패널 토글 ◧ ◨ · 레일 표시를 패널 상태에 맞춘다
+    // 레일 표시를 패널 상태에 맞춘다
     private void chromeChanged() {
-        toggles.shown(sidebarSlot.shown(), toolkitSlot.shown());
         rail.shown(sidebarSlot.shown(), toolkitSlot.shown());
     }
 
