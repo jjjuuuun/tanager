@@ -47,6 +47,10 @@ class ResourceWatcherTest {
     private static final PaneId P1 = new PaneId("p1");
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final ShellProfile UBUNTU_BASH = profile("ubuntu", ShellKind.BASH, UBUNTU, IntegrationMode.OSC7);
+    private static final PaneId P2 = new PaneId("p2");
+    private static final PaneId P3 = new PaneId("p3");
+    private static final ShellEnvironment DEBIAN = new ShellEnvironment.Wsl("Debian");
+    private static final ShellProfile DEBIAN_BASH = profile("debian", ShellKind.BASH, DEBIAN, IntegrationMode.OSC7);
     private static final ShellProfile POWERSHELL =
             profile("powershell", ShellKind.WINDOWS_POWERSHELL, new ShellEnvironment.Windows(), IntegrationMode.OSC9_9);
 
@@ -73,6 +77,10 @@ class ResourceWatcherTest {
     private void focusedRunning(ShellProfile profile, WorkspacePath cwd) {
         TerminalSession running = new TerminalSession(profile, new SessionState.Running(42, new WorkingDir.At(cwd)));
         setSessions(LiveSessions.empty().launched(P1, running));
+    }
+
+    private static TerminalSession running(ShellProfile profile, String cwd) {
+        return new TerminalSession(profile, new SessionState.Running(42, new WorkingDir.At(path(profile.env(), cwd))));
     }
 
     private void setSessions(LiveSessions sessions) {
@@ -158,6 +166,68 @@ class ResourceWatcherTest {
         // then
         assertThat(probe.hostCalls()).isEqualTo(11);
         assertThat(probe.wslCalls()).isEmpty();
+        assertThat(last().sample().wsl()).isEmpty();
+        assertThat(last().wslUnavailable()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("포커스 창이 PowerShell 이어도 다른 창에 WSL 이 돌면 그 배포판을 잰다 — 상태줄 WSL 줄(#286)")
+    void wslRunningInOtherPane() {
+        // given: 포커스 p1 = PowerShell, p2 = Ubuntu
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(UBUNTU_BASH, "/home/u")));
+        subscribe();
+
+        // when
+        tick(Duration.ofSeconds(2));
+
+        // then
+        assertThat(probe.wslCalls()).containsOnly("Ubuntu");
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+    }
+
+    @Test
+    @DisplayName("WSL 창이 여럿이면 포커스한 배포판, 포커스가 WSL 밖으로 나가면 마지막으로 포커스한 배포판을 잰다(#286)")
+    void lastFocusedDistro() {
+        // given: 포커스 p1 = Ubuntu, p2 = Debian
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(UBUNTU_BASH, "/home/u"))
+                .launched(P2, running(DEBIAN_BASH, "/home/u")));
+        subscribe();
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+
+        // when: 포커스 창이 PowerShell 로 바뀜. Ubuntu 는 p3 에서 계속 돈다(이름 순이면 Debian 이 앞선다)
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(DEBIAN_BASH, "/home/u"))
+                .launched(P3, running(UBUNTU_BASH, "/home/u")));
+        tick(Duration.ofSeconds(10));
+
+        // then
+        assertThat(probe.wslCalls()).containsOnly("Ubuntu");
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+    }
+
+    @Test
+    @DisplayName("WSL 창이 모두 닫히면 WSL 값이 사라지고 wsl() 을 더 부르지 않는다(#286)")
+    void wslGoneWhenAllClosed() {
+        // given
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(UBUNTU_BASH, "/home/u")));
+        subscribe();
+        int calls = probe.wslCalls().size();
+
+        // when
+        setSessions(state.snapshot().sessions().exited(P2, 0));
+        tick(Duration.ofSeconds(10));
+
+        // then
+        assertThat(probe.wslCalls()).hasSize(calls);
         assertThat(last().sample().wsl()).isEmpty();
         assertThat(last().wslUnavailable()).isEmpty();
     }
