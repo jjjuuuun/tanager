@@ -32,7 +32,8 @@ If you run Claude Code (or any long-lived shell work) inside WSL, a reboot wipes
 | Past Claude Code conversations under each folder in the sidebar, resumed with `claude --resume` | v1.0.0 (preview in v0.5.0) |
 | Menu bar, command palette, settings window, terminal colour schemes | v1.0.0 |
 | Pick a shell for a new tab or split, reopen a pane with another shell, set the default shell | v1.0.0 |
-| Toolkit in the left sidebar, resizable sidebar, one-line status bar with live graphs, interface language setting | v1.1.0 |
+| Rail switches the left sidebar between folders and toolkit, resizable sidebar, Tanager stays open after the last pane closes, **Settings** menu and theme button on the rail | v1.1.0 |
+| One-line status bar with `[Windows]` / `[WSL]` tags, live graphs, four colour levels and WSL CPU; settings saved with **Save** / **Apply**; interface language choice | v1.1.0 |
 | macOS | v2.0.0 (planned) |
 
 PowerShell 7 (`pwsh`) and custom shell profiles are intentionally out of scope.
