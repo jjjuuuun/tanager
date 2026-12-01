@@ -156,9 +156,8 @@ public final class TabBar {
             strip.revalidate();
             strip.repaint();
         });
-        // 탭 줄 바탕(새 별칭, #273). 테마를 바꾸면 FlatLaf 가 UIResource 색을 새 값으로 바꾼다
+        // 탭 줄 바탕(새 별칭, #273)은 Strip.getBackground 가 그릴 때마다 읽는다
         strip.setOpaque(true);
-        strip.setBackground(UIManager.getColor(ROW_FACE));
         strip.setLayout(null);
         strip.setFont(UIManager.getFont("Label.font"));
         strip.add(left);
@@ -482,6 +481,13 @@ public final class TabBar {
 
     /** 탭을 그리고 마우스를 받는 막대. 자식은 ‹ › + 와 이름 칸이다. */
     private final class Strip extends JComponent {
+        // UI 위임자가 없는 JComponent 라 updateUI 가 색을 다시 깔지 않는다 — 만들 때 한 번 칠해 두면 테마를 바꿔도 옛 바탕이 남았다(#296)
+        @Override
+        public Color getBackground() {
+            Color face = UIManager.getColor(ROW_FACE);
+            return face != null ? face : super.getBackground();
+        }
+
         @Override
         public Dimension getPreferredSize() {
             int width = TabStrip.layout(labels(), Integer.MAX_VALUE, TabBar.this::textWidth)

@@ -20,6 +20,7 @@ import javax.swing.JComponent;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.LookAndFeel;
+import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -28,7 +29,11 @@ import org.junit.jupiter.api.Test;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.TabId;
 import tanager.ui.motion.Motion;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.SoftLightLaf;
+import tanager.ui.theme.ThemeColors;
+import tanager.ui.theme.Themed;
 
 /**
  * 제목 표시줄 탭 막대(#181, FR-LAY-07 · 12, 시안 A)의 마우스 동작. 헤드리스에서 합성 마우스 이벤트를 막대에 직접 보낸다. 움직임은 꺼서(즉시) 스크롤이 바로
@@ -526,5 +531,79 @@ class TabBarTest {
         Rectangle plus = bar.plusButton().getBounds();
         assertThat(image.getRGB(plus.x, plus.y) & 0xFFFFFF).isEqualTo(face);
         assertThat(image.getRGB(999, TabBar.HEIGHT / 2) & 0xFFFFFF).isEqualTo(face);
+    }
+    // 실행 중 테마 전환과 같은 순서(LiveTheme): LaF 바꾸기 → updateComponentTreeUI → 토큰 색 다시 칠하기
+    private static void switchTo(LookAndFeel laf, JComponent root) throws Exception {
+        UIManager.setLookAndFeel(laf);
+        SwingUtilities.updateComponentTreeUI(root);
+        Themed.recolor(root);
+    }
+
+    private static BufferedImage paint(TabBar bar, int width) {
+        bar.component().doLayout();
+        BufferedImage image = new BufferedImage(width, TabBar.HEIGHT, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        bar.component().paint(g);
+        g.dispose();
+        return image;
+    }
+
+    private static int rgb(Color color) {
+        return color.getRGB() & 0xFFFFFF;
+    }
+
+    private static int differentPixels(BufferedImage a, BufferedImage b) {
+        int count = 0;
+        for (int y = 0; y < a.getHeight(); y++) {
+            for (int x = 0; x < a.getWidth(); x++) {
+                count += (a.getRGB(x, y) & 0xFFFFFF) == (b.getRGB(x, y) & 0xFFFFFF) ? 0 : 1;
+            }
+        }
+        return count;
+    }
+
+    @Test
+    @DisplayName("다크 → 라이트 → 다크로 바꾸면 탭 줄 바탕 · 활성 탭 면 · 선택 표시가 그때 테마의 토큰 색이다(#296)")
+    void followsThemeSwitch() throws Exception {
+        // given — 다크에서 만든 탭 줄
+        TabBar bar = bar(three(), 0, 1000);
+        int empty = 999;
+        int middle = TabBar.HEIGHT / 2;
+
+        for (LookAndFeel laf : List.of(new SoftLightLaf(), new SoftDarkLaf(), new SoftLightLaf())) {
+            // when
+            switchTo(laf, bar.component());
+            BufferedImage image = paint(bar, 1000);
+
+            // then
+            String theme = laf.getName();
+            assertThat(bar.component().getBackground())
+                    .as(theme)
+                    .isEqualTo(UIManager.getColor("Tanager.tabRow.background"));
+            assertThat(image.getRGB(empty, middle) & 0xFFFFFF)
+                    .as(theme + " 빈 곳")
+                    .isEqualTo(rgb(UIManager.getColor("Tanager.tabRow.background")));
+            int activeX = centerOf(bar, 0);
+            assertThat(image.getRGB(activeX, TabBar.HEIGHT - 2) & 0xFFFFFF)
+                    .as(theme + " 활성 탭 면")
+                    .isEqualTo(rgb(UIManager.getColor("Tanager.tab.active")));
+            assertThat(image.getRGB(activeX, 4) & 0xFFFFFF)
+                    .as(theme + " 선택 표시")
+                    .isEqualTo(rgb(ThemeColors.get(ColorToken.ACCENT)));
+        }
+    }
+
+    @Test
+    @DisplayName("다크에서 만들어 라이트로 바꾼 탭 줄은 라이트에서 새로 만든 탭 줄과 똑같이 그린다 — 탭 · 글자색 · + · ▾ 모두(#296)")
+    void switchedBarPaintsLikeFreshOne() throws Exception {
+        // given
+        TabBar switched = bar(three(), 0, 1000);
+
+        // when
+        switchTo(new SoftLightLaf(), switched.component());
+        TabBar fresh = bar(three(), 0, 1000);
+
+        // then
+        assertThat(differentPixels(paint(switched, 1000), paint(fresh, 1000))).isZero();
     }
 }
