@@ -24,7 +24,7 @@ class ResourceLevelsTest {
                 8,
                 new Usage(90, 100),
                 Optional.of(new DiskUsage("C:\\", new Usage(50, 100))),
-                Optional.of(new WslUsage("Ubuntu", new Usage(10, 100), new Usage(95, 100))));
+                Optional.of(new WslUsage("Ubuntu", new Usage(10, 100), new Usage(95, 100), Optional.of(0.8))));
         CpuWindow window = CpuWindow.empty().push(0.99, 5);
 
         // when
@@ -36,8 +36,24 @@ class ResourceLevelsTest {
                         UsageLevel.HIGH,
                         UsageLevel.CRITICAL,
                         Optional.of(UsageLevel.MODERATE),
+                        Optional.of(UsageLevel.HIGH),
                         Optional.of(UsageLevel.LOW),
                         Optional.of(UsageLevel.CRITICAL)));
+    }
+
+    @Test
+    @DisplayName("WSL CPU 를 아직 모르면(첫 표본) 그 판정만 없다")
+    void wslCpuUnknown() {
+        // given
+        ResourceSample sample = new ResourceSample(
+                Instant.EPOCH, 0.1, 4, GIB_16, Optional.empty(), Optional.of(new WslUsage("Ubuntu", GIB_16, GIB_16)));
+
+        // when
+        ResourceLevels levels = ResourceLevels.of(sample, CpuWindow.empty(), Thresholds.DEFAULT, INTERVAL);
+
+        // then
+        assertThat(levels.wslCpu()).isEmpty();
+        assertThat(levels.wslMemory()).contains(UsageLevel.MODERATE);
     }
 
     @Test
@@ -51,6 +67,7 @@ class ResourceLevelsTest {
 
         // then
         assertThat(levels.disk()).isEmpty();
+        assertThat(levels.wslCpu()).isEmpty();
         assertThat(levels.wslMemory()).isEmpty();
         assertThat(levels.wslDisk()).isEmpty();
     }
@@ -66,6 +83,7 @@ class ResourceLevelsTest {
                         () -> new ResourceSample(Instant.EPOCH, 0.5, 0, GIB_16, Optional.empty(), Optional.empty()));
         assertThatIllegalArgumentException().isThrownBy(() -> new DiskUsage(" ", GIB_16));
         assertThatIllegalArgumentException().isThrownBy(() -> new WslUsage("", GIB_16, GIB_16));
+        assertThatIllegalArgumentException().isThrownBy(() -> new WslUsage("Ubuntu", GIB_16, GIB_16, Optional.of(1.2)));
         assertThatIllegalArgumentException().isThrownBy(() -> new HostUsage(-0.1, 4, GIB_16));
         assertThatIllegalArgumentException().isThrownBy(() -> new HostUsage(0.1, 0, GIB_16));
     }

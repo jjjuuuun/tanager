@@ -90,6 +90,7 @@ class ResourceStatusTest {
                         "디스크 C: 44%",
                         "|",
                         "WSL Ubuntu",
+                        "CPU 12%",
                         "메모리 3.2/16.0 GB",
                         "디스크 41.0/1007 GB");
         onEdt(() -> {
@@ -110,7 +111,12 @@ class ResourceStatusTest {
         ResourceReport report = ResourceTextTest.report(
                 ResourceTextTest.host(0.23, ResourceTextTest.gb(28, 32)),
                 new ResourceLevels(
-                        UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty()),
+                        UsageLevel.LOW,
+                        UsageLevel.CRITICAL,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty()),
                 EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
 
         // when / then
@@ -126,11 +132,11 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("항목은 명칭 → 그래프 → 값 순이다. 그래프는 CPU · 메모리(Windows · WSL)에만 있다(#286, #290)")
+    @DisplayName("항목은 명칭 → 그래프 → 값 순이다. 그래프는 CPU · 메모리(Windows · WSL)에만 있다(#286, #290, #295)")
     void nameGraphValue() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB", "메모리 3.2/16.0 GB")) {
+            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB", "CPU 12%", "메모리 3.2/16.0 GB")) {
                 ResourceStatus.ItemView view = item(text);
                 List<Component> parts = List.of(view.getComponents());
                 assertThat(parts.indexOf(view.nameLabel())).as(text).isLessThan(parts.indexOf(view.valueLabel()));
@@ -302,7 +308,7 @@ class ResourceStatusTest {
             status.fitWithin(withGraphs - 1);
 
             // then
-            assertThat(visibleTexts()).hasSize(8);
+            assertThat(visibleTexts()).hasSize(9);
             assertThat(item("CPU 23%").valueLabel().getIcon()).isNull();
             assertThat(item("메모리 9.1/31.8 GB").valueLabel().getIcon()).isNull();
             assertThat(item("메모리 3.2/16.0 GB").valueLabel().getIcon()).isNull();
@@ -324,7 +330,12 @@ class ResourceStatusTest {
         ResourceReport report = ResourceTextTest.report(
                 ResourceTextTest.host(0.23, ResourceTextTest.gb(28, 32)),
                 new ResourceLevels(
-                        UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty()),
+                        UsageLevel.LOW,
+                        UsageLevel.CRITICAL,
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty(),
+                        Optional.empty()),
                 EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
         onEdt(() -> {
             status.show(report);
@@ -362,7 +373,7 @@ class ResourceStatusTest {
             status.show(ResourceTextTest.full());
             assertThat(visibleTexts())
                     .containsSubsequence(
-                            "Windows", "CPU 23%", "|", "WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+                            "Windows", "CPU 23%", "|", "WSL Ubuntu", "CPU 12%", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
             status.show(windows);
             assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB");
             return null;
@@ -486,6 +497,7 @@ class ResourceStatusTest {
                             "디스크 C: 44%",
                             "|",
                             "WSL Ubuntu",
+                            "CPU 12%",
                             "메모리 3.2/16.0 GB");
 
             // when: 더 좁음
@@ -498,7 +510,7 @@ class ResourceStatusTest {
             status.fitWithin(10_000);
 
             // then
-            assertThat(visibleTexts()).hasSize(8);
+            assertThat(visibleTexts()).hasSize(9);
             return null;
         });
     }
@@ -516,19 +528,20 @@ class ResourceStatusTest {
             }
 
             // then
-            assertThat(visibleTexts()).containsExactly("WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+            assertThat(visibleTexts()).containsExactly("WSL Ubuntu", "CPU 12%", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
             return null;
         });
     }
 
     @Test
-    @DisplayName("WSL 메모리 그래프도 보고마다 쌓이고, 배포판이 바뀌면 새로 쌓는다(#286)")
+    @DisplayName("WSL CPU · 메모리 그래프도 보고마다 쌓이고, 배포판이 바뀌면 새로 쌓는다(#286, #295)")
     void wslGraphFollowsDistro() {
         onEdt(() -> {
             // given
             status.show(ResourceTextTest.full());
             status.show(ResourceTextTest.full());
             assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(2);
+            assertThat(graph(item("CPU 12%")).trend().values()).containsExactly(0.12, 0.12);
 
             // when: 다른 배포판
             ResourceReport debian = new ResourceReport(
@@ -547,7 +560,7 @@ class ResourceStatusTest {
             status.show(debian);
 
             // then
-            assertThat(visibleTexts()).contains("WSL Debian");
+            assertThat(visibleTexts()).contains("WSL Debian").doesNotContain("CPU 12%");
             assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
             return null;
         });

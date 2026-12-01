@@ -22,7 +22,8 @@ import tanager.ui.i18n.Msg;
 
 /**
  * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 명칭(CPU · 메모리 · 디스크)과 값을 따로 준다 — 화면은 명칭 →
- * 그래프 → 값 순이다(#269, #290). WSL 항목은 한 줄 오른쪽 WSL 묶음에 태그("WSL 배포판") · 메모리 · 디스크 순으로 놓인다(#286, #290).
+ * 그래프 → 값 순이다(#269, #290). WSL 항목은 한 줄 오른쪽 WSL 묶음에 태그("WSL 배포판") · CPU · 메모리 · 디스크 순으로 놓인다(#286, #290,
+ * #295). WSL CPU 는 첫 표본에 값이 없어 그때는 빠진다.
  * 퍼센트는 정수, GB · MB 는 소수 한 자리이고 100 이상이면 정수다. 단위는 전체 크기로 고른다(1 GB 미만이면 MB). 1 GB = 2^30 바이트 — 작업
  * 관리자 · 탐색기와 같은 값이 나온다. 값 항목의 툴팁에는 단계(낮음 · 보통 · 높음 · 위험)와 그 경계가 있다(#295).
  */
@@ -63,6 +64,9 @@ final class ResourceText {
                 report.wslUnavailable().ifPresent(error -> items.add(wslUnavailable(error)));
                 sample.wsl().ifPresent(wsl -> {
                     items.add(wslName(wsl));
+                    wsl.cpuLoad()
+                            .ifPresent(load -> items.add(wslCpu(
+                                    wsl.distro(), load, level(report.levels().wslCpu()))));
                     items.add(wslMemory(wsl, level(report.levels().wslMemory())));
                     items.add(wslDisk(wsl, level(report.levels().wslDisk())));
                 });
@@ -126,6 +130,23 @@ final class ResourceText {
                     UsageLevel.LOW,
                     false,
                     List.of(t(Msg.STATUS_TIP_WSL_GROUP, wsl.distro())));
+        }
+
+        ItemText wslCpu(String distro, double load, UsageLevel level) {
+            long percent = Math.round(load * 100);
+            List<String> lines = List.of(
+                    t(Msg.STATUS_TIP_WSL_CPU, distro),
+                    t(Msg.STATUS_TIP_WSL_HOST_CPU),
+                    scale(level, thresholds.cpu()),
+                    t(Msg.STATUS_TIP_GRAPH));
+            return item(
+                    MonitorItem.WSL,
+                    Slot.WSL_CPU,
+                    t(Msg.STATUS_MENU_CPU),
+                    t(Msg.STATUS_CPU, percent),
+                    level,
+                    true,
+                    lines);
         }
 
         ItemText wslMemory(WslUsage wsl, UsageLevel level) {

@@ -275,6 +275,8 @@ public enum Msg {
     STATUS_TIP_DRIVE("status.tip.drive"),
     STATUS_TIP_WSL_MEMORY("status.tip.wslMemory"),
     STATUS_TIP_WSL_HOST_MEMORY("status.tip.wslHostMemory"),
+    STATUS_TIP_WSL_CPU("status.tip.wslCpu"),
+    STATUS_TIP_WSL_HOST_CPU("status.tip.wslHostCpu"),
     STATUS_TIP_MEMORY("status.tip.memory"),
     STATUS_TIP_MEMORY_WINDOWS("status.tip.memoryWindows"),
     STATUS_TIP_GRAPH("status.tip.graph"),

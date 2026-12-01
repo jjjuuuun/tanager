@@ -8,8 +8,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 좁은 상태줄에서 숨길 칸(순수, #188 · #290). 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 전체 → 메모리 순으로 숨기고 CPU 는
- * 남긴다.
+ * 좁은 상태줄에서 숨길 칸(순수, #188 · #290). 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · CPU · 메모리) → 메모리 순으로
+ * 숨기고 CPU 는 남긴다.
  */
 class StatusFitTest {
     // 실제 상태줄과 비슷한 폭(px, 간격 포함). WSL 태그 폭에는 앞의 구분선이 들어 있다
@@ -18,6 +18,7 @@ class StatusFitTest {
             new StatusFit.Width(Slot.MEMORY, 170),
             new StatusFit.Width(Slot.DISK, 150),
             new StatusFit.Width(Slot.WSL_TAG, 140),
+            new StatusFit.Width(Slot.WSL_CPU, 70),
             new StatusFit.Width(Slot.WSL_MEMORY, 160),
             new StatusFit.Width(Slot.WSL_DISK, 130));
 
@@ -25,20 +26,20 @@ class StatusFitTest {
     @DisplayName("폭이 넉넉하면 모두 보인다")
     void allFit() {
         // when
-        var visible = StatusFit.fit(ITEMS, 820).slots();
+        var visible = StatusFit.fit(ITEMS, 890).slots();
 
         // then
         assertThat(visible).containsExactly(Slot.values());
     }
 
     @Test
-    @DisplayName("모자라면 WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · 메모리) → 메모리 순으로 숨긴다(#290)")
+    @DisplayName("모자라면 WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · CPU · 메모리) → 메모리 순으로 숨긴다(#290, #295)")
     void dropOrder() {
-        assertThat(StatusFit.fit(ITEMS, 819).slots())
-                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_MEMORY);
-        assertThat(StatusFit.fit(ITEMS, 689).slots())
-                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.WSL_TAG, Slot.WSL_MEMORY);
-        assertThat(StatusFit.fit(ITEMS, 539).slots()).containsExactly(Slot.CPU, Slot.MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 889).slots())
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_CPU, Slot.WSL_MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 759).slots())
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.WSL_TAG, Slot.WSL_CPU, Slot.WSL_MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 609).slots()).containsExactly(Slot.CPU, Slot.MEMORY);
         assertThat(StatusFit.fit(ITEMS, 239).slots()).containsExactly(Slot.CPU);
     }
 
@@ -66,15 +67,16 @@ class StatusFitTest {
             new StatusFit.Width(Slot.MEMORY, 170, 50),
             new StatusFit.Width(Slot.DISK, 150),
             new StatusFit.Width(Slot.WSL_TAG, 140),
+            new StatusFit.Width(Slot.WSL_CPU, 70, 50),
             new StatusFit.Width(Slot.WSL_MEMORY, 160, 50),
             new StatusFit.Width(Slot.WSL_DISK, 130));
 
     @Test
-    @DisplayName("그래프까지 들어가면 모든 칸과 그래프가 보이고, 모자라면 칸보다 그래프를 먼저 숨긴다(#286)")
+    @DisplayName("그래프까지 들어가면 모든 칸과 그래프가 보이고, 모자라면 칸보다 그래프(WSL CPU 포함)를 먼저 숨긴다(#286, #295)")
     void graphsFirst() {
         // when
-        StatusFit.Fit wide = StatusFit.fit(WITH_GRAPHS, 970);
-        StatusFit.Fit narrower = StatusFit.fit(WITH_GRAPHS, 969);
+        StatusFit.Fit wide = StatusFit.fit(WITH_GRAPHS, 1090);
+        StatusFit.Fit narrower = StatusFit.fit(WITH_GRAPHS, 1089);
 
         // then
         assertThat(wide.slots()).containsExactly(Slot.values());

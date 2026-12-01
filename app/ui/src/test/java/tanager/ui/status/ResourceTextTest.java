@@ -41,7 +41,8 @@ class ResourceTextTest {
     }
 
     static ResourceLevels normal() {
-        return new ResourceLevels(UsageLevel.LOW, UsageLevel.LOW, Optional.empty(), Optional.empty(), Optional.empty());
+        return new ResourceLevels(
+                UsageLevel.LOW, UsageLevel.LOW, Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
     }
 
     static ResourceReport report(ResourceSample sample, ResourceLevels levels, Set<MonitorItem> items) {
@@ -55,10 +56,11 @@ class ResourceTextTest {
                 8,
                 gb(9.1, 31.8),
                 Optional.of(new DiskUsage("C:\\", gb(210, 476))),
-                Optional.of(new WslUsage("Ubuntu", gb(3.2, 16), gb(41, 1007))));
+                Optional.of(new WslUsage("Ubuntu", gb(3.2, 16), gb(41, 1007), Optional.of(0.12))));
         ResourceLevels levels = new ResourceLevels(
                 UsageLevel.LOW,
                 UsageLevel.LOW,
+                Optional.of(UsageLevel.LOW),
                 Optional.of(UsageLevel.LOW),
                 Optional.of(UsageLevel.LOW),
                 Optional.of(UsageLevel.LOW));
@@ -96,7 +98,12 @@ class ResourceTextTest {
     void memoryWarn() {
         // given
         ResourceLevels levels = new ResourceLevels(
-                UsageLevel.LOW, UsageLevel.CRITICAL, Optional.empty(), Optional.empty(), Optional.empty());
+                UsageLevel.LOW,
+                UsageLevel.CRITICAL,
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.empty());
         ResourceReport report = report(host(0.23, gb(28, 32)), levels, EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY));
 
         // when
@@ -119,6 +126,7 @@ class ResourceTextTest {
                 UsageLevel.HIGH,
                 UsageLevel.MODERATE,
                 Optional.of(UsageLevel.CRITICAL),
+                Optional.empty(),
                 Optional.empty(),
                 Optional.empty());
         ResourceSample sample = new ResourceSample(
@@ -209,7 +217,7 @@ class ResourceTextTest {
     }
 
     @Test
-    @DisplayName("WSL 값이 있으면 둘째 줄 항목 'WSL 배포판' 이름표 · 메모리 · 디스크가 순서대로 나온다 — 메모리에만 그래프(#269, #286)")
+    @DisplayName("WSL 값이 있으면 'WSL 배포판' 이름표 · CPU · 메모리 · 디스크가 순서대로 나온다 — CPU · 메모리에 그래프(#269, #286, #295)")
     void wslItems() {
         // when
         List<ItemText> items = ResourceText.format(full(), Locale.KOREA, UTC);
@@ -219,22 +227,35 @@ class ResourceTextTest {
         assertThat(texts(items))
                 .containsExactly(
                         "CPU 23%",
-                        "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+                        "메모리 9.1/31.8 GB",
+                        "디스크 C: 44%",
+                        "WSL Ubuntu",
+                        "CPU 12%",
+                        "메모리 3.2/16.0 GB",
+                        "디스크 41.0/1007 GB");
         assertThat(texts(en))
                 .containsExactly(
                         "CPU 23%",
-                        "Memory 9.1/31.8 GB", "Disk C: 44%", "WSL Ubuntu", "Memory 3.2/16.0 GB", "Disk 41.0/1007 GB");
+                        "Memory 9.1/31.8 GB",
+                        "Disk C: 44%",
+                        "WSL Ubuntu",
+                        "CPU 12%",
+                        "Memory 3.2/16.0 GB",
+                        "Disk 41.0/1007 GB");
         List<ItemText> wsl =
                 items.stream().filter(i -> i.item() == MonitorItem.WSL).toList();
-        assertThat(wsl).hasSize(3);
-        assertThat(wsl.getFirst().tooltip()).contains("WSL Ubuntu — 이 묶음은 WSL 이 쓰는 메모리와 리눅스 디스크다");
+        assertThat(wsl).hasSize(4);
+        assertThat(wsl.getFirst().tooltip()).contains("WSL Ubuntu — 이 묶음은 WSL 이 쓰는 CPU · 메모리와 리눅스 디스크다");
+        assertThat(wsl.get(1).slot()).isEqualTo(Slot.WSL_CPU);
         assertThat(wsl.get(1).tooltip())
+                .contains("WSL 안에서 본 CPU 사용률 — Ubuntu 등 모든 배포판이 함께 쓴다", "단계 낮음 — 보통 50% · 높음 75% · 위험 90% 부터");
+        assertThat(wsl.get(2).tooltip())
                 .contains(
                         "WSL 이 쓰는 메모리 — Ubuntu 등 모든 배포판이 함께 쓴다",
                         "왼쪽 Windows 묶음의 메모리는 Windows 전체 값이다",
                         "3.2/16.0 GB 사용 중",
                         "사용 가능 12.8 GB");
-        assertThat(wsl).extracting(ItemText::graph).containsExactly(false, true, false);
+        assertThat(wsl).extracting(ItemText::graph).containsExactly(false, true, true, false);
         assertThat(wsl.getLast().tooltip()).contains("WSL Ubuntu 의 리눅스 디스크(/)", "41.0/1007 GB 사용 중", "사용 가능 966 GB");
     }
 
@@ -245,13 +266,16 @@ class ResourceTextTest {
         List<ItemText> items = ResourceText.format(full(), Locale.KOREA, UTC);
 
         // then
-        assertThat(items).extracting(ItemText::name).containsExactly("CPU", "메모리", "디스크", "WSL Ubuntu", "메모리", "디스크");
+        assertThat(items)
+                .extracting(ItemText::name)
+                .containsExactly("CPU", "메모리", "디스크", "WSL Ubuntu", "CPU", "메모리", "디스크");
         assertThat(items)
                 .extracting(ItemText::value)
-                .containsExactly("23%", "9.1/31.8 GB", "C: 44%", "", "3.2/16.0 GB", "41.0/1007 GB");
+                .containsExactly("23%", "9.1/31.8 GB", "C: 44%", "", "12%", "3.2/16.0 GB", "41.0/1007 GB");
         assertThat(items)
                 .extracting(ItemText::slot)
-                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_MEMORY, Slot.WSL_DISK);
+                .containsExactly(
+                        Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_CPU, Slot.WSL_MEMORY, Slot.WSL_DISK);
         assertThat(only(ResourceText.format(full(), Locale.US, UTC), MonitorItem.MEMORY)
                         .name())
                 .isEqualTo("Memory");
@@ -280,6 +304,26 @@ class ResourceTextTest {
 
         // then: 디스크도 표본에 없으면(경로를 모름) 보이지 않는다
         assertThat(items).extracting(ItemText::item).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY);
+    }
+
+    @Test
+    @DisplayName("WSL CPU 를 아직 모르면(첫 표본) WSL 묶음에 CPU 가 없다(#295)")
+    void wslCpuUnknown() {
+        // given
+        ResourceSample sample = new ResourceSample(
+                AT,
+                0.23,
+                8,
+                gb(9.1, 31.8),
+                Optional.empty(),
+                Optional.of(new WslUsage("Ubuntu", gb(3.2, 16), gb(41, 1007))));
+        ResourceReport report = report(sample, normal(), EnumSet.of(MonitorItem.WSL));
+
+        // when
+        List<ItemText> items = ResourceText.format(report, Locale.KOREA, UTC);
+
+        // then
+        assertThat(items).extracting(ItemText::slot).containsExactly(Slot.WSL_TAG, Slot.WSL_MEMORY, Slot.WSL_DISK);
     }
 
     @Test
