@@ -2,12 +2,16 @@ package tanager.ui.tabs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.event.MouseWheelEvent;
+import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -501,5 +505,26 @@ class TabBarTest {
         assertThat(bar.component()
                         .getClientProperty(com.formdev.flatlaf.FlatClientProperties.COMPONENT_TITLE_BAR_CAPTION))
                 .isNull();
+    }
+
+    @Test
+    @DisplayName("탭 줄은 탭이 없는 곳(+ · ▾ 뒤)도 바탕색으로 칠한다 — 불투명이라 Swing 이 뒤를 그리지 않아 다른 화면 조각이 비쳤다(#287)")
+    void paintsOwnBackground() {
+        // given — 다른 컴포넌트가 남긴 그림을 흉내 낸 버퍼
+        TabBar bar = bar(three(), 0, 1000);
+        BufferedImage image = new BufferedImage(1000, TabBar.HEIGHT, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        g.setColor(Color.MAGENTA);
+        g.fillRect(0, 0, 1000, TabBar.HEIGHT);
+
+        // when
+        bar.component().paint(g);
+        g.dispose();
+
+        // then — + 의 왼쪽 위 모서리 · ▾ 뒤 빈 곳
+        int face = UIManager.getColor("Tanager.tabRow.background").getRGB() & 0xFFFFFF;
+        Rectangle plus = bar.plusButton().getBounds();
+        assertThat(image.getRGB(plus.x, plus.y) & 0xFFFFFF).isEqualTo(face);
+        assertThat(image.getRGB(999, TabBar.HEIGHT / 2) & 0xFFFFFF).isEqualTo(face);
     }
 }
