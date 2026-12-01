@@ -5,11 +5,14 @@ import java.awt.Component;
 import java.awt.Window;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import tanager.application.platform.PlatformSelectionError;
@@ -31,6 +34,9 @@ import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.AppConfig;
+import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.JsonValue;
+import tanager.application.port.out.UiLanguage;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
@@ -56,6 +62,16 @@ public final class SwingUi {
     private SwingUi() {}
 
     /**
+     * 화면 글자 언어를 정한다(#302, ADR-0017 개정). 화면 글자를 처음 쓰기 전 · Swing 컴포넌트를 만들기 전에 한 번 부른다 — 글자 모음은 처음 쓸 때
+     * 언어를 정하고 실행 중에는 바꾸지 않는다. 표시 범주(DISPLAY)와 Swing 기본 대화 상자 글자만 바꾸고 숫자 · 날짜 형식은 그대로 둔다.
+     */
+    public static void useLocale(Locale locale) {
+        Objects.requireNonNull(locale, "locale");
+        Locale.setDefault(Locale.Category.DISPLAY, locale);
+        JComponent.setDefaultLocale(locale);
+    }
+
+    /**
      * EDT 에서 메인 창을 띄우고 {@code initial} 의 창마다 셸을 연다(기억한 셸이 없으면 셸 선택 화면). {@code events} 의 저장소 알림은 상태줄에 보인다.
      *
      * @param panes 창 닫기 · 포커스 · 분할 · 크기 · 줌 · 교환(키보드 · 마우스, #148)
@@ -69,6 +85,7 @@ public final class SwingUi {
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
+     * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
      * @param initial 처음 그릴 작업 공간 — 시작 때 복원한 탭 · 분할 · 창별 명세 · 포커스(#179). 창마다 명세대로 셸을 띄운다
      * @param windowState 메인 창의 자리 · 크기 · 최대화 · 사이드바를 기록한다(#180). 바뀌면 작업 공간과 같이 1초 안에 저장된다
      * @param initialWindow 시작 때 복원한 창 상태. 저장된 자리가 지금 모니터들에 보이지 않으면 주 모니터의 기본 자리에 띄운다
@@ -92,12 +109,14 @@ public final class SwingUi {
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
             ApplyThemeUseCase appearance,
+            UiLanguage startLanguage,
             Workspace initial,
             RecordWindowStateUseCase windowState,
             WindowState initialWindow,
             Measurement measurement,
             Runnable onShutdown) {
         Objects.requireNonNull(measurement, "measurement");
+        Objects.requireNonNull(startLanguage, "startLanguage");
         // 창을 만들기 전에 구독한다 — 이력 불러오기 알림이 창보다 먼저 올 수 있다. 창은 앱과 수명이 같아 해제하지 않는다
         NoticeInbox inbox = new NoticeInbox();
         events.subscribeOnUi(event -> Notices.messageOf(event).ifPresent(inbox::accept));
@@ -193,6 +212,7 @@ public final class SwingUi {
                             settings,
                             schemes,
                             profiles,
+                            Map.of(ConfigPath.of("appearance", "language"), new JsonValue.Text(startLanguage.name())),
                             terminalSchemes::preview,
                             terminalSchemes::userSchemes,
                             background,

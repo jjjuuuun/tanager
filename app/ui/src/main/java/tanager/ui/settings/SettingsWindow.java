@@ -50,12 +50,13 @@ public final class SettingsWindow {
     private static final int MIN_HEIGHT = 480;
     private static final String FIND = "tanager.settings.find";
 
-    /** 창이 밖에서 받는 것들. */
+    /** 창이 밖에서 받는 것들. {@code startValues}: 시작할 때만 읽는 키(화면 언어, #302)의 이번 실행 시작 값. */
     public record Services(
             SettingsRegistry registry,
             SettingsUseCase settings,
             ColorSchemesUseCase schemes,
             ListProfilesUseCase profiles,
+            Map<ConfigPath, JsonValue> startValues,
             Consumer<Optional<String>> preview,
             Consumer<List<TerminalScheme>> schemesLoaded,
             Executor background,
@@ -65,6 +66,7 @@ public final class SettingsWindow {
             Objects.requireNonNull(settings, "settings");
             Objects.requireNonNull(schemes, "schemes");
             Objects.requireNonNull(profiles, "profiles");
+            startValues = Map.copyOf(startValues);
             Objects.requireNonNull(preview, "preview");
             Objects.requireNonNull(schemesLoaded, "schemesLoaded");
             Objects.requireNonNull(background, "background");
@@ -231,6 +233,11 @@ public final class SettingsWindow {
         @Override
         public void preview(Optional<String> schemeId) {
             services.preview().accept(schemeId);
+        }
+
+        @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return Optional.ofNullable(services.startValues().get(key));
         }
 
         @Override

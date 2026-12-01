@@ -25,6 +25,7 @@ import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.TerminalScheme;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.ToolkitConfig;
+import tanager.application.port.out.UiLanguage;
 import tanager.domain.history.PathPattern;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
@@ -39,6 +40,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 읽기 한 번에 하나씩 만든다.
  */
 final class ConfigSections {
+    private static final System.Logger LOG = System.getLogger(ConfigSections.class.getName());
     // 경로 문법만 보려고 쓰는 환경 — 환경을 정하지 않은 값은 Windows 나 POSIX(WSL 과 같은 규칙) 중 하나의 절대 경로면 된다
     private static final List<ShellEnvironment> PATH_SYNTAXES =
             List.of(new ShellEnvironment.Windows(), new ShellEnvironment.Wsl("syntax"));
@@ -62,9 +64,26 @@ final class ConfigSections {
         return section(node, "appearance")
                 .map(s -> new AppearanceConfig(
                         enumValue(s, "appearance.theme", "theme", ThemeMode.class, defaults.theme()),
-                        enumValue(
-                                s, "appearance.animations", "animations", AnimationMode.class, defaults.animations())))
+                        enumValue(s, "appearance.animations", "animations", AnimationMode.class, defaults.animations()),
+                        language(s.get("language"), defaults.language())))
                 .orElse(defaults);
+    }
+
+    // 화면 언어(#302): 시작할 때만 쓰는 값이라 틀려도 알림 없이 로그만 남기고 시스템 언어를 쓴다
+    private static UiLanguage language(JsonNode node, UiLanguage fallback) {
+        if (node == null) {
+            return fallback;
+        }
+        if (node.isString()) {
+            String wanted = node.stringValue().strip().toUpperCase(Locale.ROOT);
+            for (UiLanguage language : UiLanguage.values()) {
+                if (language.name().equals(wanted)) {
+                    return language;
+                }
+            }
+        }
+        LOG.log(System.Logger.Level.WARNING, "appearance.language 값을 알 수 없어 시스템 언어를 쓴다: {0}", node);
+        return fallback;
     }
 
     TerminalConfig terminal(JsonNode node) {

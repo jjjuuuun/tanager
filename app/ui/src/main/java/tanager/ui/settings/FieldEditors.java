@@ -73,6 +73,9 @@ final class FieldEditors {
         Optional<Path> chooseFolder(Component parent);
 
         void importScheme(Component parent);
+
+        /** 시작할 때만 읽는 키(화면 언어, #302)면 시작할 때의 값. 그 밖의 키는 비어 있다. */
+        Optional<JsonValue> startValue(ConfigPath key);
     }
 
     static FieldEditor create(SettingsSection section, SettingField field, Context context, FieldEditor.Sink sink) {
@@ -195,6 +198,21 @@ final class FieldEditors {
             }
             select(value);
             sink.submit(field.key(), Optional.of(text(value)));
+        }
+
+        // 고를 값의 화면 글자(표시 순서)
+        List<String> labels() {
+            List<String> labels = new ArrayList<>();
+            if (segmented) {
+                for (JToggleButton button : buttons.values()) {
+                    labels.add(button.getText());
+                }
+            } else {
+                for (int i = 0; i < combo.getItemCount(); i++) {
+                    labels.add(combo.getItemAt(i));
+                }
+            }
+            return labels;
         }
 
         private void select(String value) {

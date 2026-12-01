@@ -30,6 +30,7 @@ import tanager.application.port.out.ProfileSettings;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.ToolkitConfig;
+import tanager.application.port.out.UiLanguage;
 import tanager.domain.session.ProfileId;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -189,6 +190,47 @@ class JsonConfigSectionsTest {
         assertThat(loaded.config().appearance()).isEqualTo(new AppearanceConfig(ThemeMode.SYSTEM, AnimationMode.OFF));
         assertThat(loaded.config().terminal().size()).isEqualTo(18);
         assertThat(loaded.warnings()).containsExactly(ignored("appearance.theme", IgnoredReason.UNKNOWN_VALUE));
+    }
+
+    @Test
+    @DisplayName("appearance.language system · en · ko 는 대소문자를 가리지 않고 읽는다(#302)")
+    void readsLanguage() throws IOException {
+        // then
+        assertThat(load("{ \"appearance\": { \"language\": \"ko\" } }")
+                        .config()
+                        .appearance()
+                        .language())
+                .isEqualTo(UiLanguage.KO);
+        assertThat(load("{ \"appearance\": { \"language\": \"EN\" } }")
+                        .config()
+                        .appearance()
+                        .language())
+                .isEqualTo(UiLanguage.EN);
+        assertThat(load("{ \"appearance\": { \"language\": \"System\" } }")
+                        .config()
+                        .appearance()
+                        .language())
+                .isEqualTo(UiLanguage.SYSTEM);
+        assertThat(load("{ \"appearance\": { \"theme\": \"dark\" } }")
+                        .config()
+                        .appearance()
+                        .language())
+                .isEqualTo(UiLanguage.SYSTEM);
+    }
+
+    @Test
+    @DisplayName("appearance.language 가 모르는 값 · 글자가 아니면 SYSTEM 이고 알림 없이 로그만 남긴다 — 다른 키는 그대로(#302)")
+    void unknownLanguageIsSystemQuietly() throws IOException {
+        // when
+        LoadedConfig unknown = load("{ \"appearance\": { \"language\": \"fr\", \"theme\": \"LIGHT\" } }");
+        LoadedConfig wrongType = load("{ \"appearance\": { \"language\": 3 } }");
+
+        // then
+        assertThat(unknown.config().appearance())
+                .isEqualTo(new AppearanceConfig(ThemeMode.LIGHT, AnimationMode.AUTO, UiLanguage.SYSTEM));
+        assertThat(unknown.warnings()).isEmpty();
+        assertThat(wrongType.config().appearance().language()).isEqualTo(UiLanguage.SYSTEM);
+        assertThat(wrongType.warnings()).isEmpty();
     }
 
     @Test

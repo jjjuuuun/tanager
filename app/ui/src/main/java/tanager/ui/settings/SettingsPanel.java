@@ -81,6 +81,9 @@ public final class SettingsPanel {
 
         /** 폴더를 고른다. */
         Optional<Path> chooseFolder(Component parent);
+
+        /** 시작할 때만 읽는 키(화면 언어, #302)면 이번 실행이 시작할 때의 값. 다르면 그 행에 "다시 시작하면 적용됩니다". */
+        Optional<JsonValue> startValue(ConfigPath key);
     }
 
     private final SettingsRegistry registry;
@@ -416,6 +419,17 @@ public final class SettingsPanel {
         return row(key).warningText();
     }
 
+    Optional<String> restartNotice(String key) {
+        return row(key).noticeText();
+    }
+
+    List<String> optionLabels(String key) {
+        if (!(row(key).editor() instanceof FieldEditors.ChoiceEditor choice)) {
+            throw new IllegalArgumentException("고르기 항목이 아니다: " + key);
+        }
+        return choice.labels();
+    }
+
     Optional<JsonValue> shownValue(String key) {
         return row(key).editor().shown();
     }
@@ -481,6 +495,11 @@ public final class SettingsPanel {
         @Override
         public void importScheme(Component parent) {
             host.importScheme(parent);
+        }
+
+        @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return host.startValue(key);
         }
     }
 

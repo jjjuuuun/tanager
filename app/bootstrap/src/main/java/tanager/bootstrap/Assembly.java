@@ -200,7 +200,7 @@ final class Assembly {
         IntegrationStatus integration = new IntegrationStatus(platform);
         warmShellIntegration(integration);
         Path appData = platform.dirs().appData();
-        Path configFile = appData.resolve(CONFIG_FILE);
+        Path configFile = configFile(platform);
         // 설정을 읽기 전에 찾아야 toolkit.paths 의 공급자 키를 검사한다(#251)
         List<ToolkitProvider> toolkitProviders = loadAll(ToolkitProvider.class, "도구함 공급자");
         JsonConfigRepository config = new JsonConfigRepository(configFile, pathKeys(toolkitProviders));
@@ -311,6 +311,11 @@ final class Assembly {
                 resumer,
                 collectSettings(),
                 new ColorSchemeLibrary(new JsonColorSchemeStore(appData.resolve(SCHEMES_DIR))));
+    }
+
+    /** 사용자 설정 파일(config.json, ADR-0009). 시작 언어(#302)도 조립 전에 여기서 읽는다. */
+    static Path configFile(PlatformModule platform) {
+        return platform.dirs().appData().resolve(CONFIG_FILE);
     }
 
     // 앱 섹션 + 등록된 기여자들(화면의 키 섹션 · toolkit 어댑터의 위치 섹션 등, #274)

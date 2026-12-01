@@ -91,6 +91,7 @@ public enum Msg {
     SETTINGS_WINDOW_RESET_TITLE("settingsWindow.resetTitle"),
     SETTINGS_WINDOW_CHANGED("settingsWindow.changed"),
     SETTINGS_WINDOW_CHANGED_TIP("settingsWindow.changedTip"),
+    SETTINGS_WINDOW_RESTART("settingsWindow.restart"),
     SETTINGS_WINDOW_KEY_TIP("settingsWindow.keyTip"),
     SETTINGS_WINDOW_APPLIED("settingsWindow.applied"),
     SETTINGS_WINDOW_CLOSE("settingsWindow.close"),

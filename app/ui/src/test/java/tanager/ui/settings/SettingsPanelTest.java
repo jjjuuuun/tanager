@@ -34,6 +34,7 @@ import tanager.application.port.out.AppearanceConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.ThemeMode;
+import tanager.application.port.out.UiLanguage;
 import tanager.application.service.CoreSettings;
 import tanager.application.service.SettingsCatalog;
 import tanager.ui.keys.Key;
@@ -42,6 +43,7 @@ import tanager.ui.theme.SoftDarkLaf;
 
 /** 설정 창 S1 의 내용(화면 없이, #274): 왼쪽 목록 · 찾기 · 오른쪽 폼 · 바로 적용 · 되돌리기 · 키 충돌. */
 class SettingsPanelTest {
+    private static final ConfigPath LANGUAGE = ConfigPath.of("appearance", "language");
     private final List<Map<ConfigPath, Optional<JsonValue>>> writes = new ArrayList<>();
     private final List<String> confirmations = new ArrayList<>();
     private final List<Optional<String>> previews = new ArrayList<>();
@@ -72,6 +74,12 @@ class SettingsPanelTest {
         public Optional<Path> chooseFolder(Component parent) {
             return Optional.empty();
         }
+
+        // 시스템 언어로 시작했다
+        @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return key.equals(LANGUAGE) ? Optional.of(new JsonValue.Text("SYSTEM")) : Optional.empty();
+        }
     };
 
     private static <T> T onEdt(Callable<T> action) {
@@ -95,6 +103,20 @@ class SettingsPanelTest {
             action.run();
             return null;
         });
+    }
+
+    private static AppConfig language(UiLanguage language) {
+        AppConfig base = AppConfig.defaults();
+        return new AppConfig(
+                base.defaultProfile(),
+                base.profiles(),
+                base.openPlacement(),
+                new AppearanceConfig(ThemeMode.SYSTEM, AnimationMode.AUTO, language),
+                base.terminal(),
+                base.history(),
+                base.monitor(),
+                base.keys(),
+                base.toolkit());
     }
 
     private static AppConfig appearance(ThemeMode theme, AnimationMode animations) {
@@ -183,6 +205,44 @@ class SettingsPanelTest {
         // then
         assertThat(writes)
                 .containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.of(new JsonValue.Text("DARK"))));
+    }
+
+    @Test
+    @DisplayName("일반 › 언어는 시스템 따라가기 · English · 한국어 이고, 고르면 appearance.language 하나만 바로 쓴다(#302)")
+    void choosingLanguageWritesOneKey() {
+        // given
+        run(() -> panel.select("general"));
+
+        // when
+        run(() -> panel.choose("appearance.language", "KO"));
+
+        // then
+        assertThat(onEdt(() -> panel.shownFields())).startsWith("appearance.language");
+        assertThat(onEdt(() -> panel.labelText("appearance.language"))).contains("언어");
+        assertThat(onEdt(() -> panel.optionLabels("appearance.language")))
+                .containsExactly("시스템 따라가기", "English", "한국어");
+        assertThat(writes).containsExactly(Map.of(LANGUAGE, Optional.of(new JsonValue.Text("KO"))));
+    }
+
+    @Test
+    @DisplayName("시작한 언어와 다른 언어가 설정되면 언어 행 아래에 '다시 시작하면 적용됩니다' 가 보이고, 되돌리면 사라진다(#302)")
+    void languageNeedsRestart() {
+        // given
+        run(() -> panel.select("general"));
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).isEmpty();
+
+        // when
+        run(() -> panel.configChanged(language(UiLanguage.KO)));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).contains("다시 시작하면 적용됩니다");
+        assertThat(onEdt(() -> panel.restartNotice("openPlacement"))).isEmpty();
+
+        // when 시작한 값으로 돌아오면
+        run(() -> panel.configChanged(language(UiLanguage.SYSTEM)));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).isEmpty();
     }
 
     @Test
