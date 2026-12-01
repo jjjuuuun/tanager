@@ -2,6 +2,7 @@ package tanager.ui.palette;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +21,7 @@ import tanager.ui.chrome.AppMenus;
 import tanager.ui.keys.Keymap;
 import tanager.ui.tabs.TitleSearch;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.Spacing;
 
 /**
  * 명령 팔레트(#275, ADR-0006 개정 창 구성 A "찾기 상자 (한 곳)"). 가운데 찾기 상자에 {@code >} 로 시작하는 글자를 치면 상자 아래에 명령 목록이 뜨고,
@@ -205,5 +207,26 @@ class CommandPaletteTest {
         // then
         assertThat(row).extracting(JLabel::getText).containsExactly(TestCommandContributor.LABEL, "F9");
         assertThat(row.get(1).getHorizontalAlignment()).isEqualTo(JLabel.RIGHT);
+    }
+
+    @Test
+    @DisplayName("목록 위아래 · 줄 좌우 · \"맞는 명령 없음\" 여백이 공통 기준 이상이다 — 글자가 팝업 테두리에 붙지 않는다(#306)")
+    void paddingFollowsStandard() {
+        // given
+        field.setText(">beep");
+
+        // when
+        List<Insets> paddings = palette.paddings();
+
+        // then
+        Insets list = paddings.get(0);
+        Insets row = paddings.get(1);
+        Insets empty = paddings.get(2);
+        assertThat(list.top).isEqualTo(Spacing.POPUP_Y.px());
+        assertThat(list.bottom).isEqualTo(Spacing.POPUP_Y.px());
+        assertThat(row)
+                .isEqualTo(new Insets(Spacing.ROW_Y.px(), Spacing.ROW_X.px(), Spacing.ROW_Y.px(), Spacing.ROW_X.px()));
+        assertThat(empty.left).isEqualTo(Spacing.ROW_X.px());
+        assertThat(empty.top).isGreaterThanOrEqualTo(Spacing.POPUP_Y.px());
     }
 }

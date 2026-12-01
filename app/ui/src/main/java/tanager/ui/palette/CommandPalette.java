@@ -3,6 +3,7 @@ package tanager.ui.palette;
 import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.Insets;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
@@ -30,11 +31,13 @@ import javax.swing.Popup;
 import javax.swing.PopupFactory;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
+import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import tanager.ui.i18n.Msg;
 import tanager.ui.sidebar.FindQuery;
 import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.Spacing;
 import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
 
@@ -87,8 +90,10 @@ public final class CommandPalette {
         });
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setFocusable(false);
+        // 팝업 위아래 여백(#306) — 첫 줄 · 마지막 줄이 테두리에 붙지 않게. 목록 바탕으로 칠해지도록 목록에 준다
+        list.setBorder(new EmptyBorder(Spacing.POPUP_Y.px(), 0, Spacing.POPUP_Y.px(), 0));
         Themed.foreground(empty, ColorToken.MUTED);
-        empty.setBorder(BorderFactory.createEmptyBorder(6, 10, 6, 10));
+        empty.setBorder(Spacing.popupLine());
         content.setBorder(Themed.line(1, 1, 1, 1, ColorToken.BORDER));
         bind("UP", () -> move(-1), false);
         bind("DOWN", () -> move(1), false);
@@ -155,6 +160,11 @@ public final class CommandPalette {
     /** 고른 줄. 없으면 -1. */
     int selected() {
         return list.getSelectedIndex();
+    }
+
+    /** 목록 · 줄 렌더러 · "맞는 명령 없음" 의 여백(테스트용). */
+    List<Insets> paddings() {
+        return List.of(list.getInsets(), row.getInsets(), empty.getInsets());
     }
 
     /** {@code index} 줄의 이름 · 단축키 글자(테스트용). */
@@ -264,7 +274,7 @@ public final class CommandPalette {
 
         Row() {
             super(new BorderLayout(12, 0));
-            setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
+            setBorder(Spacing.row());
             key.setHorizontalAlignment(JLabel.RIGHT);
             add(name, BorderLayout.CENTER);
             add(key, BorderLayout.EAST);

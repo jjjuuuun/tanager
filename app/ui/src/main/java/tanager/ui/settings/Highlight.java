@@ -17,7 +17,7 @@ final class Highlight {
         return html(text, hits, List.of());
     }
 
-    /** 위와 같고, {@code breaks} 자리의 공백({@link WordWrap#breaks})에서 줄을 바꾼다. */
+    /** 위와 같고, {@code breaks} 자리의 공백({@link tanager.ui.html.WordWrap#breaks})에서 줄을 바꾼다. */
     static String html(String text, List<TextRange> hits, List<Integer> breaks) {
         StringBuilder html = new StringBuilder("<html>");
         int at = 0;

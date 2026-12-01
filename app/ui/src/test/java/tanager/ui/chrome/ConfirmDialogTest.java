@@ -3,6 +3,7 @@ package tanager.ui.chrome;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.Spacing;
 
 /** 확인 대화 상자(#302) — 화면 없이 내용 배치와 놓을 자리만 본다. "너무 치우쳤다" 는 의견: 버튼이 오른쪽 끝, 사이드바 가운데에 뜨던 문제. */
 class ConfirmDialogTest {
@@ -128,6 +130,38 @@ class ConfirmDialogTest {
         // then
         assertThat(dialog.textLabel().getPreferredSize().width).isLessThanOrEqualTo(ConfirmDialog.TEXT_WIDTH + 8);
         assertThat(dialog.textLabel().getText()).startsWith("<html>");
+    }
+
+    @Test
+    @DisplayName("긴 문장은 낱말 사이 공백에서만 줄을 바꾼다 — 한글 낱말 가운데서 끊지 않는다(keep-all, #306)")
+    void longSentenceBreaksBetweenWords() {
+        // given
+        String longSentence = "실행 중인 셸 여러 개와 그 안의 작업을 모두 닫고 ".repeat(4) + "Tanager 를 끝낼까요?";
+
+        // when
+        String html = onEdt(() -> new ConfirmDialog(longSentence, ConfirmDialog.Kind.WARNING)
+                .textLabel()
+                .getText());
+
+        // then 줄들을 공백으로 다시 이으면 원래 문장 — 줄이 낱말 사이에서만 나뉘었다
+        String body = html.substring("<html>".length(), html.length() - "</html>".length());
+        assertThat(body.split("<br>")).hasSizeGreaterThan(1);
+        assertThat(String.join(" ", body.split("<br>"))).isEqualTo(longSentence.strip());
+    }
+
+    @Test
+    @DisplayName("여백 · 간격은 공통 기준(Spacing)이다: 본문 네 변 · 버튼 줄 위 · 버튼 사이 · 아이콘 옆(#306)")
+    void usesCommonSpacing() {
+        // when
+        ConfirmDialog dialog = onEdt(() -> layOut(new ConfirmDialog(EXIT, ConfirmDialog.Kind.WARNING)));
+
+        // then
+        int pad = Spacing.DIALOG.px();
+        assertThat(dialog.content().getInsets()).isEqualTo(new Insets(pad, pad, pad, pad));
+        assertThat(((BorderLayout) dialog.content().getLayout()).getVgap()).isEqualTo(Spacing.DIALOG_BUTTONS.px());
+        assertThat(((FlowLayout) dialog.buttonRow().getLayout()).getHgap()).isEqualTo(Spacing.BUTTON_GAP.px());
+        assertThat(dialog.okButton().getX() + dialog.okButton().getWidth() + Spacing.BUTTON_GAP.px())
+                .isEqualTo(dialog.cancelButton().getX());
     }
 
     private static ConfirmDialog layOut(ConfirmDialog dialog) {

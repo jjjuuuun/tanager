@@ -479,6 +479,11 @@ class SettingsPanelTest {
                     if (label.getPreferredSize().width > label.getWidth()) {
                         problems.add(name + ": 이름표가 잘린다 " + label.getPreferredSize().width + " > " + label.getWidth());
                     }
+                    // 안내 문구(#306): 칸 폭 안에서 낱말 사이로만 줄을 바꾼다 — 전에는 1.3 배로 그려져 칸 오른쪽 끝을 넘었다
+                    JLabel help = row.help();
+                    if (help.isVisible() && help.getWidth() > 0 && help.getPreferredSize().width > help.getWidth()) {
+                        problems.add(name + ": 안내 문구가 잘린다 " + help.getPreferredSize().width + " > " + help.getWidth());
+                    }
                     if (text.intersects(editor)) {
                         problems.add(name + ": 이름표 " + text + " 가 값 칸 " + editor + " 과 겹친다");
                     }

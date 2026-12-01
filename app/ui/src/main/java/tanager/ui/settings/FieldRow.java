@@ -36,6 +36,7 @@ import tanager.ui.font.FontFallback;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.html.Html;
+import tanager.ui.html.WordWrap;
 import tanager.ui.i18n.Msg;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
@@ -51,7 +52,8 @@ import tanager.ui.theme.Themed;
 final class FieldRow implements FieldEditor.Sink {
     private static final int LABEL_SIZE = 13;
     private static final int HELP_SIZE = 12;
-    private static final int HELP_WIDTH = 340;
+    // 안내 문구 한 줄의 최대 폭(px). 전의 340px(1.3 배로 그려져 실제 약 440)과 같은 폭
+    private static final int HELP_WIDTH = 440;
     private static final int ACCENT_BAR = 2;
     private static final int PAD = 10;
     // 이름 칸과 컨트롤 사이 · "↺ 변경됨" 과 컨트롤 사이 · 줄 사이
@@ -76,6 +78,8 @@ final class FieldRow implements FieldEditor.Sink {
     private final JLabel help = new JLabel();
     private final JButton changed = new JButton(Msg.SETTINGS_WINDOW_CHANGED.text());
     private final JLabel warning = new JLabel();
+    // 경고 원문 — 칸에는 줄 폭에서 낱말 사이로 줄을 바꿔 보인다(#306, 긴 경고가 줄 오른쪽 끝에서 잘렸다)
+    private String warningMessage = "";
     private final JLabel notice = new JLabel();
     private final FieldEditors.Context context;
     private final String plainLabel;
@@ -101,8 +105,8 @@ final class FieldRow implements FieldEditor.Sink {
         label.setText(Highlight.html(plainLabel, this.hits, List.of()));
         label.setFont(label.getFont().deriveFont(Font.BOLD, (float) LABEL_SIZE));
         Themed.foreground(label, ColorToken.TEXT);
-        help.setText(helpHtml(HELP_WIDTH));
         help.setFont(help.getFont().deriveFont((float) HELP_SIZE));
+        help.setText(helpHtml(HELP_WIDTH));
         Themed.foreground(help, ColorToken.MUTED);
         Themed.foreground(warning, ColorToken.WARN);
         warning.setVisible(false);
@@ -175,8 +179,12 @@ final class FieldRow implements FieldEditor.Sink {
         return plainLabel;
     }
 
+    JLabel help() {
+        return help;
+    }
+
     Optional<String> warningText() {
-        return warning.isVisible() ? Optional.of(warning.getText()) : Optional.empty();
+        return warning.isVisible() ? Optional.of(warningMessage) : Optional.empty();
     }
 
     Optional<String> noticeText() {
@@ -210,6 +218,7 @@ final class FieldRow implements FieldEditor.Sink {
 
     @Override
     public void warn(String message) {
+        warningMessage = message;
         warning.setText(message);
         warning.setVisible(true);
         panel.revalidate();
@@ -269,8 +278,18 @@ final class FieldRow implements FieldEditor.Sink {
 
     // ---- 배치 ----
 
+    // 낱말 사이에서만 줄을 바꾼다(#306). 전에는 <div style='width:Npx'> 였는데 Swing HTML 은 px 를 1.3 배로 그려 안내 문구가 칸 오른쪽
+    // 끝을 넘어 잘렸고, 한글을 글자마다 끊었다
     private String helpHtml(int width) {
-        return "<html><div style='width:" + width + "px'>" + Html.escape(helpText) + "</div></html>";
+        return Html.lines(WordWrap.lines(helpText, width, this::helpWidth));
+    }
+
+    private int warningWidth(String text) {
+        return warning.getFontMetrics(warning.getFont()).stringWidth(text);
+    }
+
+    private int helpWidth(String text) {
+        return help.getFontMetrics(help.getFont()).stringWidth(text);
     }
 
     // 그 HTML 을 이 컴포넌트의 글꼴로 그렸을 때의 크기 — 컴포넌트의 글자를 바꾸지 않고 잰다
@@ -441,6 +460,9 @@ final class FieldRow implements FieldEditor.Sink {
             }
             editor.component().setBounds(controlX, controlY, plan.controlWidth(), plan.controlHeight());
             int next = y + plan.height(0);
+            if (warning.isVisible()) {
+                setText(warning, Html.wrapped(warningMessage, width, FieldRow.this::warningWidth));
+            }
             for (JLabel line : List.of(warning, notice)) {
                 if (line.isVisible()) {
                     int height = line.getPreferredSize().height;

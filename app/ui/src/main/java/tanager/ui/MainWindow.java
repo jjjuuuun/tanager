@@ -130,6 +130,7 @@ import tanager.ui.tabs.TitleBar;
 import tanager.ui.tabs.TitleSearch;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.Spacing;
 import tanager.ui.theme.Themed;
 import tanager.ui.toolkit.ToolkitCommands;
 import tanager.ui.toolkit.ToolkitController;
@@ -801,7 +802,7 @@ final class MainWindow {
             JLabel hint = new JLabel(ShellChooser.hint());
             hint.setFont(hint.getFont().deriveFont(12f));
             Themed.foreground(hint, ColorToken.MUTED);
-            hint.setBorder(new EmptyBorder(4, 12, 4, 12));
+            hint.setBorder(Spacing.row());
             popup.add(hint);
             popup.show(invoker, 0, invoker.getHeight());
         });
@@ -1094,7 +1095,8 @@ final class MainWindow {
         notices = notices.add(messages);
         notices.summary().ifPresent(summary -> {
             statusRight.setText(summary);
-            statusRight.setToolTipText(Html.lines(notices.messages()));
+            // 긴 알림 문장은 툴팁 기준 폭에서 낱말 사이로 줄을 바꾼다(#306)
+            statusRight.setToolTipText(Html.tooltip(notices.messages()));
         });
         fitResources();
     }
@@ -1503,9 +1505,12 @@ final class MainWindow {
     }
 
     private static void appendKeys(StringBuilder html, Msg title, List<KeyHelp.Row> rows) {
-        html.append("<b>").append(Html.escape(title.text())).append("</b><table>");
+        html.append("<b>").append(Html.escape(title.text())).append("</b><table cellspacing='0' cellpadding='0'>");
+        // 동작 이름과 키 사이는 팝업 행 좌우 여백만큼(#306 — 표 기본 간격 2px 에 기대지 않는다). Swing HTML 의 pt 는 화면 px 와 1:1
+        String gap = "<td style='padding: 1pt " + Spacing.ROW_X.px() + "pt 1pt 0'>";
         for (KeyHelp.Row row : rows) {
-            html.append("<tr><td>")
+            html.append("<tr>")
+                    .append(gap)
                     .append(Html.escape(row.action()))
                     .append("</td><td>")
                     .append(Html.escape(row.keys()))
