@@ -19,10 +19,11 @@ public interface ResourceProbe {
 
     /**
      * {@code cwd} 가 있는 드라이브의 디스크. WSL 의 {@code /mnt/<d>/…} 는 Windows 드라이브 {@code <D>:\} 로 바꿔 잰다({@link
-     * PlatformModule#paths()} 와 같은 규칙). 그 밖의 WSL 경로(리눅스 쪽)와 잴 수 없는 경로는 empty — 배포판 {@code /} 는 {@link #wsl} 이
-     * 잰다.
+     * PlatformModule#paths()} 와 같은 규칙). {@code cwd} 가 없거나 드라이브로 잴 수 없는 경로(WSL 리눅스 쪽 · 네트워크 공유)면 OS 의 기본
+     * 디스크(Windows 는 시스템 드라이브)를 잰다 — 상태줄의 디스크는 늘 보인다(#290). 배포판 {@code /} 는 {@link #wsl} 이 잰다. 재지 못하면
+     * empty.
      */
-    Optional<DiskUsage> disk(WorkspacePath cwd);
+    Optional<DiskUsage> disk(Optional<WorkspacePath> cwd);
 
     /**
      * 배포판 {@code distro} 안에서 VM 메모리와 {@code /} 디스크를 잰다({@code /proc/meminfo} · {@code df -kP /}). 외부 명령을 실행하므로

@@ -29,6 +29,10 @@ class WindowsResourceProbeTest {
     private final List<String> diskRoots = new ArrayList<>();
 
     private WindowsResourceProbe probe(CommandRunner runner) {
+        return probe(runner, "C:\\");
+    }
+
+    private WindowsResourceProbe probe(CommandRunner runner, String systemRoot) {
         return new WindowsResourceProbe(
                 () -> HOST,
                 root -> {
@@ -36,7 +40,8 @@ class WindowsResourceProbeTest {
                     return Optional.of(HALF);
                 },
                 runner,
-                (from, to) -> PathTranslator.translate(from, to, WslMount.DEFAULT));
+                (from, to) -> PathTranslator.translate(from, to, WslMount.DEFAULT),
+                systemRoot);
     }
 
     private static WorkspacePath path(ShellEnvironment env, String raw) {
@@ -57,8 +62,8 @@ class WindowsResourceProbeTest {
     @DisplayName("Windows cwd 는 그 드라이브 루트로 잰다")
     void windowsDrive() {
         // when
-        Optional<DiskUsage> disk =
-                probe(new FakeCommandRunner(exited(""))).disk(path(new ShellEnvironment.Windows(), "c:\\work\\x"));
+        Optional<DiskUsage> disk = probe(new FakeCommandRunner(exited("")))
+                .disk(Optional.of(path(new ShellEnvironment.Windows(), "c:\\work\\x")));
 
         // then
         assertThat(disk).contains(new DiskUsage("C:\\", HALF));
@@ -69,25 +74,38 @@ class WindowsResourceProbeTest {
     @DisplayName("WSL cwd /mnt/d/x 는 D:\\ 로 잰다")
     void wslMountedDrive() {
         // when
-        Optional<DiskUsage> disk =
-                probe(new FakeCommandRunner(exited(""))).disk(path(new ShellEnvironment.Wsl("Ubuntu"), "/mnt/d/x"));
+        Optional<DiskUsage> disk = probe(new FakeCommandRunner(exited("")))
+                .disk(Optional.of(path(new ShellEnvironment.Wsl("Ubuntu"), "/mnt/d/x")));
 
         // then
         assertThat(disk).contains(new DiskUsage("D:\\", HALF));
     }
 
     @Test
-    @DisplayName("WSL 리눅스 쪽 경로와 UNC 경로는 재지 않는다(배포판 / 는 wsl() 이, 네트워크 공유는 막힐 수 있어 뺀다)")
-    void linuxSideAndUncAreEmpty() {
+    @DisplayName("WSL 리눅스 쪽 경로 · UNC 경로 · 경로 없음은 시스템 드라이브로 잰다 — UNC(네트워크 공유)는 막힐 수 있어 재지 않는다(#290)")
+    void otherwiseSystemDrive() {
         // given
-        WindowsResourceProbe probe = probe(new FakeCommandRunner(exited("")));
+        WindowsResourceProbe probe = probe(new FakeCommandRunner(exited("")), "E:\\");
+        DiskUsage system = new DiskUsage("E:\\", HALF);
 
         // then
-        assertThat(probe.disk(path(new ShellEnvironment.Wsl("Ubuntu"), "/home/u")))
-                .isEmpty();
-        assertThat(probe.disk(path(new ShellEnvironment.Windows(), "\\\\server\\share\\x")))
-                .isEmpty();
-        assertThat(diskRoots).isEmpty();
+        assertThat(probe.disk(Optional.of(path(new ShellEnvironment.Wsl("Ubuntu"), "/home/u"))))
+                .contains(system);
+        assertThat(probe.disk(Optional.of(path(new ShellEnvironment.Windows(), "\\\\server\\share\\x"))))
+                .contains(system);
+        assertThat(probe.disk(Optional.empty())).contains(system);
+        assertThat(diskRoots).containsExactly("E:\\", "E:\\", "E:\\");
+    }
+
+    @Test
+    @DisplayName("시스템 드라이브는 %SystemDrive% 의 드라이브 문자 루트이고, 없거나 드라이브 문자가 아니면 C:\\ 다")
+    void systemRootFromEnvironment() {
+        assertThat(WindowsResourceProbe.systemRoot(Optional.of("D:"))).isEqualTo("D:\\");
+        assertThat(WindowsResourceProbe.systemRoot(Optional.of("d:\\"))).isEqualTo("D:\\");
+        assertThat(WindowsResourceProbe.systemRoot(Optional.empty())).isEqualTo("C:\\");
+        assertThat(WindowsResourceProbe.systemRoot(Optional.of("\\\\server\\share")))
+                .isEqualTo("C:\\");
+        assertThat(WindowsResourceProbe.systemRoot(Optional.of(""))).isEqualTo("C:\\");
     }
 
     @Test

@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -416,18 +417,34 @@ class ResourceWatcherTest {
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).containsExactly(mounted);
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(mounted));
     }
 
     @Test
-    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 디스크를 재지 않는다")
-    void unknownCwdHasNoDisk() {
+    @DisplayName("WSL 홈에 포커스해도 disk() 를 불러 디스크 항목이 남는다 — 어느 드라이브로 잴지는 probe 가 정한다(#290)")
+    void wslHomeStillHasDisk() {
+        // given
+        WorkspacePath home = path(UBUNTU, "/home/u");
+        focusedRunning(UBUNTU_BASH, home);
+
         // when
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).isEmpty();
-        assertThat(last().sample().disk()).isEmpty();
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(home));
+        assertThat(last().sample().disk()).isPresent();
+    }
+
+    @Test
+    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 경로 없이 disk() 를 불러 기본 디스크를 잰다(#290)")
+    void unknownCwdMeasuresDefaultDisk() {
+        // when
+        subscribe();
+
+        // then
+        assertThat(probe.diskCalls()).containsExactly(Optional.empty());
+        assertThat(last().sample().disk())
+                .hasValueSatisfying(disk -> assertThat(disk.root()).isEqualTo(FakeResourceProbe.DEFAULT_ROOT));
     }
 
     @Test

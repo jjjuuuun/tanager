@@ -1,6 +1,9 @@
 package tanager.platform.macos;
 
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
+import java.nio.file.FileStore;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -111,7 +114,7 @@ public final class MacPlatformModule implements PlatformModule {
         return SystemAppearance.DEFAULT;
     }
 
-    /** M7 에서 디스크를 채운다. 그때까지 호스트 CPU · 메모리만 JDK 로 잰다. macOS 에는 WSL 이 없다. */
+    /** 호스트 CPU · 메모리는 JDK 로, 디스크는 시동 볼륨({@code /})으로 잰다(볼륨별은 M7). macOS 에는 WSL 이 없다. */
     @Override
     public ResourceProbe resources() {
         return new ResourceProbe() {
@@ -128,8 +131,8 @@ public final class MacPlatformModule implements PlatformModule {
             }
 
             @Override
-            public Optional<DiskUsage> disk(WorkspacePath cwd) {
-                return Optional.empty();
+            public Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
+                return rootDisk();
             }
 
             @Override
@@ -143,5 +146,20 @@ public final class MacPlatformModule implements PlatformModule {
     @Override
     public SystemTools systemTools() {
         return item -> {};
+    }
+
+    // 시동 볼륨. 재지 못하면 empty(상태줄에서 디스크 항목만 빠진다)
+    private static Optional<DiskUsage> rootDisk() {
+        try {
+            FileStore store = Files.getFileStore(Path.of("/"));
+            long total = store.getTotalSpace();
+            if (total <= 0) {
+                return Optional.empty();
+            }
+            long usable = Math.clamp(store.getUsableSpace(), 0, total);
+            return Optional.of(new DiskUsage("/", new Usage(total - usable, total)));
+        } catch (IOException | RuntimeException e) {
+            return Optional.empty();
+        }
     }
 }

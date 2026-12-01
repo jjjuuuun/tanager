@@ -27,7 +27,7 @@ final class MeasuredResourceProbe implements ResourceProbe {
     }
 
     @Override
-    public Optional<DiskUsage> disk(WorkspacePath cwd) {
+    public Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
         return delegate.disk(cwd);
     }
 

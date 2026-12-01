@@ -98,6 +98,7 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
     private record Plan(
             Instant at,
             Set<MonitorItem> items,
+            boolean measureDisk,
             Optional<WorkspacePath> diskPath,
             Optional<String> wslDistro,
             boolean queryWsl) {}
@@ -234,14 +235,14 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
                 return Optional.empty();
             }
             Set<MonitorItem> items = copy(visible);
-            Optional<WorkspacePath> diskPath = items.contains(MonitorItem.DISK) ? focus.cwd() : Optional.empty();
+            boolean measureDisk = items.contains(MonitorItem.DISK);
             focus.focusedDistro().ifPresent(distro -> lastFocusedDistro = Optional.of(distro));
             Optional<String> wslDistro = items.contains(MonitorItem.WSL) ? wslDistro(focus) : Optional.empty();
             boolean queryWsl = wslDistro.isPresent() && wslDue(now);
             if (queryWsl) {
                 lastWslAttempt = Optional.of(now);
             }
-            return Optional.of(new Plan(now, items, diskPath, wslDistro, queryWsl));
+            return Optional.of(new Plan(now, items, measureDisk, focus.cwd(), wslDistro, queryWsl));
         }
     }
 
@@ -299,7 +300,7 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
             LOG.log(Level.WARNING, "호스트 리소스를 재지 못했다 — 이 주기는 건너뛴다", e);
             return Optional.empty();
         }
-        Optional<DiskUsage> disk = plan.diskPath().flatMap(this::disk);
+        Optional<DiskUsage> disk = plan.measureDisk() ? disk(plan.diskPath()) : Optional.empty();
         Optional<Result<WslUsage, ProbeError>> wsl = wsl(plan);
         Optional<WslUsage> wslUsage = wsl.flatMap(Result::value);
         Optional<ProbeError> wslError = wsl.flatMap(Result::error);
@@ -307,7 +308,8 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
         return Optional.of(new Measured(sample, plan.items(), wslError));
     }
 
-    private Optional<DiskUsage> disk(WorkspacePath cwd) {
+    // 포커스 창이 없거나 경로를 몰라도 부른다 — 어느 디스크를 잴지는 probe 가 정한다(#290)
+    private Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
         try {
             return probe.disk(cwd);
         } catch (RuntimeException e) {
