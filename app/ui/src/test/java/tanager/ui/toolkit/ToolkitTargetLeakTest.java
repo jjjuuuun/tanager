@@ -121,6 +121,8 @@ class ToolkitTargetLeakTest {
         assertThat(onEdt(ui::size)).as("EDT 에 돌아올 응답").isZero();
         assertThat(delay.pending()).as("진행 표시 타이머").isZero();
         assertThat(onEdt(panel::spinning)).as("도는 진행 표시").isFalse();
+        // 새로고침 아이콘은 진행 표시가 돌던 바퀴를 마저 돌고 멈춘다(#308) — 한 바퀴(600ms) 안에
+        await().atMost(Duration.ofSeconds(5)).until(() -> !onEdt(panel::refreshTurning));
         ToolkitScreen screen = onEdt(controller::current);
         assertThat(screen.target()).contains(last);
         assertThat(screen.view().map(ToolkitView::path)).contains(last);

@@ -94,8 +94,21 @@ class SpacingTest {
                         Spacing.TOOLTIP_X.px()));
     }
 
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
+    @DisplayName("대화 상자 제목 표시줄: 제목 글자 왼쪽이 기준이고 위아래가 같다 — 아이콘 없는 왼쪽 틈은 메인 창 로고 칸 때문에 0 그대로(#308)")
+    void titleBarUsesStandard(SoftTheme theme) {
+        UIDefaults d = defaults(theme);
+
+        Insets title = d.getInsets("TitlePane.titleMargins");
+        assertThat(title.left).isEqualTo(Spacing.TITLE_X.px());
+        assertThat(title.right).isEqualTo(Spacing.TITLE_X.px());
+        assertThat(title.top).isEqualTo(title.bottom);
+        assertThat(d.getInt("TitlePane.noIconLeftGap")).isZero();
+    }
+
     @Test
-    @DisplayName("기준은 사용자 의견의 범위다: 대화 상자 16~20 · 팝업 행 좌우 10~12 · 툴팁 좌우 8 이상")
+    @DisplayName("기준은 사용자 의견의 범위다: 대화 상자 16~20 · 팝업 행 좌우 10~12 · 툴팁 좌우 8 이상 · 제목 표시줄 12~16")
     void withinAgreedRange() {
         assertThat(Spacing.DIALOG.px()).isBetween(16, 20);
         assertThat(Spacing.DIALOG_BUTTONS.px()).isGreaterThanOrEqualTo(12);
@@ -104,6 +117,7 @@ class SpacingTest {
         assertThat(Spacing.POPUP_Y.px()).isGreaterThanOrEqualTo(6);
         assertThat(Spacing.TOOLTIP_X.px()).isGreaterThanOrEqualTo(8);
         assertThat(Spacing.TOOLTIP_Y.px()).isGreaterThanOrEqualTo(5);
+        assertThat(Spacing.TITLE_X.px()).isBetween(12, 16);
     }
 
     @Test

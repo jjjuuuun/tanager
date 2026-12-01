@@ -154,6 +154,18 @@ class SoftLafDefaultsTest {
 
     @ParameterizedTest
     @EnumSource(SoftTheme.class)
+    @DisplayName("새로고침 한 바퀴 토큰은 약 600ms 다(#308)")
+    void spinTurnInRange(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+
+        // then
+        assertThat(d.get("Tanager.motion.spin")).isInstanceOf(Integer.class);
+        assertThat(d.getInt("Tanager.motion.spin")).isBetween(500, 700);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
     @DisplayName("스크롤바는 소프트 스크롤바 UI 를 쓴다(#63)")
     void scrollBarUsesSoftUi(SoftTheme theme) {
         assertThat(defaults(theme).getString("ScrollBarUI")).isEqualTo(SoftScrollBarUI.class.getName());
