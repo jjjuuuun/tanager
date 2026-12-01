@@ -307,4 +307,61 @@ class SidebarSlotTest {
             assertThat(toolkitOnly.state()).isEqualTo(new PanelState(true, 250));
         });
     }
+
+    @Test
+    @DisplayName("폭을 바꾸면 저장할 폭과 선호 너비가 바뀌고, 작업 폴더 · 도구함 두 화면이 같은 폭이다(#294)")
+    void resizeAppliesToBothViews() throws Exception {
+        onEdt(() -> {
+            // given
+            JPanel folders = sidebar();
+            JPanel toolkit = new JPanel();
+            SidebarSlot slot =
+                    new SidebarSlot(folders, toolkit, () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.FOLDERS);
+
+            // when
+            boolean changed = slot.resize(320);
+            slot.press(SidebarSlot.View.TOOLKIT);
+
+            // then
+            assertThat(changed).isTrue();
+            assertThat(slot.width()).isEqualTo(320);
+            assertThat(slot.state()).isEqualTo(new PanelState(true, 320));
+            assertThat(slot.component().getPreferredSize().width).isEqualTo(320);
+            assertThat(folders.getPreferredSize().width).isEqualTo(320);
+            assertThat(toolkit.getPreferredSize().width).isEqualTo(320);
+        });
+    }
+
+    @Test
+    @DisplayName("같은 폭으로 바꾸면 아무 일도 없고, 범위 밖 폭은 160 ~ 640 으로 줄인다(#294)")
+    void resizeSameOrClamped() throws Exception {
+        onEdt(() -> {
+            // given
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
+
+            // when / then
+            assertThat(slot.resize(WIDTH)).isFalse();
+            slot.resize(10);
+            assertThat(slot.width()).isEqualTo(SidebarSlot.MIN_WIDTH);
+            slot.resize(5000);
+            assertThat(slot.width()).isEqualTo(SidebarSlot.MAX_WIDTH);
+        });
+    }
+
+    @Test
+    @DisplayName("접었다 다시 펴면 마지막으로 바꾼 폭이다(#294)")
+    void collapsedKeepsLastWidth() throws Exception {
+        onEdt(() -> {
+            // given
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
+            slot.resize(300);
+
+            // when
+            slot.hide();
+            slot.show();
+
+            // then
+            assertThat(slot.state()).isEqualTo(new PanelState(true, 300));
+        });
+    }
 }

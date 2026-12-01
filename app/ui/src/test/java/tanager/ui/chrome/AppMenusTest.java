@@ -87,7 +87,8 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 상태줄 켜고 끄기(✓) │ 테마 ▸ · 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트")
+    @DisplayName(
+            "보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 사이드바 넓게 · 좁게(#294) · 상태줄 켜고 끄기(✓) │ 테마 ▸ · 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트")
     void viewMenu() {
         // when
         AppMenus.Menu view =
@@ -98,6 +99,8 @@ class AppMenusTest {
                 .containsExactly(
                         "작업 폴더 Ctrl+Shift+E ✓",
                         "도구함 Ctrl+Shift+K ☐",
+                        "사이드바 넓게",
+                        "사이드바 좁게",
                         "상태줄 ✓",
                         "─",
                         "테마 ▸",
@@ -106,6 +109,19 @@ class AppMenusTest {
                         "원래 크기 Ctrl+0",
                         "─",
                         "명령 팔레트 Ctrl+Shift+P");
+    }
+
+    @Test
+    @DisplayName("보기의 사이드바 넓게 · 좁게는 메뉴에만 있는 일이다(#294)")
+    void sidebarWidthCommands() {
+        // when
+        AppMenus.Menu view = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'V');
+
+        // then
+        assertThat(view.entries())
+                .filteredOn(AppMenus.Item.class::isInstance)
+                .extracting(entry -> ((AppMenus.Item) entry).command())
+                .contains(new AppMenus.Command.SidebarWider(), new AppMenus.Command.SidebarNarrower());
     }
 
     @Test

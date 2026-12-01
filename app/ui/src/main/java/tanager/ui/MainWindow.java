@@ -202,6 +202,7 @@ final class MainWindow {
     private final ActivityRail rail;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
+    private final SidebarSplit sidebarSplit;
     private final ToolkitPanel toolkitPanel;
     private final ToolkitController toolkit;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
@@ -337,18 +338,15 @@ final class MainWindow {
         // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
         // 바뀐다(#180)
         this.sidebarSlot = SidebarSlot.restored(sidebar.component(), toolkitPanel.component(), motion, window);
-        JPanel west = new JPanel(new BorderLayout());
-        west.setOpaque(false);
-        west.add(rail.component(), BorderLayout.WEST);
-        west.add(sidebarSlot.component(), BorderLayout.CENTER);
-        frame.getContentPane().add(west, BorderLayout.WEST);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().addChangeListener(menuWatcher);
         frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch).menuBar());
         TitleBar.hideWindowTitle(frame.getRootPane());
         ((JComponent) frame.getContentPane()).setBorder(TitleBar.underline());
-        frame.getContentPane().add(centerArea(), BorderLayout.CENTER);
+        // 레일 · 사이드바 · 탭 줄과 터미널을 한 줄에 — 사이드바와 터미널 영역 사이 경계를 끌어 폭을 바꾼다(#294)
+        this.sidebarSplit = new SidebarSplit(rail.component(), sidebarSlot, centerArea(), this::sidebarChanged);
+        frame.getContentPane().add(sidebarSplit.component(), BorderLayout.CENTER);
         frame.getContentPane().add(statusBar(), BorderLayout.SOUTH);
         frame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         frame.addWindowListener(new WindowAdapter() {
@@ -755,6 +753,8 @@ final class MainWindow {
             // 테마는 그 자리에서 바로 쓰고, 색 구성표는 설정 창(#274)에서 고른다
             case AppMenus.Command.Theme(ThemeMode mode) -> chooseTheme(mode);
             case AppMenus.Command.ColorSchemes schemes -> openSettingsWindow();
+            case AppMenus.Command.SidebarWider wider -> sidebarSplit.wider();
+            case AppMenus.Command.SidebarNarrower narrower -> sidebarSplit.narrower();
             case AppMenus.Command.ShowKeys show -> showKeys();
             case AppMenus.Command.About about -> about();
         }
