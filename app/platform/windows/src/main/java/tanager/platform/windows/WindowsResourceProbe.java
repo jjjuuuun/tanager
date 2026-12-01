@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -21,6 +22,7 @@ import tanager.application.port.out.ResourceProbe;
 import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.monitor.CpuTicks;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.HostUsage;
 import tanager.domain.monitor.Usage;
@@ -29,11 +31,12 @@ import tanager.domain.shared.Result;
 
 /**
  * Windows 의 리소스 수집기(FR-MON-01 · 02, SDD §6.6). 호스트는 JDK {@code OperatingSystemMXBean}, 디스크는 {@link FileStore}, WSL 은
- * {@code wsl.exe} 로 배포판 안의 {@code /proc/meminfo} · {@code df -kP /} 를 한 번에 읽는다.
+ * {@code wsl.exe} 로 배포판 안의 {@code /proc/stat} 첫 줄 · {@code /proc/meminfo} · {@code df -kP /} 를 한 번에 읽는다. WSL CPU 는 같은
+ * 배포판의 앞 표본 틱과의 차이로 잰다(#295) — 그래서 배포판마다 마지막 틱을 기억하고, 첫 표본에는 CPU 가 없다.
  */
 final class WindowsResourceProbe implements ResourceProbe {
     // 로그인 셸(zsh · fish …)을 거치지 않게 --exec. df 머리줄 · 숫자 형식이 로캘을 타지 않게 LC_ALL=C
-    static final String WSL_SCRIPT = "cat /proc/meminfo; LC_ALL=C df -kP /";
+    static final String WSL_SCRIPT = "head -n 1 /proc/stat; cat /proc/meminfo; LC_ALL=C df -kP /";
     // wsl.exe 자체 메시지(배포판 없음 등)를 UTF-16LE 대신 UTF-8 로(CLAUDE.md 함정)
     private static final Map<String, String> WSL_ENV = Map.of("WSL_UTF8", "1");
     private static final Pattern DRIVE_ROOT = Pattern.compile("[A-Z]:\\\\");
@@ -52,6 +55,8 @@ final class WindowsResourceProbe implements ResourceProbe {
     private final CommandRunner runner;
     private final PathTranslation paths;
     private final String systemRoot;
+    // 배포판 → 마지막으로 읽은 /proc/stat 틱. 수집기는 I/O 스레드에서 차례로 부르지만 스레드가 바뀔 수 있다
+    private final Map<String, CpuTicks> lastTicks = new ConcurrentHashMap<>();
 
     /** @param systemRoot cwd 의 드라이브로 잴 수 없을 때 잴 드라이브 루트({@code C:\}) */
     WindowsResourceProbe(
@@ -127,9 +132,21 @@ final class WindowsResourceProbe implements ResourceProbe {
         };
     }
 
-    private static Result<WslUsage, ProbeError> parse(String distro, String output) {
+    private Result<WslUsage, ProbeError> parse(String distro, String output) {
         return MeminfoParser.parse(output)
-                .flatMap(memory -> DfParser.parse(output).map(disk -> new WslUsage(distro, memory, disk)));
+                .flatMap(memory -> DfParser.parse(output)
+                        .map(disk -> new WslUsage(distro, memory, disk, cpuLoad(distro, output))));
+    }
+
+    // stat 을 못 읽으면 CPU 만 비운다 — 메모리 · 디스크는 그대로 보인다. 다음 표본은 다시 첫 표본이다
+    private Optional<Double> cpuLoad(String distro, String output) {
+        Optional<CpuTicks> now = ProcStatParser.parse(output);
+        if (now.isEmpty()) {
+            lastTicks.remove(distro);
+            return Optional.empty();
+        }
+        Optional<CpuTicks> previous = Optional.ofNullable(lastTicks.put(distro, now.get()));
+        return previous.flatMap(now.get()::loadSince);
     }
 
     // 사용 가능 메모리(getFreeMemorySize)는 Windows 에서 작업 관리자의 '사용 가능'과 같은 값이다 ✱

@@ -1,6 +1,7 @@
 package tanager.platform.windows;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -116,10 +117,11 @@ class WindowsResourceProbeTest {
     }
 
     @Test
-    @DisplayName("wsl() 은 로그인 셸을 거치지 않고(--exec) meminfo 와 C 로캘 df 를 한 번에 읽고 WSL_UTF8=1 을 준다")
+    @DisplayName("wsl() 은 로그인 셸을 거치지 않고(--exec) stat 첫 줄 · meminfo · C 로캘 df 를 한 번에 읽고 WSL_UTF8=1 을 준다. 첫 표본은 CPU 가 없다")
     void wslCommand() {
         // given
-        FakeCommandRunner runner = new FakeCommandRunner(exited(MeminfoParserTest.fixture("wsl-ubuntu-24.04.txt")));
+        FakeCommandRunner runner =
+                new FakeCommandRunner(exited(MeminfoParserTest.fixture("wsl-ubuntu-24.04-stat.txt")));
 
         // when
         var result = probe(runner).wsl("Ubuntu-24.04", ONE_SECOND);
@@ -127,7 +129,13 @@ class WindowsResourceProbeTest {
         // then
         assertThat(runner.commands())
                 .containsExactly(List.of(
-                        "wsl.exe", "-d", "Ubuntu-24.04", "--exec", "sh", "-c", "cat /proc/meminfo; LC_ALL=C df -kP /"));
+                        "wsl.exe",
+                        "-d",
+                        "Ubuntu-24.04",
+                        "--exec",
+                        "sh",
+                        "-c",
+                        "head -n 1 /proc/stat; cat /proc/meminfo; LC_ALL=C df -kP /"));
         assertThat(runner.envs()).containsExactly(Map.of("WSL_UTF8", "1"));
         assertThat(runner.timeouts()).containsExactly(ONE_SECOND);
         assertThat(result.value())
@@ -135,6 +143,77 @@ class WindowsResourceProbeTest {
                         "Ubuntu-24.04",
                         new Usage((11216076L - 2578028L) * 1024, 11216076L * 1024),
                         new Usage(134125748L * 1024, 1055762868L * 1024)));
+    }
+
+    private static String stat(long user, long idle) {
+        return "cpu  " + user + " 0 0 " + idle + " 0 0 0 0 0 0\n" + MeminfoParserTest.fixture("wsl-ubuntu-24.04.txt");
+    }
+
+    @Test
+    @DisplayName("WSL CPU 는 같은 배포판 앞 표본과의 틱 차이다 — wsl.exe 는 표본마다 한 번이다(#295)")
+    void wslCpuFromTickDifference() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(exited(stat(100, 900)), exited(stat(400, 1_600)));
+        WindowsResourceProbe probe = probe(runner);
+
+        // when
+        var first = probe.wsl("Ubuntu", ONE_SECOND);
+        var second = probe.wsl("Ubuntu", ONE_SECOND);
+
+        // then: 1000 틱 중 300 틱 일함
+        assertThat(first.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
+        assertThat(second.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).contains(0.3));
+        assertThat(runner.commands()).hasSize(2);
+    }
+
+    @Test
+    @DisplayName("배포판마다 따로 기억한다 — 다른 배포판의 첫 표본은 CPU 가 없다")
+    void wslCpuPerDistro() {
+        // given
+        FakeCommandRunner runner =
+                new FakeCommandRunner(exited(stat(100, 900)), exited(stat(400, 1_600)), exited(stat(500, 1_700)));
+        WindowsResourceProbe probe = probe(runner);
+
+        // when
+        probe.wsl("Ubuntu", ONE_SECOND);
+        var debian = probe.wsl("Debian", ONE_SECOND);
+        var ubuntu = probe.wsl("Ubuntu", ONE_SECOND);
+
+        // then: Ubuntu 는 (100,900) → (500,1700): 1200 틱 중 400
+        assertThat(debian.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
+        assertThat(ubuntu.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad().orElseThrow()).isCloseTo(1.0 / 3, within(1e-9)));
+    }
+
+    @Test
+    @DisplayName("stat 을 못 읽었거나 틱이 줄었으면(VM 재시작) CPU 만 비고 메모리 · 디스크는 있다")
+    void wslCpuUnknown() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(
+                exited(stat(100, 900)),
+                exited(MeminfoParserTest.fixture("wsl-ubuntu-24.04.txt")),
+                exited(stat(400, 1_600)),
+                exited(stat(10, 20)));
+        WindowsResourceProbe probe = probe(runner);
+
+        // when
+        probe.wsl("Ubuntu", ONE_SECOND);
+        var noStat = probe.wsl("Ubuntu", ONE_SECOND);
+        var afterGap = probe.wsl("Ubuntu", ONE_SECOND);
+        var restarted = probe.wsl("Ubuntu", ONE_SECOND);
+
+        // then: stat 이 빠지면 다음은 다시 첫 표본이다
+        assertThat(noStat.value()).hasValueSatisfying(w -> {
+            assertThat(w.cpuLoad()).isEmpty();
+            assertThat(w.vmMemory().total()).isPositive();
+        });
+        assertThat(afterGap.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
+        assertThat(restarted.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
     }
 
     @Test
