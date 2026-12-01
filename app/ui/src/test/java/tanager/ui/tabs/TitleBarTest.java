@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.formdev.flatlaf.FlatClientProperties;
 import java.awt.Component;
 import java.awt.Container;
-import java.awt.Dimension;
 import java.awt.Graphics2D;
 import java.awt.Insets;
 import java.awt.Rectangle;
@@ -19,6 +18,7 @@ import javax.swing.JLabel;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JPanel;
+import javax.swing.JRootPane;
 import javax.swing.JTextField;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
@@ -27,19 +27,19 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.ui.chrome.ChromeButton;
 import tanager.ui.keys.Keymap;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 제목 표시줄 한 줄의 배치(#273, ADR-0006 개정 창 구성 A): 로고 44 → 메뉴 5개 → (가운데 고정) 찾기 상자 380 → 패널 토글 → 창 버튼 앞 8. 탭은
- * 제목 표시줄에 없고 "Tanager" 글자도 없다. 막대 폭 1142 = 창 1280 − 창 버튼 138.
+ * 제목 표시줄 한 줄의 배치(#273, ADR-0006 개정 창 구성 A · #287): 로고 44 → 메뉴 5개 → (가운데 고정) 찾기 상자 380 → 창 버튼 앞 8. 패널 토글 · 탭은
+ * 제목 표시줄에 없고 "Tanager" 글자도 그리지 않는다. 막대 폭 1142 = 창 1280 − 창 버튼 138.
  */
 class TitleBarTest {
     private static final int BAR = 1142;
     private static final int MENUS = 300;
-    private static final int TOGGLES = 60;
 
     private LookAndFeel previous;
 
@@ -54,7 +54,7 @@ class TitleBarTest {
         UIManager.setLookAndFeel(previous);
     }
 
-    private record Parts(JMenuBar bar, List<JMenu> menus, TitleSearch search, JComponent toggles) {}
+    private record Parts(JMenuBar bar, List<JMenu> menus, TitleSearch search) {}
 
     private static Parts parts(int width) {
         List<JMenu> menus = new ArrayList<>();
@@ -62,48 +62,45 @@ class TitleBarTest {
             menus.add(new JMenu(title));
         }
         TitleSearch search = new TitleSearch(new JTextField(), Keymap.defaults());
-        JPanel toggles = new JPanel();
-        toggles.setPreferredSize(new Dimension(TOGGLES, TitleSearch.HEIGHT));
-        JMenuBar bar = new TitleBar(List.copyOf(menus), search, toggles).menuBar();
+        JMenuBar bar = new TitleBar(List.copyOf(menus), search).menuBar();
         bar.setSize(width, TitleBar.HEIGHT);
         bar.doLayout();
-        return new Parts(bar, menus, search, toggles);
+        return new Parts(bar, menus, search);
     }
 
     @Test
-    @DisplayName("메뉴가 짧으면 찾기 380 은 가운데, 메뉴는 로고 44 뒤, 토글은 창 버튼 앞 8 에 붙는다")
+    @DisplayName("메뉴가 짧으면 찾기 380 은 가운데, 메뉴는 로고 44 뒤에 놓인다")
     void searchSitsInTheMiddle() {
         // when
-        TitleBar.Placement at = TitleBar.place(BAR, BAR / 2, MENUS, 380, TOGGLES);
+        TitleBar.Placement at = TitleBar.place(BAR, BAR / 2, MENUS, 380);
 
         // then
         assertThat(at.menus()).isEqualTo(new TitleBar.Span(44, MENUS));
         assertThat(at.search()).isEqualTo(new TitleBar.Span(BAR / 2 - 190, 380));
-        assertThat(at.toggles()).isEqualTo(new TitleBar.Span(BAR - 8 - TOGGLES, TOGGLES));
     }
 
     @Test
     @DisplayName("메뉴가 가운데로 밀고 들어오면 찾기는 메뉴 끝 + 8 로 비켜난다")
     void menusPushSearchRight() {
         // when
-        TitleBar.Placement at = TitleBar.place(BAR, BAR / 2, 500, 380, TOGGLES);
+        TitleBar.Placement at = TitleBar.place(BAR, BAR / 2, 500, 380);
 
         // then
         assertThat(at.search().x()).isEqualTo(44 + 500 + 8);
     }
 
     @Test
-    @DisplayName("가운데가 오른쪽으로 치우쳐도 찾기는 토글 앞 8 을 남긴다")
-    void searchNeverCoversToggles() {
+    @DisplayName("가운데가 오른쪽으로 치우쳐도 찾기는 창 버튼 앞 8 + 끌 곳 8 을 남긴다(#287 — 패널 토글이 없다)")
+    void searchNeverCoversCaptionButtons() {
         // when
-        TitleBar.Placement at = TitleBar.place(BAR, BAR, MENUS, 380, TOGGLES);
+        TitleBar.Placement at = TitleBar.place(BAR, BAR, MENUS, 380);
 
         // then
-        assertThat(at.search().end()).isEqualTo(at.toggles().x() - 8);
+        assertThat(at.search().end()).isEqualTo(BAR - 8 - 8);
     }
 
     @Test
-    @DisplayName("창 폭 1280 이면 메뉴 5개 · 찾기 380×28 · 토글이 이 순서로 겹치지 않고 놓인다")
+    @DisplayName("창 폭 1280 이면 메뉴 5개 · 찾기 380×28 이 이 순서로 겹치지 않고 놓이고, 막대 안에 패널 토글이 없다(#287)")
     void wideBarPlacesEverything() {
         // when
         Parts parts = parts(1280);
@@ -111,7 +108,6 @@ class TitleBarTest {
         // then
         Rectangle last = parts.menus().getLast().getBounds();
         Rectangle search = parts.search().component().getBounds();
-        Rectangle toggles = parts.toggles().getBounds();
         assertThat(parts.menus().getFirst().getX()).isEqualTo(44);
         for (int i = 1; i < parts.menus().size(); i++) {
             Rectangle before = parts.menus().get(i - 1).getBounds();
@@ -121,8 +117,10 @@ class TitleBarTest {
         assertThat(search.height).isEqualTo(28);
         assertThat(search.y).isEqualTo((TitleBar.HEIGHT - 28) / 2);
         assertThat(search.x).isGreaterThanOrEqualTo(last.x + last.width + 8);
-        assertThat(search.x + search.width).isLessThanOrEqualTo(toggles.x - 8);
-        assertThat(toggles.x + toggles.width).isEqualTo(1280 - 8);
+        assertThat(search.x + search.width).isLessThanOrEqualTo(1280 - 8 - 8);
+        List<String> buttons = new ArrayList<>();
+        collectButtons(parts.bar(), buttons);
+        assertThat(buttons).isEmpty();
     }
 
     @Test
@@ -165,19 +163,18 @@ class TitleBarTest {
     }
 
     @Test
-    @DisplayName("빈 곳(로고 칸 · 메뉴와 찾기 사이 · 찾기와 토글 사이)은 창을 끄는 제목 표시줄이다")
+    @DisplayName("빈 곳(로고 칸 · 메뉴와 찾기 사이 · 찾기와 창 버튼 사이)은 창을 끄는 제목 표시줄이다")
     void emptyAreasAreCaption() {
         // given
         Parts parts = parts(1280);
         Rectangle last = parts.menus().getLast().getBounds();
         Rectangle search = parts.search().component().getBounds();
-        Rectangle toggles = parts.toggles().getBounds();
 
         // then
         assertThat(caption(parts.bar().getComponentAt(10, 20))).isTrue();
         assertThat(caption(parts.bar().getComponentAt((last.x + last.width + search.x) / 2, 20)))
                 .isTrue();
-        assertThat(caption(parts.bar().getComponentAt((search.x + search.width + toggles.x) / 2, 20)))
+        assertThat(caption(parts.bar().getComponentAt((search.x + search.width + 1280) / 2, 20)))
                 .isTrue();
     }
 
@@ -193,6 +190,20 @@ class TitleBarTest {
             glue |= child instanceof Box.Filler && child.getMaximumSize().width >= Short.MAX_VALUE;
         }
         assertThat(glue).isTrue();
+    }
+
+    @Test
+    @DisplayName("FlatLaf 제목 표시줄은 창 제목 글자를 그리지 않는다 — 창 제목은 작업 표시줄 · Alt+Tab 용으로만 남는다(#287)")
+    void windowTitleIsNotPainted() {
+        // given
+        JRootPane root = new JRootPane();
+
+        // when
+        TitleBar.hideWindowTitle(root);
+
+        // then
+        assertThat(root.getClientProperty(FlatClientProperties.TITLE_BAR_SHOW_TITLE))
+                .isEqualTo(Boolean.FALSE);
     }
 
     @Test
@@ -227,6 +238,18 @@ class TitleBarTest {
             }
             if (child instanceof Container nested) {
                 collectTexts(nested, texts);
+            }
+        }
+    }
+
+    // 크롬 버튼(패널 토글 ◧ ◨ 이 이것이었다)
+    private static void collectButtons(Container container, List<String> buttons) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof ChromeButton) {
+                buttons.add(child.getClass().getName());
+            }
+            if (child instanceof Container nested && !(child instanceof JMenu)) {
+                collectButtons(nested, buttons);
             }
         }
     }

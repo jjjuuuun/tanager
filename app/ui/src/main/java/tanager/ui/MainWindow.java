@@ -90,7 +90,6 @@ import tanager.ui.chrome.ActivityRail;
 import tanager.ui.chrome.AppMenuBar;
 import tanager.ui.chrome.AppMenus;
 import tanager.ui.chrome.MenuKeys;
-import tanager.ui.chrome.PanelToggles;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
@@ -190,12 +189,10 @@ final class MainWindow {
     private MenuKeys menuKeys = MenuKeys.idle();
     private final ChangeListener menuWatcher = e -> menuSelectionChanged();
     // 패널 토글 ◧ ◨ · 왼쪽 레일(#273). 사이드바 · 도구함 상태가 바뀔 때마다 모양을 맞춘다
-    private final PanelToggles toggles;
     private final ActivityRail rail;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final ToolkitPanel toolkitPanel;
-    private final ToolkitSlot toolkitSlot;
     private final ToolkitController toolkit;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
     private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
@@ -275,7 +272,7 @@ final class MainWindow {
         }
         this.sidebar = new SidebarPanel(historyTree, historyManager, ui);
         sidebar.onLeave(() -> focused().focus());
-        sidebar.onCollapse(this::toggleSidebar);
+        sidebar.onCollapse(this::collapseSidebar);
         this.titleSearch = new TitleSearch(sidebar.searchField(), keys.current());
         // > 로 시작하면 명령 팔레트(#275)가 이어받는다. 폴더 글자를 치면 사이드바가 접혀 있어도 펼친다
         this.palette = new CommandPalette(
@@ -296,21 +293,13 @@ final class MainWindow {
             public void changedUpdate(DocumentEvent e) {}
         });
         this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
-        this.toggles = new PanelToggles(this::toggleSidebar, this::toggleToolkit, keys.current());
         this.rail = new ActivityRail(new Rail());
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
         sidebar.conversations(
                 new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
-        // 저장된 사이드바 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다(#180)
-        this.sidebarSlot = new SidebarSlot(sidebar.component(), motion, window.sidebar());
-        JPanel west = new JPanel(new BorderLayout());
-        west.setOpaque(false);
-        west.add(rail.component(), BorderLayout.WEST);
-        west.add(sidebarSlot.component(), BorderLayout.CENTER);
-        frame.getContentPane().add(west, BorderLayout.WEST);
-        // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 폭 · 표시 · 접기로 띄우기 전에 놓는다
+        // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 접기로 띄우기 전에 놓는다
         Objects.requireNonNull(toolkitQuery, "toolkitQuery");
         this.toolkitPanel = new ToolkitPanel(
                 toolkitQuery,
@@ -321,7 +310,7 @@ final class MainWindow {
         Coalescer.Timer timer = Coalescer.Timer.swing();
         this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
         toolkitPanel.onRefresh(toolkit::refresh);
-        toolkitPanel.onCollapse(this::toggleToolkit);
+        toolkitPanel.onCollapse(this::collapseSidebar);
         // 동작 버튼(#218): 입력은 포커스 창으로, 열기는 OS 기본 편집기로(설정 열기와 같은 방식), 복사는 클립보드로
         toolkitPanel.actions(new ToolkitCommands(
                 toolkitQuery,
@@ -333,12 +322,19 @@ final class MainWindow {
                 ui,
                 this::notify));
         sidebar.onSelect(path -> toolkit.signal(new ToolkitTarget.Signal.Selected(path)));
-        this.toolkitSlot = new ToolkitSlot(toolkitPanel.component(), motion, window.toolkit());
-        frame.getContentPane().add(toolkitSlot.component(), BorderLayout.EAST);
+        // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
+        // 바뀐다(#180)
+        this.sidebarSlot = SidebarSlot.restored(sidebar.component(), toolkitPanel.component(), motion, window);
+        JPanel west = new JPanel(new BorderLayout());
+        west.setOpaque(false);
+        west.add(rail.component(), BorderLayout.WEST);
+        west.add(sidebarSlot.component(), BorderLayout.CENTER);
+        frame.getContentPane().add(west, BorderLayout.WEST);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().addChangeListener(menuWatcher);
-        frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch, toggles.component()).menuBar());
+        frame.setJMenuBar(new TitleBar(menuBar.components(), titleSearch).menuBar());
+        TitleBar.hideWindowTitle(frame.getRootPane());
         ((JComponent) frame.getContentPane()).setBorder(TitleBar.underline());
         frame.getContentPane().add(centerArea(), BorderLayout.CENTER);
         frame.getContentPane().add(statusBar(), BorderLayout.SOUTH);
@@ -366,12 +362,10 @@ final class MainWindow {
                 frame,
                 window,
                 sidebarSlot,
-                toolkitSlot,
                 () -> ToolkitSection.ids(toolkitPanel.collapsed()),
                 windowState,
                 new Dimension(WIDTH, HEIGHT));
         toolkitPanel.onCollapsedChanged(windowTracker::toolkitChanged);
-        toolkitSlot.onResized(windowTracker::toolkitChanged);
         chromeChanged();
     }
 
@@ -477,7 +471,6 @@ final class MainWindow {
         }
         statusLeft.setToolTipText(keysTooltip(keymap));
         titleSearch.keysChanged(keymap);
-        toggles.keysChanged(keymap);
         if (!problems.isEmpty()) {
             notify(problems.stream().map(KeyProblemText::of).toList());
         }
@@ -571,15 +564,32 @@ final class MainWindow {
         }
     }
 
+    // 레일 · 단축키 · 보기 메뉴(#287): 그 화면을 사이드바에 보이고, 이미 보이면 접는다
     private void toggleSidebar() {
-        sidebarSlot.toggle();
-        windowTracker.sidebarChanged();
-        chromeChanged();
+        sidebarSlot.press(SidebarSlot.View.FOLDERS);
+        sidebarChanged();
     }
 
     private void toggleToolkit() {
-        toolkitSlot.toggle();
-        windowTracker.toolkitChanged();
+        sidebarSlot.press(SidebarSlot.View.TOOLKIT);
+        sidebarChanged();
+    }
+
+    // 패널 머리의 «
+    private void collapseSidebar() {
+        sidebarSlot.hide();
+        sidebarChanged();
+    }
+
+    private void openFolders() {
+        if (!sidebarSlot.showing(SidebarSlot.View.FOLDERS)) {
+            sidebarSlot.open(SidebarSlot.View.FOLDERS);
+            sidebarChanged();
+        }
+    }
+
+    private void sidebarChanged() {
+        windowTracker.sidebarChanged();
         chromeChanged();
     }
 
@@ -589,21 +599,17 @@ final class MainWindow {
         frame.getContentPane().revalidate();
     }
 
-    // 패널 토글 ◧ ◨ · 레일 표시를 패널 상태에 맞춘다
+    // 레일 표시를 패널 상태에 맞춘다
     private void chromeChanged() {
-        toggles.shown(sidebarSlot.shown(), toolkitSlot.shown());
-        rail.shown(sidebarSlot.shown(), toolkitSlot.shown());
+        rail.shown(sidebarSlot.showing(SidebarSlot.View.FOLDERS), sidebarSlot.showing(SidebarSlot.View.TOOLKIT));
     }
 
-    // 폴더 글자를 치면(명령 > 가 아니면) 접힌 사이드바를 펼친다 — 거른 결과가 보이게
+    // 폴더 글자를 치면(명령 > 가 아니면) 사이드바를 작업 폴더 화면으로 펼친다 — 거른 결과가 보이게(#287: 도구함 화면이었어도)
     private void folderTyped() {
         if (!closing
                 && sidebarSlot != null
-                && !FindQuery.of(sidebar.searchField().getText()).folderText().isBlank()
-                && !sidebarSlot.shown()) {
-            sidebarSlot.show();
-            windowTracker.sidebarChanged();
-            chromeChanged();
+                && !FindQuery.of(sidebar.searchField().getText()).folderText().isBlank()) {
+            openFolders();
         }
     }
 
@@ -668,8 +674,8 @@ final class MainWindow {
         return AppMenus.menus(
                 keys.current(),
                 new AppMenus.State(
-                        sidebarSlot != null && sidebarSlot.shown(),
-                        toolkitSlot != null && toolkitSlot.shown(),
+                        sidebarSlot != null && sidebarSlot.showing(SidebarSlot.View.FOLDERS),
+                        sidebarSlot != null && sidebarSlot.showing(SidebarSlot.View.TOOLKIT),
                         statusBar.isVisible(),
                         settingsFile.current().appearance().theme()));
     }
@@ -795,14 +801,12 @@ final class MainWindow {
         }
     }
 
-    // Ctrl+Shift+F 와 제목 표시줄 검색 상자(#255): 사이드바를 보이고 그 검색 칸으로 포커스 · 친 글자를 넘긴다
+    // Ctrl+Shift+F 와 제목 표시줄 검색 상자(#255): 사이드바에 작업 폴더를 보이고 그 검색 칸으로 포커스 · 친 글자를 넘긴다
     private void searchFromTitle(String typed) {
         if (closing) {
             return;
         }
-        sidebarSlot.show();
-        windowTracker.sidebarChanged();
-        chromeChanged();
+        openFolders();
         titleSearch.expand();
         sidebar.searchFor(typed);
     }

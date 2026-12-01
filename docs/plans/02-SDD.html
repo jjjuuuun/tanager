@@ -506,7 +506,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd></td><td><kbd>{</kbd> <kbd>}</kbd></td></tr>
 <tr><td>새 탭 / 탭 전환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>1…9</kbd></td><td><kbd>c</kbd> / <kbd>n</kbd> <kbd>p</kbd> <kbd>0…9</kbd></td></tr>
 <tr><td>새 창 (프로파일 선택)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>—</td></tr>
-<tr><td>사이드바 / 도구함 토글</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td><td>—</td></tr>
+<tr><td>사이드바에 작업 폴더 / 도구함 보이기(보이는 화면이면 접기, ADR-0006 개정 #287)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td><td>—</td></tr>
 <tr><td>폴더 찾기 (제목 표시줄 가운데 찾기 상자, #255 · 창 구성 A — 사이드바에는 찾기 칸이 없다)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></td><td>—</td></tr>
 <tr><td>명령 팔레트 (찾기 상자를 <code>&gt;</code> 를 넣은 채 연다, #275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td><kbd>:</kbd></td></tr>
 <tr><td>폴더에서 열기… (가운데 찾기 상자로 가서 고른 폴더를 연다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> ✱</td><td>—</td></tr>
@@ -528,8 +528,8 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td><code>pane.swapLeft</code> · <code>pane.swapRight</code> (<code>pane.swapUp</code> · <code>pane.swapDown</code>)</td><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (위아래는 기본 키 없음, 메뉴 전용)</td></tr>
 <tr><td><code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code></td><td>새 탭 · 다음 · 이전 탭(#181)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td></tr>
 <tr><td><code>tab.select1</code> … <code>tab.select9</code> · <code>tab.select10</code></td><td>번호로 탭 고르기(#181). 10 번째 탭은 기본 키가 없고 prefix 모드의 <kbd>0</kbd> 이 부른다</td><td><kbd>Ctrl</kbd>+<kbd>1…9</kbd> · —(prefix <kbd>0</kbd>)</td></tr>
-<tr><td><code>sidebar.toggle</code> · <code>tree.search</code></td><td>사이드바 토글 · 폴더 찾기(제목 표시줄 가운데 찾기 상자로 포커스. id 는 그대로)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> · <kbd>F</kbd></td></tr>
-<tr><td><code>toolkit.toggle</code></td><td>도구함 패널 보이기 · 숨기기(#217). 패널 안의 찾기 칸(창 구성 A 에서 "거르기" → "찾기")은 패널에 포커스가 있을 때 <kbd>Ctrl</kbd>+<kbd>F</kbd>(재정의 대상 아님)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td></tr>
+<tr><td><code>sidebar.toggle</code> · <code>tree.search</code></td><td>사이드바에 작업 폴더 보이기 · 접기(#287) · 폴더 찾기(제목 표시줄 가운데 찾기 상자로 포커스. id 는 그대로)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> · <kbd>F</kbd></td></tr>
+<tr><td><code>toolkit.toggle</code></td><td>사이드바에 도구함 보이기 · 접기(#217 · #287 — 오른쪽 패널 대신 왼쪽 사이드바 자리). 패널 안의 찾기 칸(창 구성 A 에서 "거르기" → "찾기")은 패널에 포커스가 있을 때 <kbd>Ctrl</kbd>+<kbd>F</kbd>(재정의 대상 아님)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td></tr>
 <tr><td><code>settings.open</code></td><td>설정 <b>창</b> 열기(#274, 이미 열려 있으면 앞으로). 레일 ⚙ 메뉴 · 파일 메뉴의 "설정"도 같다. <b>뜻이 바뀐다</b> — #274 전까지는 설정 파일을 OS 기본 편집기로 열었다(FR-CFG-03). id 와 키는 그대로라 재정의는 깨지지 않는다</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td></tr>
 <tr><td><code>settings.openJson</code></td><td>설정 파일(config.json)을 OS 기본 편집기로 열기 — 예전 <code>settings.open</code> 의 동작(#274). 설정 창 왼쪽 아래 링크 · 레일 ⚙ 메뉴 · 파일 메뉴의 "설정 파일 열기 (JSON)"도 같다</td><td>없음</td></tr>
 <tr><td><code>shell.choose</code></td><td>셸 고르기 팝업(#270): 새 탭에 · 오른쪽에 · 아래에 ▸ 셸, 다른 셸로 다시 열기 ▸, 기본 셸로 지정 ▸. 대상은 포커스 창이다. 창 머리줄 우클릭 메뉴에도 같은 항목이 있다</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td></tr>

@@ -87,7 +87,7 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("보기: 사이드바 · 도구함 · 상태줄 켜고 끄기(✓) │ 테마 ▸ · 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트")
+    @DisplayName("보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 상태줄 켜고 끄기(✓) │ 테마 ▸ · 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트")
     void viewMenu() {
         // when
         AppMenus.Menu view =
@@ -96,7 +96,7 @@ class AppMenusTest {
         // then
         assertThat(lines(view.entries()))
                 .containsExactly(
-                        "사이드바 Ctrl+Shift+E ✓",
+                        "작업 폴더 Ctrl+Shift+E ✓",
                         "도구함 Ctrl+Shift+K ☐",
                         "상태줄 ✓",
                         "─",

@@ -547,6 +547,9 @@ public final class TabBar {
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+                // 불투명이라 Swing 은 뒤를 칠하지 않는다 — 비워 두면 + · ▾ (투명 버튼) 자리에 다른 화면 조각이 비친다(#287)
+                g2.setColor(getBackground());
+                g2.fillRect(0, 0, getWidth(), getHeight());
                 TabStrip.Row row = row();
                 paintPlusTarget(g2, row);
                 g2.clipRect(row.viewportX(), 0, row.viewportWidth(), getHeight());

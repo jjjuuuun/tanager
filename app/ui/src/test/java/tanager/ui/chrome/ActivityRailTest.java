@@ -11,14 +11,13 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import tanager.ui.keys.Keymap;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 왼쪽 레일 48 과 제목 표시줄의 패널 토글 ◧ ◨(#273, ADR-0006 개정 창 구성 A "활동 레일" · "패널 토글"). 레일 아이콘 · 토글 · 단축키 · 보기 메뉴가
- * 같은 동작을 부르고, 켜짐 표시는 패널 상태를 따른다.
+ * 왼쪽 레일 48(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287). 레일 아이콘 · 단축키 · 보기 메뉴가 같은 동작을 부르고, 켜짐 표시는 사이드바가
+ * 보이는 화면을 따른다.
  */
 class ActivityRailTest {
     private final List<String> calls = new ArrayList<>();
@@ -85,27 +84,5 @@ class ActivityRailTest {
         // then
         assertThat(rail.foldersButton().isSelected()).isTrue();
         assertThat(rail.toolkitButton().isSelected()).isFalse();
-    }
-
-    @Test
-    @DisplayName("패널 토글 ◧ ◨: 누르면 그 패널을 접고 펴며, 켜짐 · 꺼짐에 따라 모양과 툴팁이 바뀐다")
-    void panelTogglesFollowState() {
-        // given
-        PanelToggles toggles =
-                new PanelToggles(() -> calls.add("sidebar"), () -> calls.add("toolkit"), Keymap.defaults());
-
-        // when
-        toggles.shown(true, false);
-        toggles.sidebarButton().doClick();
-        toggles.toolkitButton().doClick();
-
-        // then
-        assertThat(calls).containsExactly("sidebar", "toolkit");
-        assertThat(toggles.sidebarButton().isSelected()).isTrue();
-        assertThat(toggles.toolkitButton().isSelected()).isFalse();
-        assertThat(toggles.sidebarButton().getToolTipText()).isEqualTo("사이드바 숨기기 (Ctrl+Shift+E)");
-        assertThat(toggles.toolkitButton().getToolTipText()).isEqualTo("도구함 보이기 (Ctrl+Shift+K)");
-        assertThat(toggles.component().getPreferredSize().width).isEqualTo(28 + 4 + 28);
-        assertThat(toggles.sidebarButton().isFocusable()).isFalse();
     }
 }
