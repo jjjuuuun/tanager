@@ -424,6 +424,10 @@ public final class SettingsPanel {
         return List.copyOf(rows.keySet());
     }
 
+    List<FieldRow> shownRows() {
+        return List.copyOf(rows.values());
+    }
+
     String footerText() {
         return CHECK + " " + status.getText();
     }
