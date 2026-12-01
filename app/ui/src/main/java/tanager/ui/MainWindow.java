@@ -136,8 +136,8 @@ import tanager.ui.toolkit.ToolkitSection;
 import tanager.ui.toolkit.ToolkitTarget;
 
 /**
- * 메인 창(창 구성 A, #273): 제목 표시줄(로고 · 메뉴 · 가운데 찾기 · 패널 토글) · 왼쪽 레일 · 사이드바 · 탭 줄 · 분할한 터미널 창들(#89) · 도구함
- * 패널(#217) · 상태줄. EDT 에서만 만진다.
+ * 메인 창(창 구성 A, #273 · #287): 제목 표시줄(로고 · 메뉴 · 가운데 찾기) · 왼쪽 레일 · 사이드바(작업 폴더 · 도구함(#217)을 한 자리에서 바꿔 보인다)
+ * · 탭 줄 · 분할한 터미널 창들(#89) 또는 빈 화면(#291) · 상태줄. EDT 에서만 만진다.
  *
  * <p>앱 종료 순서(ADR-0011): 셸 닫기(기동 중이면 기동이 끝난 뒤) → 창 dispose(바로 사라진다) → 비데몬 스레드가 앱 종료 훅(남은 명령 처리 ·
  * 미저장 이력 저장 최대 2초)을 데몬 스레드에서 돌리고 기한까지만 기다림 → 셸 종료 대기 → {@code System.exit(0)}. 훅과 셸 대기는 닫은 때부터 4초 안에 끝내고, 훅이
@@ -198,7 +198,7 @@ final class MainWindow {
     private final AppMenuBar menuBar;
     private MenuKeys menuKeys = MenuKeys.idle();
     private final ChangeListener menuWatcher = e -> menuSelectionChanged();
-    // 패널 토글 ◧ ◨ · 왼쪽 레일(#273). 사이드바 · 도구함 상태가 바뀔 때마다 모양을 맞춘다
+    // 왼쪽 레일(#273 · #287): 사이드바에 보이는 화면(작업 폴더 · 도구함)을 표시한다. 사이드바 상태가 바뀔 때마다 모양을 맞춘다
     private final ActivityRail rail;
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;

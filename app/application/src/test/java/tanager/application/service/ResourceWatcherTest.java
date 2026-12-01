@@ -268,6 +268,25 @@ class ResourceWatcherTest {
     }
 
     @Test
+    @DisplayName("wsl() 을 부른 주기의 보고만 WSL 을 새로 쟀다고 알리고, 마지막 값을 다시 쓴 주기는 아니다 — 상태줄 그래프가 새 값만 쌓게")
+    void reportsWhetherWslIsFresh() {
+        // given: 주기 1초
+        settingsChanged(m -> withInterval(m, 1));
+        focusedRunning(UBUNTU_BASH, path(UBUNTU, "/home/u"));
+        subscribe();
+
+        // when: 0 · 1 · 2 · 3 · 4 · 5초
+        tick(Duration.ofSeconds(5));
+
+        // then: 0초와 5초만 새로 잰다
+        assertThat(reports)
+                .extracting(ResourceReport::wslFresh)
+                .containsExactly(true, false, false, false, false, true);
+        assertThat(reports).allSatisfy(r -> assertThat(r.sample().wsl()).isPresent());
+        assertThat(probe.wslCalls()).hasSize(2);
+    }
+
+    @Test
     @DisplayName("wsl() 이 시간 초과면 report 의 wsl 은 비고 이유가 있으며, 다음 시도는 5초 뒤다")
     void timeoutReportsReasonAndRetriesAfterFiveSeconds() {
         // given: 주기 1초

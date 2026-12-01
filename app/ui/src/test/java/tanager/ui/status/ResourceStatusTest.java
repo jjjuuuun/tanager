@@ -567,6 +567,29 @@ class ResourceStatusTest {
     }
 
     @Test
+    @DisplayName("다시 쓴(새로 재지 않은) WSL 값은 WSL 그래프에 쌓지 않는다 — 호스트 그래프는 보고마다 쌓인다")
+    void reusedWslValueDoesNotStack() {
+        onEdt(() -> {
+            // given
+            status.show(ResourceTextTest.full());
+
+            // when: 다음 두 주기는 WSL 을 새로 재지 않고 앞 값을 다시 쓴다
+            ResourceReport full = ResourceTextTest.full();
+            ResourceReport reused = new ResourceReport(
+                    full.sample(), full.levels(), full.items(), full.wslUnavailable(), full.thresholds(), false);
+            status.show(reused);
+            status.show(reused);
+
+            // then
+            assertThat(visibleTexts()).contains("CPU 12%", "메모리 3.2/16.0 GB");
+            assertThat(graph(item("CPU 12%")).trend().values()).containsExactly(0.12);
+            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
+            assertThat(graph(item("CPU 23%")).trend().values()).hasSize(3);
+            return null;
+        });
+    }
+
+    @Test
     @DisplayName("실제 수집기: 항목을 누르면 SystemTools 가 열고, 메뉴로 모두 끄면 수집이 멈춘다")
     void withWatcher() {
         // given

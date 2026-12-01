@@ -52,7 +52,8 @@ import tanager.domain.shared.Result;
  * 설정은 {@link StateActor#snapshot()} 과 {@code SettingsChanged} 로만 읽는다.
  *
  * <p>WSL 은 실행 중인 WSL 세션이 하나라도 있을 때만, {@value #WSL_GAP_SECONDS}초 이상 간격으로 잰다 — 세션이 없을 때 wsl.exe 를 부르면
- * 멈춘 VM 이 깨어난다(FR-MON-02 · NFR-10 · R9). 그 사이 주기는 마지막 결과(값 또는 실패 이유)를 쓴다. 잴 배포판은 포커스 창의 배포판, 포커스 창이
+ * 멈춘 VM 이 깨어난다(FR-MON-02 · NFR-10 · R9). 그 사이 주기는 마지막 결과(값 또는 실패 이유)를 쓰고 보고에 새로 잰 값이 아니라고 적는다
+ * ({@link ResourceReport#wslFresh()}). 잴 배포판은 포커스 창의 배포판, 포커스 창이
  * WSL 이 아니면 마지막으로 포커스한 배포판, 그것도 없으면 이름 순 첫 배포판이다 — 상태줄의 WSL 줄은 WSL 창이 열려 있는 동안 보인다(#286).
  *
  * <p>상태는 모두 {@link #monitor} 로 지킨다. 구독 · 항목 토글(EDT) · 설정 이벤트(actor 스레드) · 예약(스케줄러 스레드) · 표본(I/O 스레드)이
@@ -89,8 +90,9 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
     private Optional<WslResult> lastWsl = Optional.empty();
     private Optional<String> lastFocusedDistro = Optional.empty();
 
-    /** 판정 전의 표본 하나. */
-    private record Measured(ResourceSample sample, Set<MonitorItem> items, Optional<ProbeError> wslUnavailable) {}
+    /** 판정 전의 표본 하나. {@code wslFresh} 는 WSL 을 이번 주기에 새로 쟀는가. */
+    private record Measured(
+            ResourceSample sample, Set<MonitorItem> items, Optional<ProbeError> wslUnavailable, boolean wslFresh) {}
 
     /** 배포판 하나의 마지막 WSL 결과. */
     private record WslResult(String distro, Result<WslUsage, ProbeError> result) {}
@@ -311,7 +313,7 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
         Optional<WslUsage> wslUsage = wsl.flatMap(Result::value);
         Optional<ProbeError> wslError = wsl.flatMap(Result::error);
         ResourceSample sample = ResourceSample.of(plan.at(), host, disk, wslUsage);
-        return Optional.of(new Measured(sample, plan.items(), wslError));
+        return Optional.of(new Measured(sample, plan.items(), wslError, plan.queryWsl()));
     }
 
     // 포커스 창이 없거나 경로를 몰라도 부른다 — 어느 디스크를 잴지는 probe 가 정한다(#290)
@@ -355,7 +357,13 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
         Thresholds thresholds = thresholds();
         window = window.push(measured.sample().cpuLoad(), thresholds.cpuSamplesNeeded(interval));
         ResourceLevels levels = ResourceLevels.of(measured.sample(), window, thresholds, interval);
-        return new ResourceReport(measured.sample(), levels, measured.items(), measured.wslUnavailable(), thresholds);
+        return new ResourceReport(
+                measured.sample(),
+                levels,
+                measured.items(),
+                measured.wslUnavailable(),
+                thresholds,
+                measured.wslFresh());
     }
 
     private void deliver(ResourceReport report) {

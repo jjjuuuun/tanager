@@ -68,7 +68,9 @@ public final class ResourceStatus {
     private Optional<ResourceReport> last = Optional.empty();
     // 메뉴로 끄고 켠 것. 그 전에 잰 보고가 늦게 와도 되살리지 않게, 보고의 항목이 같아질 때까지 보고보다 앞선다
     private final Map<MonitorItem, Boolean> pending = new EnumMap<>(MonitorItem.class);
-    // 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다. WSL(CPU · VM 메모리)은 배포판이 바뀌면 새로 쌓는다
+    // 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다. WSL(CPU · VM 메모리)은 새로 잰 보고에서만 쌓고
+    // (그 사이 보고는 앞 값을 다시 쓴다 — 쌓으면 계단이 된다), 배포판이 바뀌면 새로 쌓는다. 그래서 60개가 호스트는 기본 주기 2초로 2분, WSL 은
+    // 5초 넘는 간격(주기 2초면 6초)으로 6분쯤이다
     private final Map<Slot, UsageTrend> trends = new EnumMap<>(Slot.class);
     private Optional<String> trendDistro = Optional.empty();
     // 보고에 있는 자리(끈 항목 · 표본에 없는 항목 제외). 폭 맞추기 전
@@ -138,10 +140,12 @@ public final class ResourceStatus {
             trendDistro = distro;
         }
         boolean wslShown = shown.contains(MonitorItem.WSL);
-        report.sample().wsl().ifPresent(w -> {
-            w.cpuLoad().ifPresent(load -> record(Slot.WSL_CPU, wslShown, load));
-            record(Slot.WSL_MEMORY, wslShown, w.vmMemory().ratio());
-        });
+        if (report.wslFresh() || !wslShown) {
+            report.sample().wsl().ifPresent(w -> {
+                w.cpuLoad().ifPresent(load -> record(Slot.WSL_CPU, wslShown, load));
+                record(Slot.WSL_MEMORY, wslShown, w.vmMemory().ratio());
+            });
+        }
         render();
     }
 
@@ -203,7 +207,8 @@ public final class ResourceStatus {
                                 report.levels(),
                                 effectiveItems(),
                                 report.wslUnavailable(),
-                                report.thresholds()),
+                                report.thresholds(),
+                                report.wslFresh()),
                         locale,
                         zone))
                 .orElse(List.of());

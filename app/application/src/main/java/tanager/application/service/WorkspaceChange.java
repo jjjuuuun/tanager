@@ -7,7 +7,6 @@ import tanager.application.port.in.AppEvent;
 import tanager.application.state.AppState;
 import tanager.application.state.Command;
 import tanager.application.state.Transition;
-import tanager.domain.session.LiveSession;
 import tanager.domain.session.LiveSessions;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
@@ -60,22 +59,36 @@ final class WorkspaceChange {
     }
 
     /**
-     * 마지막 창 {@code pane} 을 닫았다(#291) — 앱은 켜진 채 빈 화면이 된다. 작업 공간은 그 창 하나를 그대로 두되 명세에 뜬 셸과 셸이 알린 마지막 경로를
-     * 덮어(저장 값과 같게) 다음 시작이 그 창으로 하게 하고, 세션은 뺀다. 이미 빈 화면이면 아무것도 바꾸지 않는다.
+     * 마지막 탭(창 {@code pane} 이 포커스)이나 마지막 창 {@code pane} 을 닫았다(#291) — 앱은 켜진 채 빈 화면이 된다. 작업 공간은 {@code pane}
+     * 하나로 줄이되(분할된 마지막 탭이면 나머지 창을 닫는다) 명세에 뜬 셸과 셸이 알린 마지막 경로를 덮어(저장 값과 같게) 다음 시작이 그 창으로 하게
+     * 하고, 작업 공간 모든 창의 세션은 뺀다 — UI 는 {@code LastPaneClosed} 에 화면의 모든 셸을 닫는다. 이미 빈 화면이면 아무것도 바꾸지 않는다.
      */
     static <R> Transition<R> vacate(AppState current, PaneId pane, R reply) {
         if (current.vacated().isPresent()) {
             return new Transition<>(current, List.of(), reply);
         }
-        Workspace kept = WorkspaceSnapshot.capture(current.workspace(), current.sessions(), current.window())
+        Workspace kept = WorkspaceSnapshot.capture(
+                        soleOf(current.workspace(), pane), current.sessions(), current.window())
                 .workspace();
-        Optional<LiveSession> live =
-                Optional.ofNullable(current.sessions().byPane().get(pane));
-        LiveSessions sessions = current.sessions().removed(pane);
+        LiveSessions sessions = current.sessions();
+        for (PaneId each : current.workspace().specs().keySet()) {
+            sessions = sessions.removed(each);
+        }
         AppState next = current.withWorkspace(kept).withSessions(sessions).withVacated(Optional.of(pane));
-        List<AppEvent> events = live.isPresent()
-                ? List.of(new AppEvent.LastPaneClosed(), new AppEvent.SessionsChanged(sessions))
-                : List.<AppEvent>of(new AppEvent.LastPaneClosed());
+        List<AppEvent> events = sessions.equals(current.sessions())
+                ? List.<AppEvent>of(new AppEvent.LastPaneClosed())
+                : List.of(new AppEvent.LastPaneClosed(), new AppEvent.SessionsChanged(sessions));
         return new Transition<>(next, events, reply);
+    }
+
+    // pane 만 남긴 작업 공간. 탭이 하나일 때만 부르므로 다른 창 닫기는 늘 된다(탭의 유일한 창이 아니다)
+    private static Workspace soleOf(Workspace workspace, PaneId pane) {
+        Workspace sole = workspace;
+        for (PaneId other : workspace.specs().keySet()) {
+            if (!other.equals(pane)) {
+                sole = sole.close(other).value().orElseThrow();
+            }
+        }
+        return sole;
     }
 }

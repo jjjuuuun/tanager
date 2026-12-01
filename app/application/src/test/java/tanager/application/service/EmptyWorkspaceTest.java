@@ -27,6 +27,7 @@ import tanager.domain.history.WslMount;
 import tanager.domain.layout.Direction;
 import tanager.domain.layout.LayoutError;
 import tanager.domain.layout.LayoutNode;
+import tanager.domain.layout.Orientation;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
 import tanager.domain.session.ProfileId;
@@ -57,6 +58,7 @@ class EmptyWorkspaceTest {
             IntegrationMode.NONE);
     private static final PaneId P1 = new PaneId("p1");
     private static final PaneId P2 = new PaneId("p2");
+    private static final PaneId P3 = new PaneId("p3");
     private static final TabId T1 = new TabId("t1");
     private static final TabId T2 = new TabId("t2");
     private static final WorkspacePath A =
@@ -291,5 +293,125 @@ class EmptyWorkspaceTest {
         assertThat(error).isEqualTo(new TabError.LastTab(T1));
         assertThat(events).containsExactly(new AppEvent.LastPaneClosed());
         assertThat(current().vacated()).contains(P1);
+    }
+
+    @Test
+    @DisplayName("창 2개로 나뉜 마지막 탭을 닫으면(탭 × · 가운데 클릭) 두 세션이 빠지고 포커스 창 하나만 남긴 빈 화면이 된다")
+    void closingSplitLastTabEmpties() {
+        // given: p1 은 B, 나눠 생긴 p2(포커스)는 A 에서 cmd 가 돈다
+        runningIn(P1, B);
+        ok(panes.split(Orientation.ROW));
+        runningIn(P2, A);
+        events.clear();
+
+        // when
+        TabError error = err(panes.close(T1));
+
+        // then
+        AppState after = current();
+        assertThat(error).isEqualTo(new TabError.LastTab(T1));
+        assertThat(after.vacated()).contains(P2);
+        assertThat(after.workspace().tabs()).hasSize(1);
+        assertThat(after.workspace().tab().root()).isEqualTo(new LayoutNode.Leaf(P2));
+        assertThat(after.workspace().tab().focused()).isEqualTo(P2);
+        assertThat(after.workspace().specs())
+                .containsExactly(Map.entry(P2, new PaneSpec(P2, Optional.of(CMD.id()), Optional.of(A))));
+        assertThat(after.sessions().byPane()).isEmpty();
+        assertThat(events)
+                .containsExactly(new AppEvent.LastPaneClosed(), new AppEvent.SessionsChanged(after.sessions()));
+    }
+
+    @Test
+    @DisplayName("창 3개인 마지막 탭을 닫아도 세 세션이 모두 빠지고 포커스 창 p1 하나가 비운 자리다 — 다음 시작은 그 셸 · 경로로")
+    void closingThreePaneLastTabEmpties() {
+        // given: p1 · p2 · p3 에 셸이 돌고 포커스는 p1
+        runningIn(P1, B);
+        ok(panes.split(Orientation.ROW));
+        runningIn(P2, A);
+        ok(panes.split(Orientation.COLUMN));
+        runningIn(P3, A);
+        ok(panes.focus(P1));
+        events.clear();
+
+        // when
+        err(panes.close(T1));
+
+        // then
+        AppState after = current();
+        assertThat(after.vacated()).contains(P1);
+        assertThat(after.workspace().tab().root()).isEqualTo(new LayoutNode.Leaf(P1));
+        assertThat(after.workspace().specs()).containsOnlyKeys(P1);
+        assertThat(after.sessions().byPane()).isEmpty();
+        assertThat(WorkspaceSnapshot.capture(after.workspace(), after.sessions(), after.window())
+                        .workspace()
+                        .spec(P1))
+                .contains(new PaneSpec(P1, Optional.of(CMD.id()), Optional.of(B)));
+        assertThat(events)
+                .containsExactly(new AppEvent.LastPaneClosed(), new AppEvent.SessionsChanged(after.sessions()));
+    }
+
+    @Test
+    @DisplayName("분할된 마지막 탭을 닫아 빈 화면이 된 뒤 폴더를 열면 새 창 하나만 남는다")
+    void openingAfterClosingSplitLastTabFills() {
+        // given
+        configure(OpenPlacement.RIGHT);
+        ok(panes.split(Orientation.ROW));
+        err(panes.close(T1));
+        events.clear();
+
+        // when
+        PaneSpec spec = ok(panes.open(A, Optional.empty(), Optional.empty()));
+
+        // then
+        assertThat(current().workspace().specs()).containsOnlyKeys(spec.pane());
+        assertThat(current().vacated()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("마지막 탭의 마지막이 아닌 창을 닫으면 그 창만 닫히고, 남은 창까지 닫으면 빈 화면이다")
+    void closingPanesOfLastTabOneByOne() {
+        // given
+        runningIn(P1, B);
+        ok(panes.split(Orientation.ROW));
+        runningIn(P2, A);
+        events.clear();
+
+        // when
+        Workspace afterFirst = ok(panes.close(P2));
+
+        // then
+        assertThat(afterFirst.specs()).containsOnlyKeys(P1);
+        assertThat(current().vacated()).isEmpty();
+        assertThat(current().sessions().byPane()).containsOnlyKeys(P1);
+
+        // when
+        LayoutError error = err(panes.close(P1));
+
+        // then
+        assertThat(error).isEqualTo(new LayoutError.LastPane(P1));
+        assertThat(current().vacated()).contains(P1);
+        assertThat(current().sessions().byPane()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("셸이 끝난 창들을 하나씩 닫아(끝난 창의 Esc) 0 이 되면 빈 화면이고 끝난 세션도 빠진다")
+    void closingExitedPanesOneByOne() {
+        // given: 두 창의 셸이 모두 끝났다
+        runningIn(P1, B);
+        ok(panes.split(Orientation.ROW));
+        runningIn(P2, A);
+        state.submit(current -> new Transition<>(
+                        current.withSessions(current.sessions().exited(P1, 0).exited(P2, 0)), List.of(), true))
+                .toCompletableFuture()
+                .join();
+
+        // when
+        ok(panes.close(P2));
+        err(panes.close(P1));
+
+        // then
+        assertThat(current().vacated()).contains(P1);
+        assertThat(current().workspace().specs()).containsOnlyKeys(P1);
+        assertThat(current().sessions().byPane()).isEmpty();
     }
 }

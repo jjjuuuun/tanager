@@ -1,7 +1,6 @@
 package tanager.platform.windows;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.within;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -12,6 +11,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.out.ProbeError;
+import tanager.application.state.FakeClock;
 import tanager.domain.history.OsFamily;
 import tanager.domain.history.PathTranslator;
 import tanager.domain.history.ShellEnvironment;
@@ -29,6 +29,7 @@ class WindowsResourceProbeTest {
     private static final Duration ONE_SECOND = Duration.ofSeconds(1);
 
     private final List<String> diskRoots = new ArrayList<>();
+    private final FakeClock clock = FakeClock.atEpoch();
 
     private WindowsResourceProbe probe(CommandRunner runner) {
         return probe(runner, "C:\\");
@@ -43,7 +44,8 @@ class WindowsResourceProbeTest {
                 },
                 runner,
                 (from, to) -> PathTranslator.translate(from, to, WslMount.DEFAULT),
-                systemRoot);
+                systemRoot,
+                clock);
     }
 
     private static WorkspacePath path(ShellEnvironment env, String raw) {
@@ -150,7 +152,7 @@ class WindowsResourceProbeTest {
     }
 
     @Test
-    @DisplayName("WSL CPU 는 같은 배포판 앞 표본과의 틱 차이다 — wsl.exe 는 표본마다 한 번이다(#295)")
+    @DisplayName("WSL CPU 는 앞 표본과의 틱 차이다 — wsl.exe 는 표본마다 한 번이다(#295)")
     void wslCpuFromTickDifference() {
         // given
         FakeCommandRunner runner = new FakeCommandRunner(exited(stat(100, 900)), exited(stat(400, 1_600)));
@@ -169,8 +171,8 @@ class WindowsResourceProbeTest {
     }
 
     @Test
-    @DisplayName("배포판마다 따로 기억한다 — 다른 배포판의 첫 표본은 CPU 가 없다")
-    void wslCpuPerDistro() {
+    @DisplayName("/proc/stat 은 VM 전체 값이라 배포판이 바뀌어도 VM 하나의 앞 표본과 비교한다")
+    void wslCpuPerVm() {
         // given
         FakeCommandRunner runner =
                 new FakeCommandRunner(exited(stat(100, 900)), exited(stat(400, 1_600)), exited(stat(500, 1_700)));
@@ -181,11 +183,37 @@ class WindowsResourceProbeTest {
         var debian = probe.wsl("Debian", ONE_SECOND);
         var ubuntu = probe.wsl("Ubuntu", ONE_SECOND);
 
-        // then: Ubuntu 는 (100,900) → (500,1700): 1200 틱 중 400
+        // then: Debian 은 (100,900) → (400,1600): 1000 틱 중 300, Ubuntu 는 (400,1600) → (500,1700): 200 틱 중 100
         assertThat(debian.value())
-                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).contains(0.3));
         assertThat(ubuntu.value())
-                .hasValueSatisfying(w -> assertThat(w.cpuLoad().orElseThrow()).isCloseTo(1.0 / 3, within(1e-9)));
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).contains(0.5));
+    }
+
+    @Test
+    @DisplayName("앞 표본이 30초보다 오래됐으면 버리고 CPU 를 비운다 — 다음 표본부터 다시 잰다. 30초까지는 쓴다")
+    void wslCpuDropsStaleTicks() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(
+                exited(stat(100, 900)), exited(stat(400, 1_600)), exited(stat(500, 1_700)), exited(stat(600, 1_800)));
+        WindowsResourceProbe probe = probe(runner);
+        probe.wsl("Ubuntu", ONE_SECOND);
+
+        // when
+        clock.advance(Duration.ofSeconds(31));
+        var stale = probe.wsl("Ubuntu", ONE_SECOND);
+        clock.advance(Duration.ofSeconds(30));
+        var limit = probe.wsl("Ubuntu", ONE_SECOND);
+        clock.advance(Duration.ofSeconds(5));
+        var fresh = probe.wsl("Ubuntu", ONE_SECOND);
+
+        // then
+        assertThat(stale.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).isEmpty());
+        assertThat(limit.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).contains(0.5));
+        assertThat(fresh.value())
+                .hasValueSatisfying(w -> assertThat(w.cpuLoad()).contains(0.5));
     }
 
     @Test
