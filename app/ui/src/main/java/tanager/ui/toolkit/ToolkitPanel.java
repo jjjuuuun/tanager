@@ -55,6 +55,7 @@ import tanager.domain.toolkit.ToolkitView;
 import tanager.domain.toolkit.ToolkitWarning;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
@@ -527,7 +528,8 @@ public final class ToolkitPanel {
     }
 
     private static String tooltip(ToolkitItem item) {
-        return item.description().map(d -> item.name() + " — " + d).orElse(item.name());
+        // 설명이 길면(스킬 설명은 수백 자) 한 줄 툴팁이 화면 밖까지 늘어난다 — 기준 폭에서 낱말 사이로 줄을 바꾼다(#306)
+        return Html.tooltip(item.description().map(d -> item.name() + " — " + d).orElse(item.name()));
     }
 
     private JComponent noMatchRow() {

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -129,5 +130,27 @@ class SidebarTextTest {
         assertThat(SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN))
                 .contains("(제목 없음)")
                 .contains("abc");
+    }
+
+    @Test
+    @DisplayName("긴 요약은 낱말 사이에서만 줄을 바꾼다 — 한글 낱말을 글자마다 끊지 않는다(#306)")
+    void longSummaryBreaksBetweenWords() {
+        // given
+        String summary = "로그인 화면의 비밀번호 칸 오류 문구가 박스 밖으로 넘치는 문제를 고치고 테스트까지 추가하기";
+        PastConversation talk = new PastConversation(
+                VisitSource.CLAUDE_CODE,
+                new ConversationId("abc"),
+                wsl("/home/me/a"),
+                Optional.of(summary),
+                Instant.parse("2026-11-25T00:41:00Z"));
+
+        // when
+        String tooltip = SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN);
+
+        // then 요약 부분의 줄을 공백으로 다시 이으면 원래 요약이다
+        String[] lines = tooltip.substring("<html>".length()).split("<br>");
+        assertThat(tooltip).doesNotContain("width");
+        assertThat(lines.length).isGreaterThan(3);
+        assertThat(String.join(" ", Arrays.copyOf(lines, lines.length - 2))).isEqualTo(summary);
     }
 }

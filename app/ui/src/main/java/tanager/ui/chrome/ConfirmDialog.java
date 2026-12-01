@@ -26,22 +26,16 @@ import javax.swing.UIManager;
 import javax.swing.border.EmptyBorder;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
+import tanager.ui.theme.Spacing;
 
 /**
  * 앱 안의 확인 대화 상자(#302): 끝내기 · 기록 잊기 · 섹션 되돌리기. FlatLaf 의 JOptionPane 은 버튼을 오른쪽 끝에 붙이고 아이콘 · 문장은 왼쪽에 둬
  * 한쪽으로 쏠려 보였고, 부모가 사이드바 같은 안쪽 컴포넌트면 앱 창이 아니라 그 컴포넌트 가운데에 떴다. 여기서는 네 변 여백이 같고, 아이콘 + 문장 묶음과
- * 버튼 묶음을 모두 가운데 정렬하며, 늘 부모가 든 <b>창</b>의 가운데에 띄운다. EDT 에서만 쓴다.
+ * 버튼 묶음을 모두 가운데 정렬하며, 늘 부모가 든 <b>창</b>의 가운데에 띄운다. 여백 · 간격은 공통 기준({@link Spacing}, #306)이다. EDT 에서만
+ * 쓴다.
  */
 public final class ConfirmDialog {
-    /** 네 변 여백 — 고르게 같다. */
-    static final int PAD = 22;
-    /** 아이콘과 문장 사이. */
-    static final int ICON_GAP = 14;
-    /** 문장 묶음과 버튼 묶음 사이. */
-    static final int SECTION_GAP = 18;
-    /** 버튼 사이. */
-    static final int BUTTON_GAP = 10;
-    /** 문장이 이보다 넓으면 이 폭에서 줄을 바꾼다. */
+    /** 문장이 이보다 넓으면 이 폭 안에서 낱말 사이로 줄을 바꾼다. */
     static final int TEXT_WIDTH = 380;
 
     private static final String CANCEL = "tanager.confirm.cancel";
@@ -60,9 +54,9 @@ public final class ConfirmDialog {
         }
     }
 
-    private final JPanel content = new JPanel(new BorderLayout(0, SECTION_GAP));
+    private final JPanel content = new JPanel(new BorderLayout(0, Spacing.DIALOG_BUTTONS.px()));
     private final JPanel message = new JPanel(new FlowLayout(FlowLayout.CENTER, 0, 0));
-    private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, BUTTON_GAP, 0));
+    private final JPanel buttons = new JPanel(new FlowLayout(FlowLayout.CENTER, Spacing.BUTTON_GAP.px(), 0));
     private final JLabel icon = new JLabel();
     private final JLabel text = new JLabel();
     private final JButton ok = new JButton(Msg.DIALOG_OK.text());
@@ -72,11 +66,11 @@ public final class ConfirmDialog {
         Objects.requireNonNull(sentence, "sentence");
         Objects.requireNonNull(kind, "kind");
         Optional.ofNullable(UIManager.getIcon(kind.iconKey)).ifPresent(this::useIcon);
-        text.setText(sentence);
-        if (text.getPreferredSize().width > TEXT_WIDTH) {
-            // Swing 의 HTML 은 px 를 1.3 배로 그린다 — pt 가 화면 픽셀과 1:1 이다
-            text.setText("<html><div style='width:" + TEXT_WIDTH + "pt'>" + Html.escape(sentence) + "</div></html>");
-        }
+        // 낱말 사이에서만 줄을 바꾼다(#306) — <div style='width'> 는 한글을 글자마다 끊었다
+        text.setText(Html.wrapped(
+                sentence,
+                TEXT_WIDTH,
+                line -> text.getFontMetrics(text.getFont()).stringWidth(line)));
         message.setOpaque(false);
         message.add(icon);
         message.add(text);
@@ -88,14 +82,14 @@ public final class ConfirmDialog {
         buttons.setOpaque(false);
         buttons.add(ok);
         buttons.add(cancel);
-        content.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
+        content.setBorder(Spacing.dialog());
         content.add(message, BorderLayout.CENTER);
         content.add(buttons, BorderLayout.SOUTH);
     }
 
     private void useIcon(Icon image) {
         icon.setIcon(image);
-        icon.setBorder(new EmptyBorder(0, 0, 0, ICON_GAP));
+        icon.setBorder(new EmptyBorder(0, 0, 0, Spacing.ICON_GAP.px()));
     }
 
     /**
