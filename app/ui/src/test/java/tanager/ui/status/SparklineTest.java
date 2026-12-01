@@ -59,24 +59,25 @@ class SparklineTest {
     }
 
     @Test
-    @DisplayName("선 색은 보통이면 강조색, 경고면 warn 토큰이고 테마가 바뀌면 새 테마 색이다")
+    @DisplayName("선 색은 단계 색(낮음 ok · 보통 text · 높음 warn · 위험 bad)이고 테마가 바뀌면 새 테마 색이다(#295)")
     void lineColor() throws Exception {
         // given
         UsageTrend trend = UsageTrend.empty().with(0.3);
-        Sparkline normal = new Sparkline(trend, UsageLevel.NORMAL);
-        Sparkline warn = new Sparkline(trend, UsageLevel.WARN);
+        Sparkline low = new Sparkline(trend, UsageLevel.LOW);
 
         // then
-        assertThat(normal.line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
-        assertThat(warn.line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+        assertThat(low.line()).isEqualTo(ThemeColors.get(ColorToken.OK));
+        assertThat(new Sparkline(trend, UsageLevel.MODERATE).line()).isEqualTo(ThemeColors.get(ColorToken.TEXT));
+        assertThat(new Sparkline(trend, UsageLevel.HIGH).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+        assertThat(new Sparkline(trend, UsageLevel.CRITICAL).line()).isEqualTo(ThemeColors.get(ColorToken.BAD));
 
         // when: 테마 바꿈
-        java.awt.Color darkAccent = ThemeColors.get(ColorToken.ACCENT);
+        java.awt.Color darkOk = ThemeColors.get(ColorToken.OK);
         UIManager.setLookAndFeel(new SoftLightLaf());
 
         // then
-        assertThat(ThemeColors.get(ColorToken.ACCENT)).isNotEqualTo(darkAccent);
-        assertThat(normal.line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+        assertThat(ThemeColors.get(ColorToken.OK)).isNotEqualTo(darkOk);
+        assertThat(low.line()).isEqualTo(ThemeColors.get(ColorToken.OK));
     }
 
     @Test
@@ -87,7 +88,7 @@ class SparklineTest {
         for (int i = 0; i < 60; i++) {
             trend = trend.with(i % 2 == 0 ? 0.2 : 0.8);
         }
-        Sparkline sparkline = new Sparkline(trend, UsageLevel.NORMAL);
+        Sparkline sparkline = new Sparkline(trend, UsageLevel.LOW);
         BufferedImage image =
                 new BufferedImage(sparkline.getIconWidth(), sparkline.getIconHeight(), BufferedImage.TYPE_INT_ARGB);
 

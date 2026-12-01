@@ -355,7 +355,7 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
         Thresholds thresholds = thresholds();
         window = window.push(measured.sample().cpuLoad(), thresholds.cpuSamplesNeeded(interval));
         ResourceLevels levels = ResourceLevels.of(measured.sample(), window, thresholds, interval);
-        return new ResourceReport(measured.sample(), levels, measured.items(), measured.wslUnavailable());
+        return new ResourceReport(measured.sample(), levels, measured.items(), measured.wslUnavailable(), thresholds);
     }
 
     private void deliver(ResourceReport report) {

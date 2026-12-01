@@ -21,7 +21,7 @@ public record Usage(long used, long total) {
         return (double) used / total;
     }
 
-    /** 비율이 {@code threshold} 이상이면 경고다. */
+    /** 비율의 단계. 위험 경계는 {@code threshold}(#295). */
     public UsageLevel level(double threshold) {
         return UsageLevel.of(ratio(), threshold);
     }

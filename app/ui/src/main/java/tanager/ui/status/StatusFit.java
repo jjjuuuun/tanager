@@ -9,14 +9,15 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 좁은 상태줄에서 보일 자리(순수, #188 · #290). 폭이 모자라면 먼저 CPU · 메모리의 그래프를 모두 숨기고(#286), 그래도 모자라면 WSL 디스크 → Windows
- * 디스크 → WSL 묶음 전체(태그 · 메모리) → 메모리 순으로 숨긴다. CPU 는 끝까지 남긴다. 호스트 태그는 부르는 쪽이 폭에서 미리 뺀다.
+ * 좁은 상태줄에서 보일 자리(순수, #188 · #290). 폭이 모자라면 먼저 CPU · 메모리의 그래프(WSL 포함)를 모두 숨기고(#286), 그래도 모자라면 WSL
+ * 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · CPU · 메모리, #295) → 메모리 순으로 숨긴다. CPU 는 끝까지 남긴다. 호스트 태그는 부르는 쪽이
+ * 폭에서 미리 뺀다.
  */
 final class StatusFit {
     private static final List<Set<Slot>> DROP_ORDER = List.of(
             EnumSet.of(Slot.WSL_DISK),
             EnumSet.of(Slot.DISK),
-            EnumSet.of(Slot.WSL_TAG, Slot.WSL_MEMORY, Slot.WSL_DISK),
+            EnumSet.of(Slot.WSL_TAG, Slot.WSL_CPU, Slot.WSL_MEMORY, Slot.WSL_DISK),
             EnumSet.of(Slot.MEMORY));
 
     private StatusFit() {}

@@ -6,6 +6,7 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -34,7 +35,6 @@ import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.Subscription;
 import tanager.domain.history.OsFamily;
-import tanager.domain.monitor.UsageLevel;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
@@ -43,7 +43,7 @@ import tanager.ui.theme.ThemeColors;
 
 /**
  * 상태줄의 리소스 항목들(FR-MON-01 · 03 · 04, #188). 한 줄이다(#290): {@code [Windows] CPU ▁▃ 4%  메모리 ▂▃ 10.3/15.7 GB  디스크 C: 44%
- * │ [WSL Ubuntu] 메모리 ▁▂ 1.6/10.7 GB  디스크 121/1007 GB}. 호스트 태그 이름은 플랫폼이 준 OS 계열에서 오고, 호스트 항목이 하나라도 보이면
+ * │ [WSL Ubuntu] CPU ▁ 2%  메모리 ▁▂ 1.6/10.7 GB  디스크 121/1007 GB}. 값 글자 · 그래프 선은 사용률 단계 색이다({@link LevelTone}, #295). 호스트 태그 이름은 플랫폼이 준 OS 계열에서 오고, 호스트 항목이 하나라도 보이면
  * 늘 있다. WSL 묶음(구분선 · 태그 · 항목)은 WSL 값이 있을 때만 붙는다 — 수집기가 WSL 창이 열려 있을 때만 잰다. 항목은 명칭 → 그래프 → 값 순이고,
  * 항목 사이 간격은 항목 안 간격보다 넓다. 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고 켠다(그 수집도 멈춘다). 폭이 모자라면 {@link
  * StatusFit} 순서로 숨긴다. EDT 에서만 만진다 — 보고는 유스케이스가 UI 스레드로 보낸다.
@@ -68,8 +68,8 @@ public final class ResourceStatus {
     private Optional<ResourceReport> last = Optional.empty();
     // 메뉴로 끄고 켠 것. 그 전에 잰 보고가 늦게 와도 되살리지 않게, 보고의 항목이 같아질 때까지 보고보다 앞선다
     private final Map<MonitorItem, Boolean> pending = new EnumMap<>(MonitorItem.class);
-    // 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다. WSL 은 VM 메모리이고 배포판이 바뀌면 새로 쌓는다
-    private final Map<MonitorItem, UsageTrend> trends = new EnumMap<>(MonitorItem.class);
+    // 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다. WSL(CPU · VM 메모리)은 배포판이 바뀌면 새로 쌓는다
+    private final Map<Slot, UsageTrend> trends = new EnumMap<>(Slot.class);
     private Optional<String> trendDistro = Optional.empty();
     // 보고에 있는 자리(끈 항목 · 표본에 없는 항목 제외). 폭 맞추기 전
     private Set<Slot> present = EnumSet.noneOf(Slot.class);
@@ -126,30 +126,30 @@ public final class ResourceStatus {
         last = Optional.of(report);
         pending.entrySet().removeIf(entry -> report.items().contains(entry.getKey()) == entry.getValue());
         Set<MonitorItem> shown = effectiveItems();
-        record(MonitorItem.CPU, shown.contains(MonitorItem.CPU), report.sample().cpuLoad());
+        record(Slot.CPU, shown.contains(MonitorItem.CPU), report.sample().cpuLoad());
         record(
-                MonitorItem.MEMORY,
+                Slot.MEMORY,
                 shown.contains(MonitorItem.MEMORY),
                 report.sample().memory().ratio());
         Optional<String> distro = report.sample().wsl().map(w -> w.distro());
         if (!distro.equals(trendDistro)) {
-            trends.remove(MonitorItem.WSL);
+            trends.remove(Slot.WSL_CPU);
+            trends.remove(Slot.WSL_MEMORY);
             trendDistro = distro;
         }
-        report.sample()
-                .wsl()
-                .ifPresent(w -> record(
-                        MonitorItem.WSL,
-                        shown.contains(MonitorItem.WSL),
-                        w.vmMemory().ratio()));
+        boolean wslShown = shown.contains(MonitorItem.WSL);
+        report.sample().wsl().ifPresent(w -> {
+            w.cpuLoad().ifPresent(load -> record(Slot.WSL_CPU, wslShown, load));
+            record(Slot.WSL_MEMORY, wslShown, w.vmMemory().ratio());
+        });
         render();
     }
 
-    private void record(MonitorItem item, boolean shown, double ratio) {
+    private void record(Slot slot, boolean shown, double ratio) {
         if (shown) {
-            trends.put(item, trends.getOrDefault(item, UsageTrend.empty()).with(ratio));
+            trends.put(slot, trends.getOrDefault(slot, UsageTrend.empty()).with(ratio));
         } else {
-            trends.remove(item);
+            trends.remove(slot);
         }
     }
 
@@ -198,7 +198,12 @@ public final class ResourceStatus {
 
     private void render() {
         List<ItemText> items = last.map(report -> ResourceText.format(
-                        new ResourceReport(report.sample(), report.levels(), effectiveItems(), report.wslUnavailable()),
+                        new ResourceReport(
+                                report.sample(),
+                                report.levels(),
+                                effectiveItems(),
+                                report.wslUnavailable(),
+                                report.thresholds()),
                         locale,
                         zone))
                 .orElse(List.of());
@@ -329,11 +334,11 @@ public final class ResourceStatus {
             this.item = item.item();
             this.text = item.text();
             name.tint(ColorToken.MUTED);
-            value.tint(item.level() == UsageLevel.WARN ? ColorToken.WARN : ColorToken.MUTED);
+            value.tint(LevelTone.of(item.level()));
             name.setText(item.name());
             value.setText(item.value());
             graph = item.graph()
-                    ? Optional.of(new Sparkline(trends.getOrDefault(this.item, UsageTrend.empty()), item.level()))
+                    ? Optional.of(new Sparkline(trends.getOrDefault(item.slot(), UsageTrend.empty()), item.level()))
                     : Optional.empty();
             value.setIcon(graph.orElse(null));
             String tooltip = Html.lines(item.tooltip());
@@ -468,9 +473,16 @@ public final class ResourceStatus {
         }
     }
 
-    /** 호스트 묶음과 WSL 묶음 사이의 세로 구분선(border 토큰). 둘 다 보일 때만 보인다. */
+    /**
+     * 호스트 묶음과 WSL 묶음 사이의 세로 구분선. 둘 다 보일 때만 보인다. 상태줄 높이를 다 받아 그 {@value #LINE_RATIO} 배 길이의 1px 선을
+     * 가운데 긋고, 좌우에 {@value #MARGIN}px 를 둔다(#295). 색은 테마 별칭 {@value #COLOR_KEY} — border 는 상태줄 바탕 위에서 거의 보이지 않는다.
+     */
     static final class Divider extends JComponent {
-        private static final int LINE_HEIGHT = 14;
+        static final int MARGIN = 12;
+        static final double LINE_RATIO = 0.65;
+        static final String COLOR_KEY = "Tanager.status.divider";
+        // 배치 전 · 상태줄 밖에서 쓰는 높이. 실제 높이는 상태줄이 준다(getMaximumSize)
+        private static final int MIN_HEIGHT = 14;
 
         Divider() {
             setOpaque(false);
@@ -478,19 +490,35 @@ public final class ResourceStatus {
 
         @Override
         public Dimension getPreferredSize() {
-            return new Dimension(ITEM_GAP * 2 + 1, LINE_HEIGHT);
+            return new Dimension(MARGIN * 2 + 1, MIN_HEIGHT);
         }
 
         @Override
-        public Dimension getMaximumSize() {
+        public Dimension getMinimumSize() {
             return getPreferredSize();
         }
 
         @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(getPreferredSize().width, Short.MAX_VALUE);
+        }
+
+        /** 지금 크기에서 선이 차지하는 사각형. */
+        Rectangle lineBounds() {
+            int length = (int) Math.round(getHeight() * LINE_RATIO);
+            return new Rectangle(MARGIN, (getHeight() - length) / 2, 1, length);
+        }
+
+        /** 지금 테마의 선 색. */
+        Color line() {
+            return UIManager.getColor(COLOR_KEY);
+        }
+
+        @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(ThemeColors.get(ColorToken.BORDER));
-            int top = Math.max(0, (getHeight() - LINE_HEIGHT) / 2);
-            g.fillRect(ITEM_GAP, top, 1, Math.min(LINE_HEIGHT, getHeight()));
+            Rectangle line = lineBounds();
+            g.setColor(line());
+            g.fillRect(line.x, line.y, line.width, line.height);
         }
     }
 }
