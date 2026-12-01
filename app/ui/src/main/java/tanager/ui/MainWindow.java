@@ -1,6 +1,7 @@
 package tanager.ui;
 
 import java.awt.BorderLayout;
+import java.awt.CardLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Desktop;
@@ -89,6 +90,7 @@ import tanager.ui.brand.AppIcon;
 import tanager.ui.chrome.ActivityRail;
 import tanager.ui.chrome.AppMenuBar;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.EmptyView;
 import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.html.Html;
@@ -178,6 +180,14 @@ final class MainWindow {
     private final Map<PaneId, View> views = new HashMap<>();
     private Workspace workspace;
     private final LayoutView layout;
+    // 마지막 창을 닫은 뒤의 빈 화면(#291). 터미널 자리를 카드로 바꿔 보인다 — 앱은 켜진 채 셸을 골라 새로 연다
+    private final EmptyView emptyView;
+    private final CardLayout paneCards = new CardLayout();
+    private final JPanel paneSlot = new JPanel(paneCards);
+    private static final String LAYOUT_CARD = "layout";
+    private static final String EMPTY_CARD = "empty";
+    // 빈 화면인가. 작업 공간은 닫은 창 하나를 그대로 들지만(탭 ≥1) 그 창의 컨트롤러는 없다 — 새 창이 생기는 LayoutChanged 로 끝난다
+    private boolean vacant;
     // 제목 표시줄 탭(#181). 작업 공간의 탭 목록을 그리기만 하고 바꾸는 일은 유스케이스로 한다
     private final TabBar tabBar;
     // 가운데 찾기 상자(#255 · #273). 사이드바 폴더 찾기 칸을 품을 뿐 찾기 로직은 사이드바 것이다
@@ -263,6 +273,8 @@ final class MainWindow {
                 this::resizeTo,
                 new LayoutView.Drops(this::movePane, opener::openAt));
         this.tabBar = new TabBar(new Tabs(), motion);
+        this.emptyView = new EmptyView(shell -> openShell(shell, ShellChooser.Target.NEW_TAB));
+        emptyView.keysChanged(keys.current());
         // 창 머리줄을 제목 표시줄의 탭 위에 놓으면 그 탭으로 옮긴다(FR-LAY-12)
         layout.dropOutside(new TabDrop());
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
@@ -271,14 +283,14 @@ final class MainWindow {
             rememberStartDir(workspace, id);
         }
         this.sidebar = new SidebarPanel(historyTree, historyManager, ui);
-        sidebar.onLeave(() -> focused().focus());
+        sidebar.onLeave(this::focusTerminal);
         sidebar.onCollapse(this::collapseSidebar);
         this.titleSearch = new TitleSearch(sidebar.searchField(), keys.current());
         // > 로 시작하면 명령 팔레트(#275)가 이어받는다. 폴더 글자를 치면 사이드바가 접혀 있어도 펼친다
         this.palette = new CommandPalette(
                 sidebar.searchField(),
                 List.of(() -> MenuCommands.of(menus(), AppMenus.gear(keys.current()), this::menuCommand)),
-                () -> focused().focus());
+                this::focusTerminal);
         titleSearch.onCommand(this::commandTyped);
         sidebar.searchField().getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -419,8 +431,14 @@ final class MainWindow {
             return;
         }
         PaneDiff diff = PaneDiff.between(workspace, next);
-        boolean focusMoved = !next.tab().focused().equals(workspace.tab().focused());
+        boolean focusMoved =
+                vacant || !next.tab().focused().equals(workspace.tab().focused());
         workspace = next;
+        // 빈 화면에서 새 창이 생겼다(#291) — 비운 창은 이미 닫고 뗐으니 diff 의 removed 는 건너뛴다
+        if (vacant) {
+            vacant = false;
+            paneCards.show(paneSlot, LAYOUT_CARD);
+        }
         for (PaneId id : diff.removed()) {
             PaneController removed = panes.remove(id);
             views.remove(id);
@@ -471,6 +489,11 @@ final class MainWindow {
         }
         statusLeft.setToolTipText(keysTooltip(keymap));
         titleSearch.keysChanged(keymap);
+        emptyView.keysChanged(keymap);
+        if (vacant) {
+            // 기본 셸 표시가 바뀌었을 수 있다
+            loadEmptyShells(false);
+        }
         if (!problems.isEmpty()) {
             notify(problems.stream().map(KeyProblemText::of).toList());
         }
@@ -500,9 +523,49 @@ final class MainWindow {
         });
     }
 
-    /** 마지막 창을 닫았다 — 앱을 끝낸다(ADR-0011 · 0016). EDT 에서 부른다. */
+    /**
+     * 마지막 창을 닫았다(#291, ADR-0016 개정) — 앱은 끝내지 않는다. 그 창의 셸을 닫아 떼고 터미널 자리에 빈 화면(셸 고르기 · 키 안내)을 보인다. 앱
+     * 종료는 제목 표시줄의 닫기 · Alt+F4 · 파일 › 끝내기로만. EDT 에서 부른다.
+     */
     void lastPaneClosed() {
-        exit();
+        if (closing || vacant) {
+            return;
+        }
+        vacant = true;
+        for (PaneController pane : panes.values()) {
+            pane.shutdown();
+        }
+        panes.clear();
+        views.clear();
+        cwds.clear();
+        paneCards.show(paneSlot, EMPTY_CARD);
+        statusLeft.setText("");
+        refreshTabs();
+        toolkit.signal(new ToolkitTarget.Signal.Focused(Optional.empty()));
+        toolkitPanel.actionsChanged();
+        emptyView.focus();
+        loadEmptyShells(true);
+    }
+
+    // 빈 화면의 셸 버튼. 셸 목록은 블로킹될 수 있어 백그라운드에서 읽는다. focus 면 다 읽은 뒤 기본 셸 버튼으로 포커스를 옮긴다
+    private void loadEmptyShells(boolean focus) {
+        shellChoices(rows -> {
+            if (!closing && vacant) {
+                emptyView.shells(rows);
+                if (focus) {
+                    emptyView.focus();
+                }
+            }
+        });
+    }
+
+    // 키보드 포커스를 터미널 자리로 — 포커스 창, 빈 화면이면 빈 화면의 셸 버튼
+    private void focusTerminal() {
+        if (vacant) {
+            emptyView.focus();
+            return;
+        }
+        focusedPane().ifPresent(PaneController::focus);
     }
 
     // 이 창의 키만 본다(대화 상자 · 다른 창 제외). prefix 모드(#193) · 레이아웃 키(#148) · 사이드바 키를 터미널보다 먼저 가로챈다
@@ -687,8 +750,8 @@ final class MainWindow {
         switch (command) {
             case AppMenus.Command.Run(KeyAction action) -> run(action);
             case AppMenus.Command.Exit exit -> closeRequested();
-            case AppMenus.Command.Copy copy -> focused().copy();
-            case AppMenus.Command.Paste paste -> focused().paste();
+            case AppMenus.Command.Copy copy -> focusedPane().ifPresent(PaneController::copy);
+            case AppMenus.Command.Paste paste -> focusedPane().ifPresent(PaneController::paste);
             // 테마는 그 자리에서 바로 쓰고, 색 구성표는 설정 창(#274)에서 고른다
             case AppMenus.Command.Theme(ThemeMode mode) -> chooseTheme(mode);
             case AppMenus.Command.ColorSchemes schemes -> openSettingsWindow();
@@ -757,7 +820,8 @@ final class MainWindow {
         if (closing) {
             return;
         }
-        switch (target) {
+        // 빈 화면에는 나눌 창이 없다 — Alt+클릭도 새 탭으로
+        switch (vacant ? ShellChooser.Target.NEW_TAB : target) {
             case NEW_TAB -> shellActions.openTab(shell);
             case SPLIT_RIGHT -> openWith(workspace.tab().focused(), OpenPlacement.RIGHT, shell);
         }
@@ -855,6 +919,10 @@ final class MainWindow {
 
     // 결과(이웃 없음 · 마지막 창 등)는 무시한다 — 바뀐 배치는 LayoutChanged 로, 마지막 창 닫기는 LastPaneClosed 로 온다
     private void run(LayoutAction action) {
+        // 빈 화면에는 다룰 창이 없다(#291)
+        if (vacant) {
+            return;
+        }
         logFailure(commands.run(action, workspace.tab().focused(), layout.area(), layout.gap()));
     }
 
@@ -880,6 +948,10 @@ final class MainWindow {
 
     // Ctrl+Shift+Space(#270): 포커스 창 머리줄 아래에 셸 고르기 팝업 — 새 탭 · 분할 · 다시 열기 · 기본 셸 지정. 방향키로 고른다
     private void showShellPopup() {
+        if (vacant) {
+            showEmptyShellPopup();
+            return;
+        }
         PaneId id = workspace.tab().focused();
         PaneController pane = panes.get(id);
         if (closing || pane == null) {
@@ -892,6 +964,19 @@ final class MainWindow {
                 return;
             }
             popup(id, ShellMenu.popup(choices, shell)).show(invoker, GAP, PaneController.headerHeight());
+        });
+    }
+
+    // 빈 화면의 Ctrl+Shift+Space(#291): 셸 목록 팝업 — 고르면 그 셸로 새 탭
+    private void showEmptyShellPopup() {
+        shellChoices(rows -> {
+            JComponent invoker = emptyView.component();
+            if (closing || !vacant || !invoker.isShowing()) {
+                return;
+            }
+            JPopupMenu popup = new JPopupMenu();
+            addShellRows(popup, rows);
+            popup.show(invoker, GAP, GAP);
         });
     }
 
@@ -1015,12 +1100,17 @@ final class MainWindow {
     // 20열 × 5행. 칸 크기는 터미널 글꼴로, 테두리 · 머리줄 · 스크롤바 몫은 포커스 창에서 잰다(창마다 같은 꾸밈이다)
     private PaneMinimum paneMinimum() {
         Dimension cells = settings.cellArea(frame, MIN_COLUMNS, MIN_ROWS);
-        Dimension chrome = focused().chrome();
+        Dimension chrome = focusedPane().map(PaneController::chrome).orElseGet(Dimension::new);
         return new PaneMinimum(cells.width + chrome.width, cells.height + chrome.height);
     }
 
     private PaneController focused() {
         return panes.get(workspace.tab().focused());
+    }
+
+    // 빈 화면(#291)이면 비어 있다
+    private Optional<PaneController> focusedPane() {
+        return Optional.ofNullable(panes.get(workspace.tab().focused()));
     }
 
     private Map<PaneId, JComponent> components() {
@@ -1039,6 +1129,11 @@ final class MainWindow {
 
     // 탭마다 사용자 이름, 없으면 그 탭 포커스 창의 자동 이름(셸 · 폴더, #181)
     private void refreshTabs() {
+        // 빈 화면의 탭 줄은 비어 있다 — + · ▾ 로 새 탭을 연다
+        if (vacant) {
+            tabBar.show(List.of(), -1);
+            return;
+        }
         List<TabBar.Entry> entries = new ArrayList<>();
         for (Tab each : workspace.tabs()) {
             TabTitle.Auto auto = Optional.ofNullable(views.get(each.focused()))
@@ -1052,11 +1147,8 @@ final class MainWindow {
         tabBar.show(entries, workspace.active());
     }
 
-    // 마지막 탭 닫기는 앱 닫기(X)와 같다 — 셸이 여럿이면 묻는다. 마지막 탭이면 LastPaneClosed 가 와서 앱이 끝난다
+    // 다른 탭 닫기와 같다 — 마지막 탭이면 LastPaneClosed 가 와서 빈 화면이 된다(#291). 앱은 끝나지 않으니 묻지 않는다
     private void closeTab(TabId id) {
-        if (workspace.tabs().size() == 1 && !confirmExit()) {
-            return;
-        }
         logFailure(commands.tabs().close(id));
     }
 
@@ -1123,6 +1215,10 @@ final class MainWindow {
 
         @Override
         public void viewChanged(TabTitle.Auto tabTitle, String status) {
+            // 빈 화면(#291)에서는 닫은 창이 늦게 알려도 버린다 — 상태줄 · 탭 줄은 비어 있다
+            if (vacant) {
+                return;
+            }
             views.put(id, new View(tabTitle, status));
             if (workspace.tab().focused().equals(id)) {
                 showStatusOf(id);
@@ -1138,7 +1234,7 @@ final class MainWindow {
             MainWindow.this.notify(messages);
         }
 
-        // 끝난 창의 Esc: 작업 공간에서 닫는다. 마지막 창이면 LastPaneClosed 가 와서 앱이 끝난다
+        // 끝난 창의 Esc: 작업 공간에서 닫는다. 마지막 창이면 LastPaneClosed 가 와서 빈 화면이 된다(#291)
         @Override
         public void removed() {
             commands.close().close(id);
@@ -1181,20 +1277,20 @@ final class MainWindow {
     private final class FocusedTerminal implements ToolkitCommands.Terminal {
         @Override
         public Optional<ShellEnvironment> running() {
-            return closing ? Optional.empty() : focused().runningEnvironment();
+            return closing ? Optional.empty() : focusedPane().flatMap(PaneController::runningEnvironment);
         }
 
         @Override
         public void send(byte[] bytes) {
             if (!closing) {
-                focused().send(bytes);
+                focusedPane().ifPresent(pane -> pane.send(bytes));
             }
         }
 
         @Override
         public void focus() {
             if (!closing) {
-                focused().focus();
+                focusTerminal();
             }
         }
     }
@@ -1225,7 +1321,7 @@ final class MainWindow {
             focus(pane);
         }
 
-        // 실행 중인 셸도 묻지 않는다(명시적 선택). 셸은 LayoutChanged 에서 창을 뗄 때 닫히고, 마지막 창이면 LastPaneClosed 로 앱이 끝난다
+        // 실행 중인 셸도 묻지 않는다(명시적 선택). 셸은 LayoutChanged 에서 창을 뗄 때 닫히고, 마지막 창이면 LastPaneClosed 로 빈 화면이 된다
         @Override
         public void close(PaneId pane) {
             if (!closing && panes.containsKey(pane)) {
@@ -1289,7 +1385,7 @@ final class MainWindow {
         @Override
         public void editingEnded() {
             if (!closing) {
-                focused().focus();
+                focusTerminal();
             }
         }
 
@@ -1342,7 +1438,10 @@ final class MainWindow {
         JPanel area = new JPanel(new BorderLayout());
         Themed.background(area, ColorToken.WINDOW);
         area.setBorder(new EmptyBorder(GAP, GAP, GAP, GAP));
-        area.add(layout.component(), BorderLayout.CENTER);
+        paneSlot.setOpaque(false);
+        paneSlot.add(layout.component(), LAYOUT_CARD);
+        paneSlot.add(emptyView.component(), EMPTY_CARD);
+        area.add(paneSlot, BorderLayout.CENTER);
         return area;
     }
 
