@@ -192,7 +192,7 @@ public sealed interface AppEvent {
         }
     }
 
-    /** 마지막 창을 닫았다 — 앱을 끝낸다(ADR-0011). 작업 공간은 그대로다. */
+    /** 마지막 창을 닫았다 — 앱은 켜진 채 빈 화면을 보인다(#291, ADR-0016 개정). 작업 공간은 그 창을 비운 자리로 든다. */
     record LastPaneClosed() implements AppEvent {}
 
     /** 셸 탐지가 끝나 환경 순서(트리의 환경 노드 순서)가 정해졌다. 탐지 순서대로 한 번씩. */

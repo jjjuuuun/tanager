@@ -39,7 +39,10 @@ final class ShellCommands {
         Objects.requireNonNull(shell, "shell");
         Objects.requireNonNull(paths, "paths");
         return current -> {
-            Optional<PaneSpec> spec = current.workspace().spec(pane);
+            // 빈 화면(#291)의 비운 창은 화면에 없는 창이다
+            Optional<PaneSpec> spec = current.vacated().filter(pane::equals).isPresent()
+                    ? Optional.empty()
+                    : current.workspace().spec(pane);
             if (spec.isEmpty()) {
                 return new Transition<>(
                         current, List.of(), Result.<Reopened, OpenError>err(new OpenError.UnknownPane(pane)));
