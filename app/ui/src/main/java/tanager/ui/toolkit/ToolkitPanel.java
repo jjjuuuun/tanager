@@ -101,9 +101,9 @@ public final class ToolkitPanel {
     private final JLabel title = new JLabel(Msg.TOOLKIT_TITLE.text());
     private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, 14);
     private final JButton refresh = new JButton(refreshIcon);
-    // 패널 머리 » 접기(#273, ADR-0006 개정 창 구성 A "패널 접기 · 펴기")
+    // 패널 머리 « 접기 — 왼쪽 사이드바를 접는다(#273 · #287, ADR-0006 개정 2026-12-01)
     private final ChromeButton collapse =
-            new ChromeButton(ChromeIcon.Shape.COLLAPSE_RIGHT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
+            new ChromeButton(ChromeIcon.Shape.COLLAPSE_LEFT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
     private Runnable onCollapse = () -> {};
     private final ProgressLine progress = new ProgressLine();
     private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
@@ -181,12 +181,12 @@ public final class ToolkitPanel {
         this.onRefresh = Objects.requireNonNull(action, "action");
     }
 
-    /** 패널 머리의 » 를 누르면 부른다(도구함 접기, #273). */
+    /** 패널 머리의 « 를 누르면 부른다(사이드바 접기, #273 · #287). */
     public void onCollapse(Runnable action) {
         this.onCollapse = Objects.requireNonNull(action, "action");
     }
 
-    /** 패널 머리의 » (테스트용). */
+    /** 패널 머리의 « (테스트용). */
     ChromeButton collapseButton() {
         return collapse;
     }

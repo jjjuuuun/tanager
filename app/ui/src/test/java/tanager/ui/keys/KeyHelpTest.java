@@ -44,9 +44,9 @@ class KeyHelpTest {
         // then
         assertThat(rows)
                 .containsExactly(
-                        new KeyHelp.Row("사이드바 보이기 · 숨기기", "Ctrl+Shift+E"),
+                        new KeyHelp.Row("사이드바에 작업 폴더 보이기 · 접기", "Ctrl+Shift+E"),
                         new KeyHelp.Row("폴더 찾기", "Ctrl+Shift+F"),
-                        new KeyHelp.Row("도구함 보이기 · 숨기기", "Ctrl+Shift+K"),
+                        new KeyHelp.Row("사이드바에 도구함 보이기 · 접기", "Ctrl+Shift+K"),
                         new KeyHelp.Row("설정 열기", "Ctrl+,"));
     }
 

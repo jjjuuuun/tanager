@@ -35,9 +35,7 @@ public final class ChromeIcon implements Icon {
         /** ▾ 목록 열기. */
         CHEVRON_DOWN,
         /** « 왼쪽으로 접기. */
-        COLLAPSE_LEFT,
-        /** » 오른쪽으로 접기. */
-        COLLAPSE_RIGHT
+        COLLAPSE_LEFT
     }
 
     private final Shape shape;
@@ -110,10 +108,6 @@ public final class ChromeIcon implements Icon {
             case COLLAPSE_LEFT -> {
                 chevron(g, 8.5f, -1);
                 chevron(g, 12.5f, -1);
-            }
-            case COLLAPSE_RIGHT -> {
-                chevron(g, 3.5f, 1);
-                chevron(g, 7.5f, 1);
             }
         }
     }

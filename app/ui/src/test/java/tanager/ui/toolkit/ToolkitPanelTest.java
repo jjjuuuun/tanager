@@ -490,7 +490,7 @@ class ToolkitPanelTest {
     }
 
     @Test
-    @DisplayName("패널 머리의 » 를 누르면 접기를 부른다 — 새로고침 옆, 포커스를 받지 않는다(#273)")
+    @DisplayName("패널 머리의 « 를 누르면 접기를 부른다 — 새로고침 옆, 포커스를 받지 않는다(#273 · #287 사이드바 접기)")
     void headerCollapseButton() {
         // given
         ToolkitPanel panel = panel(Set.of());

@@ -344,7 +344,6 @@ public enum Msg {
     TOOLKIT_DATE_TODAY("toolkit.date.today"),
     TOOLKIT_DATE_YESTERDAY("toolkit.date.yesterday"),
     TOOLKIT_DATE_DAYS_AGO("toolkit.date.daysAgo"),
-    TOOLKIT_RESIZE("toolkit.resize"),
     MENU_FILE("menu.file"),
     MENU_EDIT("menu.edit"),
     MENU_VIEW("menu.view"),
