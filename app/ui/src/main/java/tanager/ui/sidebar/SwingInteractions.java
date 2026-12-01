@@ -8,6 +8,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.i18n.Msg;
 
 /** 실제 클립보드 · 확인 대화 · 별칭 입력 대화. EDT 에서 부른다. */
@@ -25,13 +26,9 @@ final class SwingInteractions implements SidebarInteractions {
 
     @Override
     public boolean confirmForget(String label) {
-        int answer = JOptionPane.showConfirmDialog(
-                parent,
-                Msg.FORGET_CONFIRM.text(label),
-                Msg.FORGET_TITLE.text(),
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        return answer == JOptionPane.OK_OPTION;
+        // 부모는 사이드바 패널이지만 앱 창 가운데에 띄운다(#302)
+        return ConfirmDialog.ask(
+                parent, Msg.FORGET_TITLE.text(), Msg.FORGET_CONFIRM.text(label), ConfirmDialog.Kind.WARNING);
     }
 
     // 틀린 값이면 대화 상자를 닫지 않고 칸 아래에 이유를 보인다
@@ -40,6 +37,8 @@ final class SwingInteractions implements SidebarInteractions {
         AliasForm form = new AliasForm(current);
         JOptionPane pane = new JOptionPane(form, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION);
         JDialog dialog = pane.createDialog(parent, Msg.ALIAS_TITLE.text());
+        // createDialog 는 사이드바 패널 가운데에 둔다 — 확인 창처럼 앱 창 가운데로(#302)
+        ConfirmDialog.place(dialog, parent);
         AtomicReference<Optional<Optional<String>>> result = new AtomicReference<>(Optional.empty());
         pane.addPropertyChangeListener(JOptionPane.VALUE_PROPERTY, event -> {
             if (Integer.valueOf(JOptionPane.OK_OPTION).equals(pane.getValue())) {

@@ -90,6 +90,7 @@ import tanager.ui.brand.AppIcon;
 import tanager.ui.chrome.ActivityRail;
 import tanager.ui.chrome.AppMenuBar;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.chrome.EmptyView;
 import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
@@ -1167,13 +1168,9 @@ final class MainWindow {
         if (!ExitPrompt.needed(running)) {
             return true;
         }
-        int answer = JOptionPane.showConfirmDialog(
-                frame,
-                Msg.EXIT_CONFIRM.text(running),
-                Msg.EXIT_CONFIRM_TITLE.text(),
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.WARNING_MESSAGE);
-        return answer == JOptionPane.OK_OPTION;
+        // 앱 창 가운데 · 고른 배치(#302) — JOptionPane 은 버튼을 오른쪽 끝에 붙여 치우쳐 보였다
+        return ConfirmDialog.ask(
+                frame, Msg.EXIT_CONFIRM_TITLE.text(), Msg.EXIT_CONFIRM.text(running), ConfirmDialog.Kind.WARNING);
     }
 
     private void exit() {

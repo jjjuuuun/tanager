@@ -16,7 +16,6 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.KeyStroke;
 import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -34,6 +33,7 @@ import tanager.application.port.out.TerminalScheme;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.Result;
 import tanager.ui.brand.AppIcon;
+import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 
@@ -235,12 +235,11 @@ public final class SettingsWindow {
 
         @Override
         public boolean confirmReset(Component parent, String section, int count) {
-            return JOptionPane.showConfirmDialog(
-                            parent,
-                            Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
-                            Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
-                            JOptionPane.OK_CANCEL_OPTION)
-                    == JOptionPane.OK_OPTION;
+            return ConfirmDialog.ask(
+                    parent,
+                    Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
+                    Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
+                    ConfirmDialog.Kind.QUESTION);
         }
 
         @Override

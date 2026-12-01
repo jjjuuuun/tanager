@@ -180,6 +180,8 @@ public enum Msg {
     APP_CANNOT_START("app.cannotStart"),
     EXIT_CONFIRM("exit.confirm"),
     EXIT_CONFIRM_TITLE("exit.confirm.title"),
+    DIALOG_OK("dialog.ok"),
+    DIALOG_CANCEL("dialog.cancel"),
     START_CONFIG_UNREADABLE("start.configUnreadable"),
     START_DIR_INVALID("start.dirInvalid"),
     START_MISSING_DIRECTORY("start.missingDirectory"),
