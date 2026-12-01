@@ -12,8 +12,10 @@ import java.awt.Insets;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.lang.reflect.InvocationTargetException;
+import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JButton;
 import javax.swing.JPanel;
 import javax.swing.LookAndFeel;
 import javax.swing.SwingUtilities;
@@ -116,6 +118,23 @@ class ConfirmDialogTest {
         assertThat(dialog.okButton().getWidth()).isEqualTo(dialog.cancelButton().getWidth());
         assertThat(dialog.okButton().getText()).isEqualTo("확인");
         assertThat(dialog.cancelButton().getText()).isEqualTo("취소");
+    }
+
+    @Test
+    @DisplayName("고를 것이 셋이면 버튼 셋이 그 순서 · 같은 폭이고 첫 버튼이 기본이다(설정 창 닫기의 저장 · 버리기 · 취소, #310)")
+    void threeChoices() {
+        // when
+        ConfirmDialog dialog =
+                onEdt(() -> layOut(new ConfirmDialog(EXIT, ConfirmDialog.Kind.QUESTION, List.of("저장", "버리기", "취소"))));
+
+        // then
+        List<JButton> buttons = dialog.choiceButtons();
+        assertThat(buttons).extracting(JButton::getText).containsExactly("저장", "버리기", "취소");
+        assertThat(buttons)
+                .extracting(JButton::getWidth)
+                .containsOnly(buttons.getFirst().getWidth());
+        assertThat(dialog.okButton()).isSameAs(buttons.getFirst());
+        assertThat(dialog.cancelButton()).isSameAs(buttons.getLast());
     }
 
     @Test
