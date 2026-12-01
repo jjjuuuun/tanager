@@ -115,10 +115,7 @@ final class ToolkitIcon implements Icon {
                     g2.draw(new Arc2D.Float(
                             pad + span * 0.2f, pad + span * 0.3f, span * 0.4f, span * 0.6f, 180, 180, Arc2D.OPEN));
                 }
-                case REFRESH -> {
-                    double start = 60 - turn * 360;
-                    g2.draw(new Arc2D.Float(pad, pad, span, span, (float) start, 280, Arc2D.OPEN));
-                }
+                case REFRESH -> refresh(g2, pad, span);
                 case OPEN_FILE -> {
                     g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.2f, span * 0.8f, span * 0.8f, 3, 3));
                     g2.draw(new Line2D.Float(pad + span * 0.45f, pad + span * 0.55f, pad + span, pad));
@@ -155,6 +152,29 @@ final class ToolkitIcon implements Icon {
         } finally {
             g2.dispose();
         }
+    }
+
+    // ↻(#302 의견 C — "C 모양 원호만 보여 새로고침 같지 않다"): 오른쪽에서 시계 방향으로 270° 돌아 위쪽에서 끝나는 원호 + 그 끝에서 진행 방향을
+    // 가리키는 채운 삼각 화살촉. 오른쪽 위 사분면이 비어 화살표로 읽힌다. 읽는 중에는 통째로 돈다(turn)
+    private void refresh(Graphics2D g2, float pad, float span) {
+        double end = Math.toRadians(90 - turn * 360);
+        g2.draw(new Arc2D.Float(pad, pad, span, span, (float) Math.toDegrees(end) - 90, -270, Arc2D.OPEN));
+        double radius = span / 2;
+        double cx = pad + radius;
+        double cy = pad + radius;
+        // 끝점과 시계 방향 접선(화면 좌표, y 아래)
+        double ex = cx + radius * Math.cos(end);
+        double ey = cy - radius * Math.sin(end);
+        double dx = Math.sin(end);
+        double dy = Math.cos(end);
+        double length = span * 0.42;
+        double half = span * 0.24;
+        Path2D head = new Path2D.Double();
+        head.moveTo(ex + dx * length * 0.6, ey + dy * length * 0.6);
+        head.lineTo(ex - dx * length * 0.4 - dy * half, ey - dy * length * 0.4 + dx * half);
+        head.lineTo(ex - dx * length * 0.4 + dy * half, ey - dy * length * 0.4 - dx * half);
+        head.closePath();
+        g2.fill(head);
     }
 
     @Override
