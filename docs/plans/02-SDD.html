@@ -171,7 +171,7 @@ PS C:\work\infra&gt; ▌</div></foreignObject><rect x="620" y="46" width="250" h
 <h3>3.6 설정 (FR-CFG)</h3>
 <div class="tbl-wrap"><table><tr><th>ID</th><th>요구사항</th><th>우선순위</th><th>마일스톤</th></tr><tr><td><code>FR-CFG-01</code></td><td>키 바인딩 재정의 (충돌 검사)</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-CFG-02</code></td><td>글꼴(한글 폴백 포함) · 크기 · 테마(§3.8) · 스크롤백 줄 수</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-CFG-03</code></td><td>설정 파일을 열고 저장하면 즉시 반영</td><td><span class="tag could">선택</span></td><td>M5</td></tr></table></div>
 <h3>3.7 리소스 표시 (FR-MON)</h3>
-<div class="tbl-wrap"><table><tr><th>ID</th><th>요구사항</th><th>우선순위</th><th>마일스톤</th></tr><tr><td><code>FR-MON-01</code></td><td>상태줄 오른쪽 한 줄에 호스트 태그(<code>[Windows]</code>, 플랫폼이 준 OS 이름) 뒤로 CPU 사용률 · 메모리(사용/전체) · 디스크(사용 비율)를 표시한다. 디스크는 포커스 창 cwd 가 있는 드라이브(WSL 의 <code>/mnt/d/…</code> 는 <code>D:</code>), 그렇게 잴 수 없으면(WSL 리눅스 쪽 경로 · 포커스 창 없음) 시스템 드라이브(<code>%SystemDrive%</code>)로 늘 보인다. 네트워크 공유(UNC)는 재지 않는다(#290). 기본 2초 주기. 항목은 명칭 → 작은 그래프 → 값 순이다 — CPU · 메모리는 명칭과 값 사이에 최근 사용률 그래프(표본 60개, 0~100%)를 붙인다(#286, #290). 폭이 모자라면 그래프 → WSL 디스크 → 디스크 → WSL 묶음 전체 → 메모리 순으로 숨기고 CPU 와 태그는 남긴다</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-02</code></td><td>앱에 WSL 창(실행 중 세션)이 하나라도 있으면 상태줄의 같은 줄 호스트 묶음 뒤에 구분선과 WSL 묶음 — 태그 <code>[WSL 배포판]</code> · WSL VM 메모리(사용/한도 — <code>.wslconfig</code> 의 memory, 작은 그래프 포함) · 그 배포판 <code>/</code> 의 디스크 사용량 — 을 표시한다. 배포판은 포커스 창의 것, 포커스 창이 WSL 이 아니면 마지막으로 포커스한 것이다(#286, #290). 실행 중인 WSL 세션이 없으면 <code>wsl.exe</code> 를 부르지 않는다(VM 을 깨우지 않음)</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-03</code></td><td>임계값(기본: CPU 90% 10초 지속 · 메모리 85% · 디스크 90%)을 넘은 항목은 경고색으로 바꾸고, 툴팁에 상세(코어 수, 사용 가능 메모리, 드라이브 경로, 마지막 갱신 시각)를 보여 준다</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-04</code></td><td>항목별 표시 여부 · 주기(1~10초) · 임계값을 설정한다. 상태줄에서 끄면 수집도 멈춘다. 항목 클릭 = OS 작업 관리자 / 디스크 정리 열기</td><td><span class="tag could">선택</span></td><td>M5</td></tr></table></div>
+<div class="tbl-wrap"><table><tr><th>ID</th><th>요구사항</th><th>우선순위</th><th>마일스톤</th></tr><tr><td><code>FR-MON-01</code></td><td>상태줄 오른쪽 한 줄에 호스트 태그(<code>[Windows]</code>, 플랫폼이 준 OS 이름) 뒤로 CPU 사용률 · 메모리(사용/전체) · 디스크(사용 비율)를 표시한다. 디스크는 포커스 창 cwd 가 있는 드라이브(WSL 의 <code>/mnt/d/…</code> 는 <code>D:</code>), 그렇게 잴 수 없으면(WSL 리눅스 쪽 경로 · 포커스 창 없음) 시스템 드라이브(<code>%SystemDrive%</code>)로 늘 보인다. 네트워크 공유(UNC)는 재지 않는다(#290). 기본 2초 주기. 항목은 명칭 → 작은 그래프 → 값 순이다 — CPU · 메모리는 명칭과 값 사이에 최근 사용률 그래프(표본 60개, 0~100%)를 붙인다(#286, #290). 폭이 모자라면 그래프(WSL 포함) → WSL 디스크 → 디스크 → WSL 묶음 전체(태그 · CPU · 메모리) → 메모리 순으로 숨기고 CPU 와 태그는 남긴다(#295)</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-02</code></td><td>앱에 WSL 창(실행 중 세션)이 하나라도 있으면 상태줄의 같은 줄 호스트 묶음 뒤에 구분선(1px, 상태줄 높이의 65%, 좌우 여백 12px, 상태줄 바탕 대비 3 이상인 <code>Tanager.status.divider</code> — #295)과 WSL 묶음 — 태그 <code>[WSL 배포판]</code> · WSL VM CPU(VM 안에서 본 사용률. 같은 <code>wsl.exe</code> 호출에서 <code>/proc/stat</code> 첫 줄 누적 틱을 읽어 같은 배포판 앞 표본과의 차이로 잰다 — 호출 수는 늘지 않고 첫 표본에는 값이 없다, 작은 그래프 포함, #295) · WSL VM 메모리(사용/한도 — <code>.wslconfig</code> 의 memory, 작은 그래프 포함) · 그 배포판 <code>/</code> 의 디스크 사용량 — 을 표시한다. 배포판은 포커스 창의 것, 포커스 창이 WSL 이 아니면 마지막으로 포커스한 것이다(#286, #290). 실행 중인 WSL 세션이 없으면 <code>wsl.exe</code> 를 부르지 않는다(VM 을 깨우지 않음)</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-03</code></td><td>사용률을 네 단계로 나눠 값 글자 · 그래프 선 색을 바꾼다(#295): 낮음(50% 미만, ok) · 보통(50% 이상, text) · 높음(75% 이상, warn) · 위험(임계값 이상, bad). 임계값(기본: CPU 90% 10초 지속 · 메모리 85% · 디스크 90%)이 75% · 50% 보다 낮으면 그 경계를 임계값으로 내려 단계가 뒤집히지 않는다. CPU 의 위험은 지속 시간을 채워야 하고 그 전에는 높음이다. WSL CPU 는 5초 넘는 구간의 평균이라 CPU 임계값과 바로 비교한다. 툴팁에 단계 이름과 경계, 상세(코어 수, 사용 가능 메모리, 드라이브 경로, 마지막 갱신 시각)를 보여 준다</td><td><span class="tag should">권장</span></td><td>M5</td></tr><tr><td><code>FR-MON-04</code></td><td>항목별 표시 여부 · 주기(1~10초) · 임계값을 설정한다. 상태줄에서 끄면 수집도 멈춘다. 항목 클릭 = OS 작업 관리자 / 디스크 정리 열기</td><td><span class="tag could">선택</span></td><td>M5</td></tr></table></div>
 <h3>3.8 화면 · 테마 (FR-UI)</h3>
 <div class="tbl-wrap"><table><tr><th>ID</th><th>요구사항</th><th>우선순위</th><th>마일스톤</th></tr><tr><td><code>FR-UI-01</code></td><td>테마 모드: <b>시스템(기본)</b> · 다크 · 라이트. 시스템 모드는 OS 설정을 따르고, OS 에서 바꾸면 재시작 없이 즉시 반영한다 ✱</td><td><span class="tag must">필수</span></td><td>M5</td></tr><tr><td><code>FR-UI-02</code></td><td>눈이 편한 색(§8.5 색 토큰): 순수 검정·순수 흰색을 쓰지 않는다. 본문 대비 7:1~13:1, 보조 글자 4.5:1 이상(WCAG AA), 강조색은 채도를 낮춘다</td><td><span class="tag must">필수</span></td><td>M2</td></tr><tr><td><code>FR-UI-03</code></td><td>부드러운 모양: 버튼·탭·팝업·창 모서리를 둥글게(6~10px), 영역은 굵은 선 대신 배경 단차로 나누고, 포커스 창만 2px 강조색 테두리</td><td><span class="tag must">필수</span></td><td>M2</td></tr><tr><td><code>FR-UI-04</code></td><td>부드러운 움직임: 포커스 테두리 · 드롭 영역 · 줌 · 사이드바/도구함 접기에 150~200ms ease-out 전환. 경계선 미리보기는 화면 주사율에 맞춘다. OS 의 '애니메이션 효과 끄기'가 켜져 있으면 즉시 전환</td><td><span class="tag should">권장</span></td><td>M4</td></tr><tr><td><code>FR-UI-05</code></td><td>터미널 ANSI 16색 · 커서 · 선택 색을 테마와 같은 톤으로 맞추고, 테마가 바뀌면 실행 중인 세션에도 즉시 적용한다</td><td><span class="tag must">필수</span></td><td>M5</td></tr><tr><td><code>FR-UI-06</code></td><td>글꼴: 터미널 기본 글꼴은 한글 글리프가 있는 고정폭 <b>D2Coding(앱에 번들)</b>. 한글이 없는 글꼴을 고르면 경고한다(IME 조합 중 글자가 기본 글꼴로만 그려짐 — M0). 안티앨리어싱(그레이스케일 기본), 줄 간격 1.2, 커서 깜빡임은 부드럽게(페이드)</td><td><span class="tag should">권장</span></td><td>M2</td></tr></table></div>
 <h3>3.9 비기능 요구사항 (NFR)</h3>
@@ -217,7 +217,7 @@ PS C:\work\infra&gt; ▌</div></foreignObject><rect x="620" y="46" width="250" h
 <tr><td><code>session</code></td><td>셸 프로파일, 세션 상태</td><td>ShellProfile, ShellKind, SessionState</td></tr>
 <tr><td><code>workspace</code></td><td>탭·창 묶음, 복원 단위</td><td>Tab, PaneSpec, WorkspaceSnapshot</td></tr>
 <tr><td><code>toolkit</code></td><td>경로별 AI 도구 구성 카탈로그(읽기 전용)</td><td>ToolkitItem, ToolkitKind, ToolkitScope, ToolkitView</td></tr>
-<tr><td><code>monitor</code></td><td>리소스 표본과 임계값 판정(저장하지 않는 일시 상태)</td><td>ResourceSample, Usage, UsageLevel, Thresholds, CpuWindow</td></tr>
+<tr><td><code>monitor</code></td><td>리소스 표본과 임계값 판정(저장하지 않는 일시 상태)</td><td>ResourceSample, Usage, UsageLevel, UsageBands, Thresholds, CpuWindow, CpuTicks</td></tr>
 </table></div>
 <div class="tbl-wrap"><table>
 <tr><th>용어</th><th>코드</th><th>뜻</th></tr>
@@ -354,14 +354,22 @@ public record ToolkitView(WorkspacePath path, List&lt;ToolkitItem&gt; items, Lis
 public record ResourceSample(Instant at, double cpuLoad, int cores, Usage memory,
                              Optional&lt;DiskUsage&gt; disk,                               // 포커스 창 cwd 의 드라이브
                              Optional&lt;WslUsage&gt; wsl) {}                              // 포커스 창이 WSL 일 때만
-public record WslUsage(String distro, Usage vmMemory, Usage rootDisk) {}
-public enum UsageLevel { NORMAL, WARN }
+public record WslUsage(String distro, Usage vmMemory, Usage rootDisk,
+                       Optional&lt;Double&gt; cpuLoad) {}                             // 첫 표본은 CPU 없음(#295)
+public record CpuTicks(long total, long idle) {                                      // /proc/stat 첫 줄 누적 틱
+    public Optional&lt;Double&gt; loadSince(CpuTicks previous) { ... }                    // 늘지 않았거나 줄면 empty
+}
+public enum UsageLevel { LOW, MODERATE, HIGH, CRITICAL }                              // 낮음 · 보통 · 높음 · 위험(#295)
+public record UsageBands(double moderate, double high, double critical) {           // 경계(순수)
+    public static UsageBands of(double threshold) { ... }  // (min(0.5, high), min(0.75, threshold), threshold)
+    public UsageLevel level(double ratio) { ... }
+}
 public record Thresholds(double cpu, Duration cpuSustain, double memory, double disk) {
     public static final Thresholds DEFAULT = new Thresholds(0.90, Duration.ofSeconds(10), 0.85, 0.90);
 }
 public record CpuWindow(List&lt;Double&gt; recent) {                                       // 지속 판정용 이동 창(순수)
     public CpuWindow push(double load, int max) { ... }
-    public UsageLevel level(Thresholds t, Duration interval) { ... }
+    public UsageLevel level(Thresholds t, Duration interval) { ... }                // 최근 표본의 단계, 지속 전이면 HIGH 까지
 }</code></pre>
 <h3>5.7 애플리케이션 이벤트</h3>
 <p>이벤트는 바뀐 값 위주로 적게 둔다(ADR-0012). application 의 sealed <code>AppEvent</code> 하나에 모은다: <code>HistoryChanged(WorkHistory)</code> · <code>SessionsChanged</code> · <code>SessionCwdChanged</code> · <code>EnvironmentsChanged</code> · <code>LayoutChanged</code> · <code>LastPaneClosed</code> · <code>StoreNotice</code>. 도메인 연산은 새 값만 돌려주고 이벤트를 만들지 않는다. StateActor 가 명령을 적용한 뒤 바뀐 스냅샷을 이벤트로 발행하고, UI 는 <code>AppEvents.subscribeOnUi</code>(UiDispatcher 경유)로 EDT 에서 받는다. 저장 상태가 아닌 리소스 표본 · 테마(<code>ApplyThemeUseCase</code>, ADR-0018)는 StateActor 를 거치지 않는다(§6).</p>
@@ -400,8 +408,8 @@ public record CpuWindow(List&lt;Double&gt; recent) {                            
 <li><code>WatchResourcesUseCase</code> 가 가상 스레드 하나에서 주기(기본 2초)마다 <code>PlatformModule.resources()</code> 를 부른다. 결과는 저장 상태가 아니므로 StateActor 를 거치지 않고 <code>ResourceSampled</code> 이벤트로 바로 UiDispatcher 에 보낸다.</li>
 <li>호스트 CPU · 메모리: <code>com.sun.management.OperatingSystemMXBean</code>(<code>getCpuLoad</code> · <code>getTotalMemorySize</code> · <code>getFreeMemorySize</code>). JDK 만으로 Windows · macOS 모두 된다 ✱(Windows 에서 값이 작업 관리자와 맞는지 M5 구현 때 확인).</li>
 <li>디스크: 포커스 창 cwd 의 루트(<code>C:\</code> 등)에 대해 <code>FileStore.getTotalSpace / getUsableSpace</code>.</li>
-<li>WSL: 실행 중인 WSL 세션이 있을 때만, 그 배포판에 <code>wsl.exe -d &lt;배포판&gt; --exec sh -c "cat /proc/meminfo; LC_ALL=C df -kP /"</code>(로그인 셸을 거치지 않게 <code>--exec</code>, 환경 <code>WSL_UTF8=1</code>, 시간 초과 1초 — #187) 를 5초 이상 간격으로 실행해 파싱(<code>MeminfoParser</code> · <code>DfParser</code> 는 픽스처로 테스트하는 순수 함수).</li>
-<li>판정: <code>CpuWindow.level</code> · <code>Usage.ratio</code> 와 <code>Thresholds</code> 비교 → 상태줄 항목 색. 상태줄에서 항목을 끄면 그 수집도 멈춘다.</li>
+<li>WSL: 실행 중인 WSL 세션이 있을 때만, 그 배포판에 <code>wsl.exe -d &lt;배포판&gt; --exec sh -c "head -n 1 /proc/stat; cat /proc/meminfo; LC_ALL=C df -kP /"</code>(로그인 셸을 거치지 않게 <code>--exec</code>, 환경 <code>WSL_UTF8=1</code>, 시간 초과 1초 — #187) 를 5초 이상 간격으로 실행해 파싱(<code>ProcStatParser</code> · <code>MeminfoParser</code> · <code>DfParser</code> 는 픽스처로 테스트하는 순수 함수). WSL CPU 는 수집기가 배포판마다 마지막 틱을 기억해 <code>CpuTicks.loadSince</code> 로 잰다 — stat 을 못 읽으면 CPU 만 비우고 메모리 · 디스크는 그대로(#295).</li>
+<li>판정: <code>CpuWindow.level</code> · <code>Usage.level</code> 이 <code>UsageBands.of(임계값)</code> 로 네 단계를 정한다 → 상태줄 값 글자 · 그래프 선 색(낮음 ok · 보통 text · 높음 warn · 위험 bad, #295). 상태줄에서 항목을 끄면 그 수집도 멈춘다.</li>
 </ol>
 <h3>6.7 테마 적용</h3>
 <ol>
@@ -842,7 +850,7 @@ function global:prompt {
 <tr><td>FR-SES-02</td><td>domain · application · ui</td><td>ProfileResolution, SessionStarter, DefaultProfileMemory, ShellPicker</td><td>ProfileResolutionTest, SessionStarterTest, DefaultProfileMemoryTest, ShellPickerTest, PaneStateTableTest</td></tr>
 <tr><td>FR-LAY-01~06</td><td>domain · ui</td><td>LayoutNode, LayoutGeometry</td><td>LayoutNodeProperties</td></tr>
 <tr><td>FR-LAY-09~13</td><td>domain · application · ui</td><td>LayoutNode.move/resizeTo, LayoutGeometry.dropZone/dividers/ratioAt, MovePaneUseCase, PaneHeader, PaneDragController</td><td>LayoutMoveProperties, DropZoneTest, MovePaneUseCaseTest, (UI 수동 확인 절차)</td></tr>
-<tr><td>FR-MON-01~04</td><td>domain · application · platform-windows · ui</td><td>CpuWindow, Thresholds, WatchResourcesUseCase, WindowsResourceProbe, MeminfoParser, DfParser</td><td>CpuWindowTest, MeminfoParserTest, DfParserTest(픽스처), WatchResourcesUseCaseTest(FakeProbe)</td></tr>
+<tr><td>FR-MON-01~04</td><td>domain · application · platform-windows · ui</td><td>CpuWindow, UsageBands, CpuTicks, Thresholds, WatchResourcesUseCase, WindowsResourceProbe, ProcStatParser, MeminfoParser, DfParser</td><td>CpuWindowTest, UsageBandsTest, CpuTicksTest, ProcStatParserTest · MeminfoParserTest · DfParserTest(픽스처), WatchResourcesUseCaseTest(FakeProbe)</td></tr>
 <tr><td>FR-UI-01~06</td><td>application · platform-windows · ui</td><td>ThemeResolver, SystemAppearance, TerminalPalette, soft-*.properties</td><td>ThemeResolverTest, SoftThemeTokensTest, (UI 수동 확인)</td></tr>
 <tr><td>FR-RES-01~04</td><td>application · persistence</td><td>RestoreWorkspaceUseCase, JsonStateRepository(WorkspaceRepository), Migrations</td><td>WorkspaceRepositoryContract, MigrationV1ToV2Test</td></tr>
 <tr><td>FR-TK-01~08</td><td>toolkit-claude · application · ui</td><td>ClaudeToolkitProvider, QueryToolkitUseCase</td><td>ClaudeToolkitProviderTest(픽스처), SecretMaskingTest</td></tr>
