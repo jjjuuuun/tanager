@@ -1,23 +1,28 @@
 package tanager.ui.settings;
 
-import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
+import java.awt.Insets;
+import java.awt.LayoutManager;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.TreeMap;
 import java.util.function.Consumer;
-import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
 import javax.swing.border.CompoundBorder;
 import javax.swing.border.EmptyBorder;
+import javax.swing.plaf.basic.BasicHTML;
+import javax.swing.text.View;
 import tanager.application.port.in.SettingsRegistry.TextRange;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
@@ -39,6 +44,9 @@ import tanager.ui.theme.Themed;
  * 오른쪽 폼의 항목 줄 하나(ADR-0006 개정 설정 창 S1): 왼쪽 이름(13px 600) + 설명(12px {@code muted}), 오른쪽 컨트롤, 바뀐 항목은 왼쪽 2px
  * {@code accent} + "↺ 변경됨", 아래에 그 칸의 경고. 마우스를 올리면 툴팁에 JSON 키. 값을 쓰기 전에 항목 종류의 검사({@link FieldType#check})와 글꼴의
  * 한글 검사를 하고, 걸리면 쓰지 않고 그 칸에 알린다. EDT 에서만 쓴다.
+ *
+ * <p>줄 배치(#296): 이름이 한 줄로 들어갈 폭이 남으면 컨트롤을 오른쪽에, 아니면(색 구성표 카드처럼 넓은 컨트롤) 이름 아래로 내린다. 이름 칸은 가장 긴 낱말보다
+ * 좁아지지 않고, 줄을 바꿔야 하면 낱말 사이에서만 바꾼다({@link WordWrap}). 컨트롤이 줄 폭보다 넓으면 그 폭에서 여러 줄로 놓인 높이를 잡는다.
  */
 final class FieldRow implements FieldEditor.Sink {
     private static final int LABEL_SIZE = 13;
@@ -46,13 +54,19 @@ final class FieldRow implements FieldEditor.Sink {
     private static final int HELP_WIDTH = 340;
     private static final int ACCENT_BAR = 2;
     private static final int PAD = 10;
+    // 이름 칸과 컨트롤 사이 · "↺ 변경됨" 과 컨트롤 사이 · 줄 사이
+    private static final int GAP = 16;
+    private static final int CONTROL_GAP = 6;
+    private static final int LINE_GAP = 4;
+    // 옆에 둘 때 이름 칸의 최소 폭 — 설명이 너무 잘게 줄 바뀌지 않게
+    private static final int WORDS_MIN = 200;
 
     private final SettingField field;
     private final FieldEditor editor;
     private final Consumer<Map<ConfigPath, Optional<JsonValue>>> write;
     private final Consumer<Optional<String>> preview;
     // 폼(BoxLayout)이 줄을 세로로 늘리지 않게 — 최대 높이는 지금 내용의 높이
-    private final JPanel panel = new JPanel(new BorderLayout(16, 4)) {
+    private final JPanel panel = new JPanel(new RowLayout()) {
         @Override
         public Dimension getMaximumSize() {
             return new Dimension(Integer.MAX_VALUE, getPreferredSize().height);
@@ -62,7 +76,9 @@ final class FieldRow implements FieldEditor.Sink {
     private final JLabel help = new JLabel();
     private final JButton changed = new JButton(Msg.SETTINGS_WINDOW_CHANGED.text());
     private final JLabel warning = new JLabel();
-    private final String labelText;
+    private final String plainLabel;
+    private final List<TextRange> hits;
+    private final String helpText;
     private AppConfig config = AppConfig.defaults();
 
     FieldRow(
@@ -76,12 +92,13 @@ final class FieldRow implements FieldEditor.Sink {
         this.write = Objects.requireNonNull(write, "write");
         this.preview = Objects.requireNonNull(preview, "preview");
         this.editor = FieldEditors.create(section, field, context, this);
-        this.labelText = Highlight.html(context.text().text(section, field.labelKey()), hits);
-        label.setText(labelText);
+        this.plainLabel = context.text().text(section, field.labelKey());
+        this.hits = List.copyOf(hits);
+        this.helpText = context.text().text(section, field.helpKey());
+        label.setText(Highlight.html(plainLabel, this.hits, List.of()));
         label.setFont(label.getFont().deriveFont(Font.BOLD, (float) LABEL_SIZE));
         Themed.foreground(label, ColorToken.TEXT);
-        help.setText("<html><div style='width:" + HELP_WIDTH + "px'>"
-                + Html.escape(context.text().text(section, field.helpKey())) + "</div></html>");
+        help.setText(helpHtml(HELP_WIDTH));
         help.setFont(help.getFont().deriveFont((float) HELP_SIZE));
         Themed.foreground(help, ColorToken.MUTED);
         Themed.foreground(warning, ColorToken.WARN);
@@ -93,19 +110,12 @@ final class FieldRow implements FieldEditor.Sink {
         Themed.foreground(changed, ColorToken.ACCENT);
         changed.addActionListener(e -> reset());
 
-        JPanel words = new JPanel();
-        words.setOpaque(false);
-        words.setLayout(new BoxLayout(words, BoxLayout.Y_AXIS));
-        words.add(label);
-        words.add(help);
-        JPanel control = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        control.setOpaque(false);
-        control.add(changed);
-        control.add(editor.component());
         panel.setOpaque(false);
-        panel.add(words, BorderLayout.CENTER);
-        panel.add(control, BorderLayout.EAST);
-        panel.add(warning, BorderLayout.SOUTH);
+        panel.add(label);
+        panel.add(help);
+        panel.add(changed);
+        panel.add(editor.component());
+        panel.add(warning);
         panel.setToolTipText(Msg.SETTINGS_WINDOW_KEY_TIP.text(field.id()));
         label.setToolTipText(panel.getToolTipText());
         help.setToolTipText(panel.getToolTipText());
@@ -136,7 +146,17 @@ final class FieldRow implements FieldEditor.Sink {
     }
 
     String labelText() {
-        return labelText;
+        return label.getText();
+    }
+
+    // ---- 테스트 · 진단 ----
+
+    JLabel label() {
+        return label;
+    }
+
+    String plainLabel() {
+        return plainLabel;
     }
 
     Optional<String> warningText() {
@@ -225,5 +245,187 @@ final class FieldRow implements FieldEditor.Sink {
         Border bar = value ? Themed.line(0, ACCENT_BAR, 0, 0, ColorToken.ACCENT) : new EmptyBorder(0, ACCENT_BAR, 0, 0);
         panel.setBorder(new CompoundBorder(bar, new EmptyBorder(PAD, PAD, PAD, 0)));
         panel.repaint();
+    }
+
+    // ---- 배치 ----
+
+    private String helpHtml(int width) {
+        return "<html><div style='width:" + width + "px'>" + Html.escape(helpText) + "</div></html>";
+    }
+
+    // 그 HTML 을 이 컴포넌트의 글꼴로 그렸을 때의 크기 — 컴포넌트의 글자를 바꾸지 않고 잰다
+    private static Dimension htmlSize(JComponent owner, String html) {
+        View view = BasicHTML.createHTMLView(owner, html);
+        return new Dimension((int) Math.ceil(view.getPreferredSpan(View.X_AXIS)), (int)
+                Math.ceil(view.getPreferredSpan(View.Y_AXIS)));
+    }
+
+    private int textWidth(String text) {
+        return htmlSize(label, "<html>" + Html.escape(text) + "</html>").width;
+    }
+
+    private String labelHtml(int width) {
+        return Highlight.html(plainLabel, hits, WordWrap.breaks(plainLabel, width, this::textWidth));
+    }
+
+    // 컨트롤이 여러 줄로 놓일 수 있으면(FlowLayout) 그 폭에서의 높이, 아니면 선호 높이
+    private static int heightAt(Component control, int width) {
+        if (!(control instanceof Container container) || !(container.getLayout() instanceof FlowLayout flow)) {
+            return control.getPreferredSize().height;
+        }
+        Insets insets = container.getInsets();
+        int room = width - insets.left - insets.right - flow.getHgap() * 2;
+        int height = 0;
+        int rowWidth = 0;
+        int rowHeight = 0;
+        int rows = 0;
+        for (Component part : container.getComponents()) {
+            if (!part.isVisible()) {
+                continue;
+            }
+            Dimension size = part.getPreferredSize();
+            // FlowLayout.layoutContainer 와 같은 판정(사이 간격은 넣지 않고 잰다)
+            if (rowWidth == 0 || rowWidth + size.width <= room) {
+                rowWidth += (rowWidth == 0 ? 0 : flow.getHgap()) + size.width;
+                rowHeight = Math.max(rowHeight, size.height);
+            } else {
+                height += rowHeight;
+                rows++;
+                rowWidth = size.width;
+                rowHeight = size.height;
+            }
+        }
+        if (rowWidth > 0) {
+            height += rowHeight;
+            rows++;
+        }
+        return insets.top + insets.bottom + flow.getVgap() * (rows + 1) + height;
+    }
+
+    /** 폭 {@code width}(테두리 안) 에서 줄 하나의 배치. */
+    private record Plan(
+            boolean beside, int words, int labelHeight, int helpHeight, int controlWidth, int controlHeight) {
+        int wordsHeight() {
+            return labelHeight + helpHeight;
+        }
+
+        int height(int warningHeight) {
+            int top = beside ? Math.max(wordsHeight(), controlHeight) : wordsHeight() + LINE_GAP + controlHeight;
+            return top + (warningHeight > 0 ? LINE_GAP + warningHeight : 0);
+        }
+    }
+
+    private Plan plan(int width) {
+        // "↺ 변경됨" 자리는 보이지 않아도 잡아 둔다 — 값을 바꿀 때마다 배치가 뒤바뀌지 않게
+        int changedWidth = changed.getPreferredSize().width + CONTROL_GAP;
+        Dimension control = editor.component().getPreferredSize();
+        int oneLine = textWidth(plainLabel);
+        int beside = width - changedWidth - control.width - GAP;
+        if (beside >= Math.max(oneLine, WORDS_MIN)) {
+            return new Plan(
+                    true,
+                    beside,
+                    htmlSize(label, labelHtml(beside)).height,
+                    htmlSize(help, helpHtml(Math.min(HELP_WIDTH, beside))).height,
+                    control.width,
+                    control.height);
+        }
+        int longest = WordWrap.longestWord(plainLabel, this::textWidth);
+        int words = Math.max(longest, width - changedWidth);
+        int controlWidth = Math.min(control.width, width);
+        return new Plan(
+                false,
+                words,
+                htmlSize(label, labelHtml(words)).height,
+                htmlSize(help, helpHtml(Math.min(HELP_WIDTH, words))).height,
+                controlWidth,
+                heightAt(editor.component(), controlWidth));
+    }
+
+    // 줄의 폭: 놓였으면 그 폭, 처음이면 폼의 폭(테두리 안), 그것도 없으면 이름 한 줄 + 컨트롤
+    private int widthOf(Container row) {
+        Insets insets = row.getInsets();
+        if (row.getWidth() > 0) {
+            return row.getWidth() - insets.left - insets.right;
+        }
+        Container form = row.getParent();
+        if (form != null && form.getWidth() > 0) {
+            Insets outer = form.getInsets();
+            return form.getWidth() - outer.left - outer.right - insets.left - insets.right;
+        }
+        return natural();
+    }
+
+    private int natural() {
+        return Math.max(textWidth(plainLabel), WORDS_MIN)
+                + GAP
+                + changed.getPreferredSize().width
+                + CONTROL_GAP
+                + editor.component().getPreferredSize().width;
+    }
+
+    private int warningHeight() {
+        return warning.isVisible() ? warning.getPreferredSize().height : 0;
+    }
+
+    private final class RowLayout implements LayoutManager {
+        @Override
+        public void addLayoutComponent(String name, Component comp) {}
+
+        @Override
+        public void removeLayoutComponent(Component comp) {}
+
+        @Override
+        public Dimension preferredLayoutSize(Container row) {
+            Insets insets = row.getInsets();
+            Plan plan = plan(widthOf(row));
+            return new Dimension(
+                    natural() + insets.left + insets.right, plan.height(warningHeight()) + insets.top + insets.bottom);
+        }
+
+        @Override
+        public Dimension minimumLayoutSize(Container row) {
+            return preferredLayoutSize(row);
+        }
+
+        @Override
+        public void layoutContainer(Container row) {
+            Insets insets = row.getInsets();
+            int width = widthOf(row);
+            Plan plan = plan(width);
+            int x = insets.left;
+            int y = insets.top;
+            setText(label, labelHtml(plan.words()));
+            setText(help, helpHtml(Math.min(HELP_WIDTH, plan.words())));
+            label.setBounds(x, y, plan.words(), plan.labelHeight());
+            help.setBounds(x, y + plan.labelHeight(), plan.words(), plan.helpHeight());
+            Dimension changedSize = changed.getPreferredSize();
+            int controlX = x + width - plan.controlWidth();
+            int controlY = plan.beside() ? y : y + plan.wordsHeight() + LINE_GAP;
+            if (plan.beside()) {
+                changed.setBounds(
+                        controlX - CONTROL_GAP - changedSize.width,
+                        y + Math.max(0, (plan.controlHeight() - changedSize.height) / 2),
+                        changedSize.width,
+                        changedSize.height);
+            } else {
+                changed.setBounds(x + width - changedSize.width, y, changedSize.width, changedSize.height);
+                controlX = x;
+            }
+            editor.component().setBounds(controlX, controlY, plan.controlWidth(), plan.controlHeight());
+            int top = plan.height(0);
+            warning.setBounds(x, y + top + LINE_GAP, width, warningHeight());
+            // 폭이 바뀌어 높이가 달라졌으면(카드가 한 줄 더 · 이름이 아래로) 폼이 다시 재게 한다
+            int needed = plan.height(warningHeight()) + insets.top + insets.bottom;
+            if (row.getHeight() > 0 && needed != row.getHeight()) {
+                SwingUtilities.invokeLater(panel::revalidate);
+            }
+        }
+
+        private static void setText(JLabel target, String text) {
+            if (!text.equals(target.getText())) {
+                target.setText(text);
+            }
+        }
     }
 }

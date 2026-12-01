@@ -3,6 +3,9 @@ package tanager.ui.settings;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.FontMetrics;
+import java.awt.Rectangle;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.nio.file.Path;
@@ -13,6 +16,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
 import javax.swing.LookAndFeel;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
@@ -20,6 +25,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import tanager.application.port.out.AnimationMode;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.AppearanceConfig;
@@ -338,5 +345,91 @@ class SettingsPanelTest {
 
         // then
         assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("LIGHT"));
+    }
+    // 화면 없이 validate() 가 돌지 않으므로 위에서부터 레이아웃을 직접 돌린다. 줄 높이가 폭을 따르므로 두 번
+    private static void layOut(Component component) {
+        for (int pass = 0; pass < 3; pass++) {
+            layOutOnce(component);
+        }
+    }
+
+    private static void layOutOnce(Component component) {
+        if (component instanceof Container container) {
+            container.invalidate();
+            container.doLayout();
+            for (Component child : container.getComponents()) {
+                layOutOnce(child);
+            }
+        }
+    }
+
+    private static Rectangle in(JComponent row, Component part) {
+        return SwingUtilities.convertRectangle(part.getParent(), part.getBounds(), row);
+    }
+
+    private static int longestWord(JLabel label, String text) {
+        FontMetrics metrics = label.getFontMetrics(label.getFont());
+        int longest = 0;
+        for (String word : text.split("\\s+")) {
+            longest = Math.max(longest, metrics.stringWidth(word));
+        }
+        return longest;
+    }
+
+    @ParameterizedTest(name = "{0} · 창 폭 {1}")
+    @CsvSource({"ko, 720", "ko, 900", "en, 720", "en, 900"})
+    @DisplayName("모든 섹션의 이름표는 가장 긴 낱말보다 넓고, 잘리지 않으며, 값 칸과 겹치지 않는다 — 값 칸(구성표 카드)은 줄 안에 다 들어간다(#296)")
+    void labelsKeepTheirWidth(String language, int width) {
+        // given
+        SettingsPanel shown = onEdt(() -> {
+            SettingsCatalog registry =
+                    new SettingsCatalog(List.of(new CoreSettings(), new KeySettings(), new TestSettingsContributor()));
+            SettingsPanel made = new SettingsPanel(
+                    registry, SettingsText.of(Locale.forLanguageTag(language)), host, AppConfig.defaults());
+            made.component().setSize(width, 640);
+            return made;
+        });
+        List<String> problems = new ArrayList<>();
+
+        for (String section : onEdt(shown::listedSections)) {
+            run(() -> {
+                // when
+                shown.select(section);
+                layOut(shown.component());
+
+                // then
+                for (FieldRow row : shown.shownRows()) {
+                    JComponent panel = (JComponent) row.component();
+                    JLabel label = row.label();
+                    String name = section + "/" + row.field().id() + " '" + row.plainLabel() + "'";
+                    Rectangle text = in(panel, label);
+                    Rectangle editor = in(panel, row.editor().component());
+                    if (label.getWidth() < longestWord(label, row.plainLabel())) {
+                        problems.add(name + ": 이름표 폭 " + label.getWidth() + " < 가장 긴 낱말");
+                    }
+                    if (label.getPreferredSize().width > label.getWidth()) {
+                        problems.add(name + ": 이름표가 잘린다 " + label.getPreferredSize().width + " > " + label.getWidth());
+                    }
+                    if (text.intersects(editor)) {
+                        problems.add(name + ": 이름표 " + text + " 가 값 칸 " + editor + " 과 겹친다");
+                    }
+                    if (editor.x < 0
+                            || editor.x + editor.width > panel.getWidth()
+                            || editor.y + editor.height > panel.getHeight()) {
+                        problems.add(name + ": 값 칸 " + editor + " 이 줄 " + panel.getSize() + " 밖으로 나간다");
+                    }
+                    JComponent control = row.editor().component();
+                    for (Component part : control.getComponents()) {
+                        Rectangle r = part.getBounds();
+                        if (r.x < 0 || r.x + r.width > control.getWidth() || r.y + r.height > control.getHeight()) {
+                            problems.add(name + ": 값 칸 안의 " + part.getClass().getSimpleName() + " " + r + " 이 잘린다(값 칸 "
+                                    + control.getSize() + ")");
+                        }
+                    }
+                }
+            });
+        }
+
+        assertThat(problems).isEmpty();
     }
 }
