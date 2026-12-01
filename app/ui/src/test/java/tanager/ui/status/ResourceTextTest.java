@@ -78,7 +78,7 @@ class ResourceTextTest {
     }
 
     @Test
-    @DisplayName("CPU 는 정수 퍼센트, 메모리는 이름표 뒤에 사용/전체 GB 소수 한 자리다 — 한국어 · 영어")
+    @DisplayName("CPU 는 정수 퍼센트, 메모리는 이름표 뒤에 사용/전체 GB 소수 한 자리와 괄호 속 정수 퍼센트다 — 한국어 · 영어")
     void cpuAndMemoryText() {
         // given
         ResourceReport report =
@@ -89,8 +89,8 @@ class ResourceTextTest {
         List<ItemText> en = ResourceText.format(report, Locale.US, UTC);
 
         // then
-        assertThat(texts(ko)).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
-        assertThat(texts(en)).containsExactly("CPU 23%", "Memory 9.1/31.8 GB");
+        assertThat(texts(ko)).containsExactly("CPU 23%", "메모리 9.1/31.8 GB (29%)");
+        assertThat(texts(en)).containsExactly("CPU 23%", "Memory 9.1/31.8 GB (29%)");
     }
 
     @Test
@@ -185,7 +185,7 @@ class ResourceTextTest {
                 .isEqualTo(
                         "Total Windows memory — memory used by WSL is shown separately in the WSL group on the right");
         assertThat(alone.tooltip().getFirst()).isEqualTo("컴퓨터 전체 메모리");
-        assertThat(alone.tooltip()).contains("메모리 9.1/31.8 GB", "작은 그래프는 최근 사용률 변화다 (0~100%)");
+        assertThat(alone.tooltip()).contains("메모리 9.1/31.8 GB (29%)", "작은 그래프는 최근 사용률 변화다 (0~100%)");
     }
 
     @Test
@@ -203,15 +203,15 @@ class ResourceTextTest {
     }
 
     @Test
-    @DisplayName("디스크는 '디스크' 이름표 · 드라이브 이름 · 사용 비율, 툴팁에 드라이브 경로와 사용/전체 · 사용 가능 용량을 보인다(#269)")
+    @DisplayName("디스크는 '디스크' 이름표 · 드라이브 이름 · 사용/전체 (비율), 툴팁에 드라이브 경로와 사용/전체 · 사용 가능 용량을 보인다(#269)")
     void diskText() {
         // when
         ItemText disk = only(ResourceText.format(full(), Locale.KOREA, UTC), MonitorItem.DISK);
         ItemText en = only(ResourceText.format(full(), Locale.US, UTC), MonitorItem.DISK);
 
         // then: 210 / 476 = 44.1%
-        assertThat(disk.text()).isEqualTo("디스크 C: 44%");
-        assertThat(en.text()).isEqualTo("Disk C: 44%");
+        assertThat(disk.text()).isEqualTo("디스크 C: 210/476 GB (44%)");
+        assertThat(en.text()).isEqualTo("Disk C: 210/476 GB (44%)");
         assertThat(disk.tooltip()).contains("드라이브 C:\\", "210/476 GB 사용 중", "사용 가능 266 GB");
         assertThat(disk.graph()).isFalse();
     }
@@ -227,21 +227,21 @@ class ResourceTextTest {
         assertThat(texts(items))
                 .containsExactly(
                         "CPU 23%",
-                        "메모리 9.1/31.8 GB",
-                        "디스크 C: 44%",
+                        "메모리 9.1/31.8 GB (29%)",
+                        "디스크 C: 210/476 GB (44%)",
                         "WSL Ubuntu",
                         "CPU 12%",
-                        "메모리 3.2/16.0 GB",
-                        "디스크 41.0/1007 GB");
+                        "메모리 3.2/16.0 GB (20%)",
+                        "디스크 41.0/1007 GB (4%)");
         assertThat(texts(en))
                 .containsExactly(
                         "CPU 23%",
-                        "Memory 9.1/31.8 GB",
-                        "Disk C: 44%",
+                        "Memory 9.1/31.8 GB (29%)",
+                        "Disk C: 210/476 GB (44%)",
                         "WSL Ubuntu",
                         "CPU 12%",
-                        "Memory 3.2/16.0 GB",
-                        "Disk 41.0/1007 GB");
+                        "Memory 3.2/16.0 GB (20%)",
+                        "Disk 41.0/1007 GB (4%)");
         List<ItemText> wsl =
                 items.stream().filter(i -> i.item() == MonitorItem.WSL).toList();
         assertThat(wsl).hasSize(4);
@@ -271,7 +271,14 @@ class ResourceTextTest {
                 .containsExactly("CPU", "메모리", "디스크", "WSL Ubuntu", "CPU", "메모리", "디스크");
         assertThat(items)
                 .extracting(ItemText::value)
-                .containsExactly("23%", "9.1/31.8 GB", "C: 44%", "", "12%", "3.2/16.0 GB", "41.0/1007 GB");
+                .containsExactly(
+                        "23%",
+                        "9.1/31.8 GB (29%)",
+                        "C: 210/476 GB (44%)",
+                        "",
+                        "12%",
+                        "3.2/16.0 GB (20%)",
+                        "41.0/1007 GB (4%)");
         assertThat(items)
                 .extracting(ItemText::slot)
                 .containsExactly(
@@ -279,6 +286,51 @@ class ResourceTextTest {
         assertThat(only(ResourceText.format(full(), Locale.US, UTC), MonitorItem.MEMORY)
                         .name())
                 .isEqualTo("Memory");
+    }
+
+    @Test
+    @DisplayName("좁을 때 쓰는 줄인 값은 메모리 · 디스크의 괄호 퍼센트를 뺀 사용/전체다. CPU · 태그는 값 그대로다(#313)")
+    void briefValue() {
+        // when
+        List<ItemText> ko = ResourceText.format(full(), Locale.KOREA, UTC);
+        List<ItemText> en = ResourceText.format(full(), Locale.US, UTC);
+
+        // then
+        assertThat(ko)
+                .extracting(ItemText::brief)
+                .containsExactly("23%", "9.1/31.8 GB", "C: 210/476 GB", "", "12%", "3.2/16.0 GB", "41.0/1007 GB");
+        assertThat(en)
+                .extracting(ItemText::brief)
+                .containsExactly("23%", "9.1/31.8 GB", "C: 210/476 GB", "", "12%", "3.2/16.0 GB", "41.0/1007 GB");
+    }
+
+    @Test
+    @DisplayName("퍼센트는 바이트 비율의 정수 반올림이고, WSL 디스크 전체(1007 GB 상한)와 사용 가능 계산은 그대로다(#313)")
+    void percentRounding() {
+        // given: 435/456 GB = 95.4% · 91/1007 GB = 9.0%
+        ResourceSample sample = new ResourceSample(
+                AT,
+                0.04,
+                8,
+                gb(10.3, 15.7),
+                Optional.of(new DiskUsage("C:\\", gb(435, 456))),
+                Optional.of(new WslUsage("Ubuntu", gb(1.6, 10.7), gb(91, 1007), Optional.of(0.02))));
+        ResourceReport report = report(sample, full().levels(), EnumSet.allOf(MonitorItem.class));
+
+        // when
+        List<ItemText> items = ResourceText.format(report, Locale.KOREA, UTC);
+
+        // then
+        assertThat(texts(items))
+                .containsExactly(
+                        "CPU 4%",
+                        "메모리 10.3/15.7 GB (66%)",
+                        "디스크 C: 435/456 GB (95%)",
+                        "WSL Ubuntu",
+                        "CPU 2%",
+                        "메모리 1.6/10.7 GB (15%)",
+                        "디스크 91.0/1007 GB (9%)");
+        assertThat(items.getLast().tooltip()).contains("91.0/1007 GB 사용 중", "사용 가능 916 GB");
     }
 
     @Test
@@ -414,7 +466,7 @@ class ResourceTextTest {
         List<ItemText> items = ResourceText.format(report, Locale.US, UTC);
 
         // then: 0.4% 는 0% 로 반올림한다
-        assertThat(texts(items)).containsExactly("CPU 0%", "Memory 100/512 MB");
+        assertThat(texts(items)).containsExactly("CPU 0%", "Memory 100/512 MB (20%)");
     }
 
     @Test

@@ -24,6 +24,7 @@ import tanager.ui.i18n.Msg;
  * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 명칭(CPU · 메모리 · 디스크)과 값을 따로 준다 — 화면은 명칭 →
  * 그래프 → 값 순이다(#269, #290). WSL 항목은 한 줄 오른쪽 WSL 묶음에 태그("WSL 배포판") · CPU · 메모리 · 디스크 순으로 놓인다(#286, #290,
  * #295). WSL CPU 는 첫 표본에 값이 없어 그때는 빠진다.
+ * 메모리 · 디스크 값은 사용/전체 뒤 괄호에 사용 비율이다(10.3/15.7 GB (66%), #313) — 좁을 때는 괄호를 뺀 줄인 값을 쓴다({@link StatusFit}).
  * 퍼센트는 정수, GB · MB 는 소수 한 자리이고 100 이상이면 정수다. 단위는 전체 크기로 고른다(1 GB 미만이면 MB). 1 GB = 2^30 바이트 — 작업
  * 관리자 · 탐색기와 같은 값이 나온다. 값 항목의 툴팁에는 단계(낮음 · 보통 · 높음 · 위험)와 그 경계가 있다(#295).
  */
@@ -81,6 +82,7 @@ final class ResourceText {
                     Slot.CPU,
                     t(Msg.STATUS_MENU_CPU),
                     t(Msg.STATUS_CPU, percent),
+                    t(Msg.STATUS_CPU, percent),
                     level,
                     true,
                     List.of(
@@ -93,13 +95,15 @@ final class ResourceText {
         ItemText memory(Usage memory, UsageLevel level, boolean wslShown) {
             Amount a = amount(memory);
             String name = t(Msg.STATUS_MENU_MEMORY);
-            String value = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
+            String brief = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
+            String value = withPercent(brief, memory);
             String whose = t(wslShown ? Msg.STATUS_TIP_MEMORY_WINDOWS : Msg.STATUS_TIP_MEMORY);
             return item(
                     MonitorItem.MEMORY,
                     Slot.MEMORY,
                     name,
                     value,
+                    brief,
                     level,
                     true,
                     List.of(
@@ -112,13 +116,18 @@ final class ResourceText {
 
         ItemText disk(DiskUsage disk, UsageLevel level) {
             Amount a = amount(disk.usage());
-            String value = t(
-                    Msg.STATUS_DISK,
-                    driveName(disk.root()),
-                    Math.round(disk.usage().ratio() * 100));
+            String brief = t(Msg.STATUS_DISK, driveName(disk.root()), a.used(), a.total(), a.unit());
             List<String> lines = List.of(
                     t(Msg.STATUS_TIP_DRIVE, disk.root()), used(a), available(a), scale(level, thresholds.disk()));
-            return item(MonitorItem.DISK, Slot.DISK, t(Msg.STATUS_MENU_DISK), value, level, false, lines);
+            return item(
+                    MonitorItem.DISK,
+                    Slot.DISK,
+                    t(Msg.STATUS_MENU_DISK),
+                    withPercent(brief, disk.usage()),
+                    brief,
+                    level,
+                    false,
+                    lines);
         }
 
         ItemText wslName(WslUsage wsl) {
@@ -126,6 +135,7 @@ final class ResourceText {
                     MonitorItem.WSL,
                     Slot.WSL_TAG,
                     t(Msg.STATUS_WSL_NAME, wsl.distro()),
+                    "",
                     "",
                     UsageLevel.LOW,
                     false,
@@ -144,6 +154,7 @@ final class ResourceText {
                     Slot.WSL_CPU,
                     t(Msg.STATUS_MENU_CPU),
                     t(Msg.STATUS_CPU, percent),
+                    t(Msg.STATUS_CPU, percent),
                     level,
                     true,
                     lines);
@@ -151,7 +162,7 @@ final class ResourceText {
 
         ItemText wslMemory(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.vmMemory());
-            String value = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
+            String brief = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
             List<String> lines = List.of(
                     t(Msg.STATUS_TIP_WSL_MEMORY, wsl.distro()),
                     t(Msg.STATUS_TIP_WSL_HOST_MEMORY),
@@ -159,21 +170,44 @@ final class ResourceText {
                     available(a),
                     scale(level, thresholds.memory()),
                     t(Msg.STATUS_TIP_GRAPH));
-            return item(MonitorItem.WSL, Slot.WSL_MEMORY, t(Msg.STATUS_MENU_MEMORY), value, level, true, lines);
+            return item(
+                    MonitorItem.WSL,
+                    Slot.WSL_MEMORY,
+                    t(Msg.STATUS_MENU_MEMORY),
+                    withPercent(brief, wsl.vmMemory()),
+                    brief,
+                    level,
+                    true,
+                    lines);
         }
 
         ItemText wslDisk(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.rootDisk());
-            String value = t(Msg.STATUS_WSL_DISK, a.used(), a.total(), a.unit());
+            String brief = t(Msg.STATUS_WSL_DISK, a.used(), a.total(), a.unit());
             List<String> lines = List.of(
                     t(Msg.STATUS_TIP_WSL_DISK, wsl.distro()), used(a), available(a), scale(level, thresholds.disk()));
-            return item(MonitorItem.WSL, Slot.WSL_DISK, t(Msg.STATUS_MENU_DISK), value, level, false, lines);
+            return item(
+                    MonitorItem.WSL,
+                    Slot.WSL_DISK,
+                    t(Msg.STATUS_MENU_DISK),
+                    withPercent(brief, wsl.rootDisk()),
+                    brief,
+                    level,
+                    false,
+                    lines);
         }
 
         ItemText wslUnavailable(ProbeError error) {
             String reason = t(Msg.STATUS_WSL_UNAVAILABLE, reason(error));
             return item(
-                    MonitorItem.WSL, Slot.WSL_TAG, t(Msg.STATUS_WSL_NONE), "", UsageLevel.LOW, false, List.of(reason));
+                    MonitorItem.WSL,
+                    Slot.WSL_TAG,
+                    t(Msg.STATUS_WSL_NONE),
+                    "",
+                    "",
+                    UsageLevel.LOW,
+                    false,
+                    List.of(reason));
         }
 
         String reason(ProbeError error) {
@@ -191,6 +225,7 @@ final class ResourceText {
                 Slot slot,
                 String name,
                 String value,
+                String brief,
                 UsageLevel level,
                 boolean graph,
                 List<String> details) {
@@ -200,7 +235,7 @@ final class ResourceText {
             }
             lines.add(t(Msg.STATUS_TIP_UPDATED, TIME.format(at.atZone(zone))));
             lines.add(t(Msg.STATUS_TIP_CLICK));
-            return new ItemText(item, slot, name, value, level, graph, lines);
+            return new ItemText(item, slot, name, value, brief, level, graph, lines);
         }
 
         // 단계와 경계: 단계 보통 — 보통 50% · 높음 75% · 위험 85% 부터
@@ -234,6 +269,11 @@ final class ResourceText {
                         case HIGH -> Msg.STATUS_LEVEL_HIGH;
                         case CRITICAL -> Msg.STATUS_LEVEL_CRITICAL;
                     });
+        }
+
+        // 9.1/31.8 GB → 9.1/31.8 GB (29%). 비율은 반올림한 표시 값이 아니라 바이트로 잰다
+        String withPercent(String brief, Usage usage) {
+            return t(Msg.STATUS_WITH_PERCENT, brief, percent(usage.ratio()));
         }
 
         String used(Amount a) {
