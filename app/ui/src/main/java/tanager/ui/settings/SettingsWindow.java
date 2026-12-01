@@ -16,7 +16,6 @@ import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
-import javax.swing.JOptionPane;
 import javax.swing.KeyStroke;
 import javax.swing.WindowConstants;
 import javax.swing.filechooser.FileNameExtensionFilter;
@@ -34,6 +33,7 @@ import tanager.application.port.out.TerminalScheme;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.Result;
 import tanager.ui.brand.AppIcon;
+import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 
@@ -50,13 +50,13 @@ public final class SettingsWindow {
     private static final int MIN_HEIGHT = 480;
     private static final String FIND = "tanager.settings.find";
 
-    /** 창이 밖에서 받는 것들. */
+    /** 창이 밖에서 받는 것들. {@code startValues}: 시작할 때만 읽는 키(화면 언어, #302)의 이번 실행 시작 값. */
     public record Services(
             SettingsRegistry registry,
             SettingsUseCase settings,
             ColorSchemesUseCase schemes,
             ListProfilesUseCase profiles,
-            Runnable openJson,
+            Map<ConfigPath, JsonValue> startValues,
             Consumer<Optional<String>> preview,
             Consumer<List<TerminalScheme>> schemesLoaded,
             Executor background,
@@ -66,7 +66,7 @@ public final class SettingsWindow {
             Objects.requireNonNull(settings, "settings");
             Objects.requireNonNull(schemes, "schemes");
             Objects.requireNonNull(profiles, "profiles");
-            Objects.requireNonNull(openJson, "openJson");
+            startValues = Map.copyOf(startValues);
             Objects.requireNonNull(preview, "preview");
             Objects.requireNonNull(schemesLoaded, "schemesLoaded");
             Objects.requireNonNull(background, "background");
@@ -91,7 +91,13 @@ public final class SettingsWindow {
 
     /** 창을 띄운다. 이미 열려 있으면 앞으로 가져온다(같은 창 하나). */
     public void show() {
+        show(Optional.empty());
+    }
+
+    /** 창을 띄우고 {@code section} 이 있으면 그 섹션을 보인다(설정 메뉴의 색 구성표 · 키, #302). */
+    public void show(Optional<String> section) {
         JFrame window = frame.orElseGet(this::create);
+        section.ifPresent(id -> panel.ifPresent(p -> p.select(id)));
         if (!window.isVisible()) {
             window.setVisible(true);
         }
@@ -205,11 +211,6 @@ public final class SettingsWindow {
         }
 
         @Override
-        public void openJson() {
-            services.openJson().run();
-        }
-
-        @Override
         public void importScheme(Component parent) {
             JFileChooser chooser = new JFileChooser();
             chooser.setFileFilter(new FileNameExtensionFilter(Msg.SETTINGS_WINDOW_SCHEME_FILES.text(), "json"));
@@ -241,13 +242,17 @@ public final class SettingsWindow {
         }
 
         @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return Optional.ofNullable(services.startValues().get(key));
+        }
+
+        @Override
         public boolean confirmReset(Component parent, String section, int count) {
-            return JOptionPane.showConfirmDialog(
-                            parent,
-                            Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
-                            Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
-                            JOptionPane.OK_CANCEL_OPTION)
-                    == JOptionPane.OK_OPTION;
+            return ConfirmDialog.ask(
+                    parent,
+                    Msg.SETTINGS_WINDOW_RESET_TITLE.text(),
+                    Msg.SETTINGS_WINDOW_RESET_CONFIRM.text(section, count),
+                    ConfirmDialog.Kind.QUESTION);
         }
 
         @Override

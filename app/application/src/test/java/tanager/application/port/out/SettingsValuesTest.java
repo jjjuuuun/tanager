@@ -42,7 +42,7 @@ class SettingsValuesTest {
     }
 
     private static final AppConfig CHANGED = config(
-            new AppearanceConfig(ThemeMode.DARK, AnimationMode.OFF),
+            new AppearanceConfig(ThemeMode.DARK, AnimationMode.OFF, UiLanguage.KO),
             new TerminalConfig("Consolas", 16, 1.5, 500, new TerminalConfig.ColorSchemes("soft-paper", "soft-paper")),
             new MonitorConfig(false, 3, EnumSet.of(MonitorItem.CPU, MonitorItem.WSL), 0.5, 5, 0.6, 0.7),
             new KeyConfig(Optional.of("ctrl B"), Map.of("pane.splitRight", "ctrl shift D")));
@@ -60,7 +60,10 @@ class SettingsValuesTest {
     void enums() {
         assertThat(value("appearance", "theme")).contains(text("DARK"));
         assertThat(value("appearance", "animations")).contains(text("OFF"));
+        assertThat(value("appearance", "language")).contains(text("KO"));
         assertThat(value("openPlacement")).contains(text("NEW_TAB"));
+        assertThat(SettingsValues.valueOf(AppConfig.defaults(), ConfigPath.of("appearance", "language")))
+                .contains(text("SYSTEM"));
     }
 
     @Test

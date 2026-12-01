@@ -42,7 +42,7 @@ import tanager.ui.theme.Themed;
 
 /**
  * 오른쪽 폼의 항목 줄 하나(ADR-0006 개정 설정 창 S1): 왼쪽 이름(13px 600) + 설명(12px {@code muted}), 오른쪽 컨트롤, 바뀐 항목은 왼쪽 2px
- * {@code accent} + "↺ 변경됨", 아래에 그 칸의 경고. 마우스를 올리면 툴팁에 JSON 키. 값을 쓰기 전에 항목 종류의 검사({@link FieldType#check})와 글꼴의
+ * {@code accent} + "↺ 변경됨", 아래에 그 칸의 경고와 안내(시작할 때만 읽는 값을 바꾸면 "다시 시작하면 적용됩니다", #302). 마우스를 올리면 툴팁에 JSON 키. 값을 쓰기 전에 항목 종류의 검사({@link FieldType#check})와 글꼴의
  * 한글 검사를 하고, 걸리면 쓰지 않고 그 칸에 알린다. EDT 에서만 쓴다.
  *
  * <p>줄 배치(#296): 이름이 한 줄로 들어갈 폭이 남으면 컨트롤을 오른쪽에, 아니면(색 구성표 카드처럼 넓은 컨트롤) 이름 아래로 내린다. 이름 칸은 가장 긴 낱말보다
@@ -76,6 +76,8 @@ final class FieldRow implements FieldEditor.Sink {
     private final JLabel help = new JLabel();
     private final JButton changed = new JButton(Msg.SETTINGS_WINDOW_CHANGED.text());
     private final JLabel warning = new JLabel();
+    private final JLabel notice = new JLabel();
+    private final FieldEditors.Context context;
     private final String plainLabel;
     private final List<TextRange> hits;
     private final String helpText;
@@ -91,6 +93,7 @@ final class FieldRow implements FieldEditor.Sink {
         this.field = Objects.requireNonNull(field, "field");
         this.write = Objects.requireNonNull(write, "write");
         this.preview = Objects.requireNonNull(preview, "preview");
+        this.context = Objects.requireNonNull(context, "context");
         this.editor = FieldEditors.create(section, field, context, this);
         this.plainLabel = context.text().text(section, field.labelKey());
         this.hits = List.copyOf(hits);
@@ -103,6 +106,10 @@ final class FieldRow implements FieldEditor.Sink {
         Themed.foreground(help, ColorToken.MUTED);
         Themed.foreground(warning, ColorToken.WARN);
         warning.setVisible(false);
+        notice.setText(Msg.SETTINGS_WINDOW_RESTART.text());
+        notice.setFont(notice.getFont().deriveFont((float) HELP_SIZE));
+        Themed.foreground(notice, ColorToken.ACCENT);
+        notice.setVisible(false);
         changed.setToolTipText(Msg.SETTINGS_WINDOW_CHANGED_TIP.text());
         changed.setFocusable(false);
         changed.setContentAreaFilled(false);
@@ -116,6 +123,7 @@ final class FieldRow implements FieldEditor.Sink {
         panel.add(changed);
         panel.add(editor.component());
         panel.add(warning);
+        panel.add(notice);
         panel.setToolTipText(Msg.SETTINGS_WINDOW_KEY_TIP.text(field.id()));
         label.setToolTipText(panel.getToolTipText());
         help.setToolTipText(panel.getToolTipText());
@@ -139,6 +147,14 @@ final class FieldRow implements FieldEditor.Sink {
         this.config = Objects.requireNonNull(next, "next");
         editor.show(next);
         mark(SettingsValues.changed(field, next));
+        // 시작할 때의 값과 다르면 다시 시작해야 적용된다(화면 언어, #302)
+        boolean restart = context.startValue(field.key())
+                .map(started -> !Optional.of(started).equals(SettingsValues.valueOf(next, field.key())))
+                .orElse(false);
+        if (restart != notice.isVisible()) {
+            notice.setVisible(restart);
+            panel.revalidate();
+        }
     }
 
     boolean changedShown() {
@@ -161,6 +177,10 @@ final class FieldRow implements FieldEditor.Sink {
 
     Optional<String> warningText() {
         return warning.isVisible() ? Optional.of(warning.getText()) : Optional.empty();
+    }
+
+    Optional<String> noticeText() {
+        return notice.isVisible() ? Optional.of(notice.getText()) : Optional.empty();
     }
 
     /** "↺ 변경됨": 이 항목만 기본값으로(키를 지운다). */
@@ -309,9 +329,10 @@ final class FieldRow implements FieldEditor.Sink {
             return labelHeight + helpHeight;
         }
 
-        int height(int warningHeight) {
+        // below: 아래 줄(경고 · 안내)의 높이 — 줄마다 앞 간격 포함
+        int height(int below) {
             int top = beside ? Math.max(wordsHeight(), controlHeight) : wordsHeight() + LINE_GAP + controlHeight;
-            return top + (warningHeight > 0 ? LINE_GAP + warningHeight : 0);
+            return top + below;
         }
     }
 
@@ -364,8 +385,14 @@ final class FieldRow implements FieldEditor.Sink {
                 + editor.component().getPreferredSize().width;
     }
 
-    private int warningHeight() {
-        return warning.isVisible() ? warning.getPreferredSize().height : 0;
+    private int belowHeight() {
+        int height = 0;
+        for (JLabel line : List.of(warning, notice)) {
+            if (line.isVisible()) {
+                height += LINE_GAP + line.getPreferredSize().height;
+            }
+        }
+        return height;
     }
 
     private final class RowLayout implements LayoutManager {
@@ -380,7 +407,7 @@ final class FieldRow implements FieldEditor.Sink {
             Insets insets = row.getInsets();
             Plan plan = plan(widthOf(row));
             return new Dimension(
-                    natural() + insets.left + insets.right, plan.height(warningHeight()) + insets.top + insets.bottom);
+                    natural() + insets.left + insets.right, plan.height(belowHeight()) + insets.top + insets.bottom);
         }
 
         @Override
@@ -413,10 +440,16 @@ final class FieldRow implements FieldEditor.Sink {
                 controlX = x;
             }
             editor.component().setBounds(controlX, controlY, plan.controlWidth(), plan.controlHeight());
-            int top = plan.height(0);
-            warning.setBounds(x, y + top + LINE_GAP, width, warningHeight());
+            int next = y + plan.height(0);
+            for (JLabel line : List.of(warning, notice)) {
+                if (line.isVisible()) {
+                    int height = line.getPreferredSize().height;
+                    line.setBounds(x, next + LINE_GAP, width, height);
+                    next += LINE_GAP + height;
+                }
+            }
             // 폭이 바뀌어 높이가 달라졌으면(카드가 한 줄 더 · 이름이 아래로) 폼이 다시 재게 한다
-            int needed = plan.height(warningHeight()) + insets.top + insets.bottom;
+            int needed = plan.height(belowHeight()) + insets.top + insets.bottom;
             if (row.getHeight() > 0 && needed != row.getHeight()) {
                 SwingUtilities.invokeLater(panel::revalidate);
             }

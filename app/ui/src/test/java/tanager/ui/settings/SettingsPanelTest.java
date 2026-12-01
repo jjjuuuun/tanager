@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.AbstractButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.LookAndFeel;
@@ -33,6 +34,7 @@ import tanager.application.port.out.AppearanceConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.ThemeMode;
+import tanager.application.port.out.UiLanguage;
 import tanager.application.service.CoreSettings;
 import tanager.application.service.SettingsCatalog;
 import tanager.ui.keys.Key;
@@ -41,10 +43,10 @@ import tanager.ui.theme.SoftDarkLaf;
 
 /** 설정 창 S1 의 내용(화면 없이, #274): 왼쪽 목록 · 찾기 · 오른쪽 폼 · 바로 적용 · 되돌리기 · 키 충돌. */
 class SettingsPanelTest {
+    private static final ConfigPath LANGUAGE = ConfigPath.of("appearance", "language");
     private final List<Map<ConfigPath, Optional<JsonValue>>> writes = new ArrayList<>();
     private final List<String> confirmations = new ArrayList<>();
     private final List<Optional<String>> previews = new ArrayList<>();
-    private int jsonOpened;
     private LookAndFeel previous;
     private SettingsPanel panel;
 
@@ -52,11 +54,6 @@ class SettingsPanelTest {
         @Override
         public void write(Map<ConfigPath, Optional<JsonValue>> changes) {
             writes.add(changes);
-        }
-
-        @Override
-        public void openJson() {
-            jsonOpened++;
         }
 
         @Override
@@ -76,6 +73,12 @@ class SettingsPanelTest {
         @Override
         public Optional<Path> chooseFolder(Component parent) {
             return Optional.empty();
+        }
+
+        // 시스템 언어로 시작했다
+        @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return key.equals(LANGUAGE) ? Optional.of(new JsonValue.Text("SYSTEM")) : Optional.empty();
         }
     };
 
@@ -100,6 +103,20 @@ class SettingsPanelTest {
             action.run();
             return null;
         });
+    }
+
+    private static AppConfig language(UiLanguage language) {
+        AppConfig base = AppConfig.defaults();
+        return new AppConfig(
+                base.defaultProfile(),
+                base.profiles(),
+                base.openPlacement(),
+                new AppearanceConfig(ThemeMode.SYSTEM, AnimationMode.AUTO, language),
+                base.terminal(),
+                base.history(),
+                base.monitor(),
+                base.keys(),
+                base.toolkit());
     }
 
     private static AppConfig appearance(ThemeMode theme, AnimationMode animations) {
@@ -188,6 +205,44 @@ class SettingsPanelTest {
         // then
         assertThat(writes)
                 .containsExactly(Map.of(ConfigPath.of("appearance", "theme"), Optional.of(new JsonValue.Text("DARK"))));
+    }
+
+    @Test
+    @DisplayName("일반 › 언어는 시스템 따라가기 · English · 한국어 이고, 고르면 appearance.language 하나만 바로 쓴다(#302)")
+    void choosingLanguageWritesOneKey() {
+        // given
+        run(() -> panel.select("general"));
+
+        // when
+        run(() -> panel.choose("appearance.language", "KO"));
+
+        // then
+        assertThat(onEdt(() -> panel.shownFields())).startsWith("appearance.language");
+        assertThat(onEdt(() -> panel.labelText("appearance.language"))).contains("언어");
+        assertThat(onEdt(() -> panel.optionLabels("appearance.language")))
+                .containsExactly("시스템 따라가기", "English", "한국어");
+        assertThat(writes).containsExactly(Map.of(LANGUAGE, Optional.of(new JsonValue.Text("KO"))));
+    }
+
+    @Test
+    @DisplayName("시작한 언어와 다른 언어가 설정되면 언어 행 아래에 '다시 시작하면 적용됩니다' 가 보이고, 되돌리면 사라진다(#302)")
+    void languageNeedsRestart() {
+        // given
+        run(() -> panel.select("general"));
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).isEmpty();
+
+        // when
+        run(() -> panel.configChanged(language(UiLanguage.KO)));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).contains("다시 시작하면 적용됩니다");
+        assertThat(onEdt(() -> panel.restartNotice("openPlacement"))).isEmpty();
+
+        // when 시작한 값으로 돌아오면
+        run(() -> panel.configChanged(language(UiLanguage.SYSTEM)));
+
+        // then
+        assertThat(onEdt(() -> panel.restartNotice("appearance.language"))).isEmpty();
     }
 
     @Test
@@ -325,13 +380,13 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("왼쪽 아래 '설정 파일 열기 (JSON)' 은 JSON 을 연다")
-    void opensJson() {
+    @DisplayName("설정 창에는 '설정 파일 열기 (JSON)' 버튼이 없다 — 설정 창에서 전부 바꿀 수 있다(#302)")
+    void noJsonButton() {
         // when
-        run(panel::openJson);
+        List<String> buttons = onEdt(() -> buttonTexts(panel.component()));
 
         // then
-        assertThat(jsonOpened).isEqualTo(1);
+        assertThat(buttons).isNotEmpty().noneMatch(text -> text.contains("JSON") || text.contains("{ }"));
     }
 
     @Test
@@ -346,6 +401,20 @@ class SettingsPanelTest {
         // then
         assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("LIGHT"));
     }
+
+    private static List<String> buttonTexts(Component component) {
+        List<String> texts = new ArrayList<>();
+        if (component instanceof AbstractButton button) {
+            texts.add(String.valueOf(button.getText()));
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                texts.addAll(buttonTexts(child));
+            }
+        }
+        return texts;
+    }
+
     // 화면 없이 validate() 가 돌지 않으므로 위에서부터 레이아웃을 직접 돌린다. 줄 높이가 폭을 따르므로 두 번
     private static void layOut(Component component) {
         for (int pass = 0; pass < 3; pass++) {

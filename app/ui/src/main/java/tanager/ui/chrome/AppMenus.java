@@ -13,7 +13,7 @@ import tanager.ui.keys.LayoutAction;
 import tanager.ui.keys.TabAction;
 
 /**
- * 제목 표시줄 메뉴 막대와 레일 ⚙ 메뉴의 내용(#273, ADR-0006 개정 창 구성 A "메뉴 내용"). 순수 모델이다 — Swing 메뉴는 {@link AppMenuBar} 가 이
+ * 제목 표시줄 메뉴 막대와 레일 테마 버튼 메뉴의 내용(#273 · #302, ADR-0006 개정 창 구성 A "메뉴 내용"). 순수 모델이다 — Swing 메뉴는 {@link AppMenuBar} 가 이
  * 값으로 만든다. 단축키 글자는 지금 키 표에서 읽어(#183) 메뉴와 실제 키가 어긋나지 않는다. 메뉴 막대는 명령 팔레트(#275)와 같은 원본이다.
  */
 public final class AppMenus {
@@ -109,6 +109,9 @@ public final class AppMenus {
         /** 터미널 색 구성표(설정 창 › 모양, #274). */
         record ColorSchemes() implements Command {}
 
+        /** 키보드 단축키 바꾸기(설정 창 › 키, #302). */
+        record KeySettings() implements Command {}
+
         /** 사이드바 한 칸 넓게 — 경계 끌기의 키보드 길(#294). */
         record SidebarWider() implements Command {}
 
@@ -127,11 +130,12 @@ public final class AppMenus {
         }
     }
 
-    /** 파일 · 편집 · 보기 · 터미널 · 도움말(이 순서, 밑줄 글자 F E V T H). */
+    /** 파일 · 편집 · 보기 · 터미널 · 설정 · 도움말(이 순서, 밑줄 글자 F E V T S H — 설정은 IDE 처럼 도움말 앞, #302). */
     public static List<Menu> menus(Keymap keymap, State state) {
         Objects.requireNonNull(keymap, "keymap");
         Objects.requireNonNull(state, "state");
-        return List.of(file(keymap), edit(keymap), view(keymap, state), terminal(keymap), help());
+        return List.of(
+                file(keymap), edit(keymap), view(keymap, state), terminal(keymap), settings(keymap, state), help());
     }
 
     /** 밑줄 글자(메뉴 순서). */
@@ -143,14 +147,13 @@ public final class AppMenus {
         return List.copyOf(mnemonics);
     }
 
-    /** 레일 아래 ⚙ 의 작은 메뉴. */
-    public static List<Entry> gear(Keymap keymap) {
-        Objects.requireNonNull(keymap, "keymap");
+    /** 레일 맨 아래 테마 버튼의 작은 메뉴(#302): 다크 · 라이트 · 시스템 따라가기, 지금 설정에 ✓. */
+    public static List<Entry> themeChoices(ThemeMode current) {
+        Objects.requireNonNull(current, "current");
         return List.of(
-                run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),
-                run(keymap, Msg.MENU_SETTINGS_FILE, new KeyAction.OpenSettingsFile()),
-                plain(Msg.MENU_KEYS, new Command.ShowKeys()),
-                plain(Msg.MENU_COLOR_SCHEMES, new Command.ColorSchemes()));
+                themeItem(Msg.MENU_THEME_DARK, ThemeMode.DARK, current),
+                themeItem(Msg.MENU_THEME_LIGHT, ThemeMode.LIGHT, current),
+                themeItem(Msg.MENU_THEME_SYSTEM, ThemeMode.SYSTEM, current));
     }
 
     private static Menu file(Keymap keymap) {
@@ -162,9 +165,6 @@ public final class AppMenus {
                         new Shells(Msg.MENU_NEW_TAB_WITH.text()),
                         run(keymap, Msg.SHELL_MENU_OPEN_WITH, new KeyAction.ChooseShell()),
                         run(keymap, Msg.MENU_OPEN_FOLDER, new KeyAction.OpenFolder()),
-                        new Separator(),
-                        run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),
-                        run(keymap, Msg.MENU_SETTINGS_FILE, new KeyAction.OpenSettingsFile()),
                         new Separator(),
                         new Item(Msg.MENU_EXIT.text(), new Command.Exit(), Optional.of(EXIT_KEY), Optional.empty())));
     }
@@ -185,12 +185,6 @@ public final class AppMenus {
     }
 
     private static Menu view(Keymap keymap, State state) {
-        Submenu theme = new Submenu(
-                Msg.MENU_THEME.text(),
-                List.of(
-                        themeItem(Msg.MENU_THEME_SYSTEM, ThemeMode.SYSTEM, state.theme()),
-                        themeItem(Msg.MENU_THEME_DARK, ThemeMode.DARK, state.theme()),
-                        themeItem(Msg.MENU_THEME_LIGHT, ThemeMode.LIGHT, state.theme())));
         return new Menu(
                 Msg.MENU_VIEW.text(),
                 'V',
@@ -201,7 +195,6 @@ public final class AppMenus {
                         plain(Msg.MENU_SIDEBAR_NARROWER, new Command.SidebarNarrower()),
                         toggle(keymap, Msg.MENU_STATUS_BAR, new KeyAction.ToggleStatusBar(), state.statusBar()),
                         new Separator(),
-                        theme,
                         run(keymap, Msg.MENU_FONT_BIGGER, new KeyAction.FontBigger()),
                         run(keymap, Msg.MENU_FONT_SMALLER, new KeyAction.FontSmaller()),
                         run(keymap, Msg.MENU_FONT_RESET, new KeyAction.FontReset()),
@@ -222,6 +215,25 @@ public final class AppMenus {
                         run(keymap, Msg.MENU_PREVIOUS_TAB, new TabAction.Previous()),
                         new Separator(),
                         run(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close())));
+    }
+
+    // 설정 · 테마 · 색 구성표 · 키(#302 — 파일 메뉴 · 보기 › 테마 · 레일 ⚙ 에 흩어져 있던 것). 언어는 설정 창에서 고른다
+    private static Menu settings(Keymap keymap, State state) {
+        Submenu theme = new Submenu(
+                Msg.MENU_THEME.text(),
+                List.of(
+                        themeItem(Msg.MENU_THEME_SYSTEM, ThemeMode.SYSTEM, state.theme()),
+                        themeItem(Msg.MENU_THEME_DARK, ThemeMode.DARK, state.theme()),
+                        themeItem(Msg.MENU_THEME_LIGHT, ThemeMode.LIGHT, state.theme())));
+        return new Menu(
+                Msg.MENU_SETTINGS_MENU.text(),
+                'S',
+                List.of(
+                        run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),
+                        new Separator(),
+                        theme,
+                        plain(Msg.MENU_COLOR_SCHEMES, new Command.ColorSchemes()),
+                        plain(Msg.MENU_KEY_SETTINGS, new Command.KeySettings())));
     }
 
     private static Menu help() {

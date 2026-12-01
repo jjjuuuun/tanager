@@ -42,8 +42,7 @@ class CommandPaletteTest {
         field = new JTextField();
         // MainWindow 와 같이 잇는다: 찾기 상자가 > 뒤 글자를 팔레트로 넘긴다
         TitleSearch search = new TitleSearch(field, Keymap.defaults());
-        CommandContributor menus = () -> MenuCommands.of(
-                AppMenus.menus(Keymap.defaults(), STATE), AppMenus.gear(Keymap.defaults()), menuRan::add);
+        CommandContributor menus = () -> MenuCommands.of(AppMenus.menus(Keymap.defaults(), STATE), menuRan::add);
         palette = new CommandPalette(field, List.of(menus, extra), () -> left.add("leave"));
         search.onCommand(palette::typed);
     }
@@ -71,7 +70,7 @@ class CommandPaletteTest {
 
         // then
         assertThat(palette.showing()).isTrue();
-        assertThat(labels()).contains("오른쪽으로 분할", "설정", TestCommandContributor.LABEL);
+        assertThat(labels()).contains("오른쪽으로 분할", "설정…", "키보드 단축키…", TestCommandContributor.LABEL);
         assertThat(palette.selected()).isZero();
     }
 

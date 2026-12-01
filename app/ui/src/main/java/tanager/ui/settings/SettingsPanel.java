@@ -2,7 +2,6 @@ package tanager.ui.settings;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -27,7 +26,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
 import javax.swing.Scrollable;
-import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -51,7 +49,7 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
 /**
- * 설정 창 S1 의 내용(#274, ADR-0006 개정): 왼쪽 목록(폭 208 · 위 "설정 찾기" · 섹션 줄 · 아래 "설정 파일 열기 (JSON)") + 오른쪽 폼(섹션 제목 · "↺ 기본값으로
+ * 설정 창 S1 의 내용(#274, ADR-0006 개정): 왼쪽 목록(폭 208 · 위 "설정 찾기" · 섹션 줄. 설정 파일 열기 버튼은 #302 에서 뺐다) + 오른쪽 폼(섹션 제목 · "↺ 기본값으로
  * 되돌리기" · 항목 줄) + 아래 줄("✓ 바로 적용 · config.json 에 저장됨" · 닫기). 화면은 레지스트리({@link SettingsRegistry})만 보고 만든다 — 섹션을
  * 더하면 목록 · 찾기 · 폼에 저절로 나온다.
  *
@@ -64,18 +62,13 @@ public final class SettingsPanel {
     private static final int ROW_HEIGHT = 32;
     private static final int FORM_PAD = 28;
     private static final int TITLE_SIZE = 18;
-    private static final int HINT_SIZE = 12;
     private static final int FOOTER_HEIGHT = 52;
     private static final String CHECK = "✓";
-    private static final String BRACES = "{ }";
 
     /** 패널이 밖에 맡기는 일. */
     public interface Host {
         /** 키마다 값을 config.json 에 쓴다(비면 지운다). 블로킹하지 않는다 — 결과는 {@link #written} · {@link #failed} 로 온다. */
         void write(Map<ConfigPath, Optional<JsonValue>> changes);
-
-        /** 설정 파일을 OS 편집기로 연다. */
-        void openJson();
 
         /** 구성표 파일을 골라 가져온다. */
         void importScheme(Component parent);
@@ -88,6 +81,9 @@ public final class SettingsPanel {
 
         /** 폴더를 고른다. */
         Optional<Path> chooseFolder(Component parent);
+
+        /** 시작할 때만 읽는 키(화면 언어, #302)면 이번 실행이 시작할 때의 값. 다르면 그 행에 "다시 시작하면 적용됩니다". */
+        Optional<JsonValue> startValue(ConfigPath key);
     }
 
     private final SettingsRegistry registry;
@@ -235,27 +231,6 @@ public final class SettingsPanel {
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
         left.add(scroll, BorderLayout.CENTER);
-
-        JPanel bottom = new JPanel();
-        bottom.setOpaque(false);
-        bottom.setLayout(new BoxLayout(bottom, BoxLayout.Y_AXIS));
-        bottom.setBorder(new EmptyBorder(8, 12, 12, 12));
-        JButton json = new JButton(BRACES + "  " + Msg.SETTINGS_WINDOW_OPEN_JSON.text());
-        json.setContentAreaFilled(false);
-        json.setBorderPainted(false);
-        json.setFocusable(false);
-        json.setHorizontalAlignment(SwingConstants.LEFT);
-        json.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        json.setBorder(new EmptyBorder(0, 0, 0, 0));
-        Themed.foreground(json, ColorToken.ACCENT);
-        json.addActionListener(e -> openJson());
-        JLabel hint = new JLabel(Msg.SETTINGS_WINDOW_OPEN_JSON_HINT.text());
-        hint.setFont(hint.getFont().deriveFont((float) HINT_SIZE));
-        Themed.foreground(hint, ColorToken.MUTED);
-        bottom.add(json);
-        bottom.add(Box.createVerticalStrut(4));
-        bottom.add(hint);
-        left.add(bottom, BorderLayout.SOUTH);
         return left;
     }
 
@@ -373,10 +348,6 @@ public final class SettingsPanel {
         }
     }
 
-    void openJson() {
-        host.openJson();
-    }
-
     // 경고 키(점으로 이은 글자 · 배열 원소 [i])가 그 항목 아래인 줄
     private Optional<FieldRow> rowOf(ConfigWarning warning) {
         String key = switch (warning) {
@@ -448,6 +419,17 @@ public final class SettingsPanel {
         return row(key).warningText();
     }
 
+    Optional<String> restartNotice(String key) {
+        return row(key).noticeText();
+    }
+
+    List<String> optionLabels(String key) {
+        if (!(row(key).editor() instanceof FieldEditors.ChoiceEditor choice)) {
+            throw new IllegalArgumentException("고르기 항목이 아니다: " + key);
+        }
+        return choice.labels();
+    }
+
     Optional<JsonValue> shownValue(String key) {
         return row(key).editor().shown();
     }
@@ -513,6 +495,11 @@ public final class SettingsPanel {
         @Override
         public void importScheme(Component parent) {
             host.importScheme(parent);
+        }
+
+        @Override
+        public Optional<JsonValue> startValue(ConfigPath key) {
+            return host.startValue(key);
         }
     }
 

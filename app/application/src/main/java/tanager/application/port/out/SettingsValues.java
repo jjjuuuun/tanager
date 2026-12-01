@@ -142,6 +142,9 @@ public final class SettingsValues {
         table.put(
                 ConfigPath.of("appearance", "animations"),
                 c -> text(c.appearance().animations().name()));
+        table.put(
+                ConfigPath.of("appearance", "language"),
+                c -> text(c.appearance().language().name()));
         table.put(ConfigPath.of("terminal", "font"), c -> text(c.terminal().font()));
         table.put(
                 ConfigPath.of("terminal", "size"),

@@ -19,19 +19,16 @@ public final class MenuCommands {
     private MenuCommands() {}
 
     /**
-     * {@code menus} 의 항목들과 레일 ⚙ 메뉴({@code gear} — 메뉴 막대에 없는 색 구성표 등)의 항목들. 같은 일은 한 번만 낸다. 고르면 {@code run} 에
-     * 그 항목의 일을 넘긴다.
+     * {@code menus} 의 항목들(하위 메뉴 포함). 같은 일은 한 번만 낸다. 고르면 {@code run} 에 그 항목의 일을 넘긴다. 레일 ⚙ 메뉴는 #302 에서
+     * 설정 메뉴로 옮겨 따로 받지 않는다.
      */
-    public static List<PaletteCommand> of(
-            List<AppMenus.Menu> menus, List<AppMenus.Entry> gear, Consumer<AppMenus.Command> run) {
+    public static List<PaletteCommand> of(List<AppMenus.Menu> menus, Consumer<AppMenus.Command> run) {
         Objects.requireNonNull(menus, "menus");
-        Objects.requireNonNull(gear, "gear");
         Objects.requireNonNull(run, "run");
         Map<String, PaletteCommand> commands = new LinkedHashMap<>();
         for (AppMenus.Menu menu : menus) {
             addAll(commands, menu.entries(), run);
         }
-        addAll(commands, gear, run);
         return List.copyOf(commands.values());
     }
 
@@ -72,6 +69,7 @@ public final class MenuCommands {
             case AppMenus.Command.ShowKeys show -> "help.keys";
             case AppMenus.Command.About about -> "help.about";
             case AppMenus.Command.ColorSchemes schemes -> "view.colorSchemes";
+            case AppMenus.Command.KeySettings keySettings -> "settings.keys";
             case AppMenus.Command.SidebarWider wider -> "view.sidebarWider";
             case AppMenus.Command.SidebarNarrower narrower -> "view.sidebarNarrower";
         };

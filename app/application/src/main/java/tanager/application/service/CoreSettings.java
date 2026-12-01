@@ -18,6 +18,7 @@ import tanager.application.port.out.SettingsValues;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.Theme;
 import tanager.application.port.out.ThemeMode;
+import tanager.application.port.out.UiLanguage;
 
 /**
  * 앱이 처음부터 가진 설정 섹션(#274, ADR-0006 개정 설정 창 S1): 일반 · 모양 · 터미널 · 셸 · 도구함 · 이력 · 상태줄. 키 바로 가기(50)는 키 표를 아는
@@ -52,6 +53,14 @@ public final class CoreSettings implements SettingsContributor {
                 section(
                         "general",
                         10,
+                        // 화면 언어(#302) — config 는 외관 아래지만 찾기 쉽게 일반의 첫 항목. 바꾸면 다시 시작해야 적용된다
+                        field(
+                                ConfigPath.of("appearance", "language"),
+                                choice("appearance.language", UiLanguage.values()),
+                                "language",
+                                "locale",
+                                "english",
+                                "korean"),
                         field(ConfigPath.of("openPlacement"), choice("openPlacement", OpenPlacement.values()))),
                 section(
                         "appearance",

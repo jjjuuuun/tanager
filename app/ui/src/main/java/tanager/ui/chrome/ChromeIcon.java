@@ -5,6 +5,7 @@ import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
@@ -28,8 +29,10 @@ public final class ChromeIcon implements Icon {
         FOLDERS,
         /** 도구함(레일). */
         TOOLKIT,
-        /** ⚙ 설정. */
-        GEAR,
+        /** 해 — 라이트 테마(레일 테마 버튼, #302). */
+        SUN,
+        /** 달 — 다크 테마(레일 테마 버튼, #302). */
+        MOON,
         /** ⋯ 더 보기. */
         MORE,
         /** ▾ 목록 열기. */
@@ -85,16 +88,22 @@ public final class ChromeIcon implements Icon {
                 g.draw(new Line2D.Float(10, 3.5f, 10, 5.5f));
                 g.draw(new Line2D.Float(2, 9, 14, 9));
             }
-            case GEAR -> {
-                g.draw(new Ellipse2D.Float(5.5f, 5.5f, 5, 5));
+            case SUN -> {
+                g.draw(new Ellipse2D.Float(5, 5, 6, 6));
                 for (int i = 0; i < 8; i++) {
                     double angle = Math.PI / 4 * i;
-                    float cx = 8 + (float) (Math.cos(angle) * 4.5);
-                    float cy = 8 + (float) (Math.sin(angle) * 4.5);
-                    float ox = 8 + (float) (Math.cos(angle) * 6.5);
-                    float oy = 8 + (float) (Math.sin(angle) * 6.5);
+                    float cx = 8 + (float) (Math.cos(angle) * 5);
+                    float cy = 8 + (float) (Math.sin(angle) * 5);
+                    float ox = 8 + (float) (Math.cos(angle) * 6.8);
+                    float oy = 8 + (float) (Math.sin(angle) * 6.8);
                     g.draw(new Line2D.Float(cx, cy, ox, oy));
                 }
+            }
+            case MOON -> {
+                // 초승달: 큰 원에서 오른쪽 위로 비킨 원을 뺀 모양
+                Area moon = new Area(new Ellipse2D.Float(2.5f, 2.5f, 11, 11));
+                moon.subtract(new Area(new Ellipse2D.Float(6, 0.5f, 10, 10)));
+                g.draw(moon);
             }
             case MORE -> {
                 for (int i = 0; i < 3; i++) {
@@ -117,6 +126,11 @@ public final class ChromeIcon implements Icon {
         float tip = x + 3 * direction;
         g.draw(new Line2D.Float(direction > 0 ? x : x, 4.5f, tip, 8));
         g.draw(new Line2D.Float(tip, 8, x, 11.5f));
+    }
+
+    /** 그리는 모양. */
+    public Shape shape() {
+        return shape;
     }
 
     @Override
