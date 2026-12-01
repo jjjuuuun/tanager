@@ -26,6 +26,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.toolkit.Attribute;
 import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.SourceRef;
@@ -47,6 +48,7 @@ class ToolkitPanelTest {
     private static final InstantSource CLOCK = InstantSource.fixed(Instant.parse("2026-11-30T03:00:00Z"));
 
     private final FakeToolkitQuery query = new FakeToolkitQuery();
+    private final ManualDelay delay = new ManualDelay();
     private LookAndFeel previous;
 
     private static <T> T onEdt(Callable<T> action) {
@@ -87,7 +89,7 @@ class ToolkitPanelTest {
     }
 
     private ToolkitPanel panel(Motion motion, Set<ToolkitSection> collapsed) {
-        return onEdt(() -> new ToolkitPanel(query, () -> motion, collapsed, CLOCK, ZoneId.of("Asia/Seoul")));
+        return onEdt(() -> new ToolkitPanel(query, () -> motion, collapsed, CLOCK, ZoneId.of("Asia/Seoul"), delay));
     }
 
     private static ToolkitScreen loaded(ToolkitView view) {
@@ -560,5 +562,202 @@ class ToolkitPanelTest {
         assertThat(onEdt(panel::refreshTurning)).isTrue();
         assertThat(onEdt(panel::refreshHighlighted)).isTrue();
         assertThat(onEdt(panel::refreshAngle)).isZero();
+    }
+
+    // ---- 경로 복사 버튼의 복사됨 표시(#312) ----
+
+    private static final String COPY = Msg.TOOLKIT_ACTION_COPY.text();
+    private static final String COPIED = Msg.TOOLKIT_ACTION_COPIED.text();
+
+    /** 실제 동작({@link ToolkitCommands})에 가짜 클립보드를 단다. 복사 말고는 쓰지 않는다. */
+    private ToolkitCommands commands(List<String> clipboard, ToolkitView view) {
+        ToolkitCommands.Terminal terminal = new ToolkitCommands.Terminal() {
+            @Override
+            public Optional<ShellEnvironment> running() {
+                return Optional.empty();
+            }
+
+            @Override
+            public void send(byte[] bytes) {}
+
+            @Override
+            public void focus() {}
+        };
+        return new ToolkitCommands(
+                query,
+                () -> Optional.of(view),
+                terminal,
+                file -> {},
+                clipboard::add,
+                Runnable::run,
+                Runnable::run,
+                lines -> {});
+    }
+
+    private ToolkitPanel withCopyable(Motion motion, List<String> clipboard, ToolkitItem skill) {
+        ToolkitPanel panel = panel(motion, Set.of());
+        ToolkitView view = new ToolkitView(WORK, List.of(skill), List.of());
+        onEdt(() -> {
+            panel.show(loaded(view));
+            panel.actions(commands(clipboard, view));
+            panel.clickItem(skill);
+            return null;
+        });
+        return panel;
+    }
+
+    private void advance(Duration amount) {
+        onEdt(() -> {
+            delay.advance(amount);
+            return null;
+        });
+    }
+
+    private void click(ToolkitPanel panel, String tooltip) {
+        onEdt(() -> {
+            panel.clickAction(tooltip);
+            return null;
+        });
+    }
+
+    /** 툴팁이 {@code tooltip} 인 동작 버튼의 아이콘 모양 · 색. 그런 버튼이 없으면 empty. */
+    private static Optional<String> iconOf(ToolkitPanel panel, String tooltip) {
+        return onEdt(() -> panel.actionIcon(tooltip).map(icon -> icon.shape() + " " + icon.color()));
+    }
+
+    @Test
+    @DisplayName("경로 복사를 누르면 클립보드에 경로가 들어가고 버튼이 1.2초 동안 ✓ · '복사됨' 이었다가 돌아온다(#312)")
+    void copyShowsCheckThenRestores() {
+        // given
+        List<String> clipboard = new ArrayList<>();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withCopyable(OFF, clipboard, tdd);
+        assertThat(iconOf(panel, COPY)).contains("COPY MUTED");
+
+        // when
+        click(panel, COPY);
+
+        // then — 애니메이션을 꺼도 상태 표시는 바뀐다
+        assertThat(clipboard).containsExactly(tdd.source().file().path());
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+        assertThat(iconOf(panel, COPY)).isEmpty();
+        assertThat(ToolkitPanel.COPIED_FOR).isEqualTo(Duration.ofMillis(1200));
+
+        // when — 1.2초 직전
+        advance(Duration.ofMillis(1199));
+
+        // then
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+
+        // when — 1.2초
+        advance(Duration.ofMillis(1));
+
+        // then — 원래대로, 걸린 타이머 없음
+        assertThat(iconOf(panel, COPY)).contains("COPY MUTED");
+        assertThat(iconOf(panel, COPIED)).isEmpty();
+        assertThat(delay.pending()).isZero();
+    }
+
+    @Test
+    @DisplayName("✓ 표시 중에 다시 누르면 다시 복사하고 1.2초를 새로 잰다(#312)")
+    void copyAgainRestartsTimer() {
+        // given
+        List<String> clipboard = new ArrayList<>();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withCopyable(ON, clipboard, tdd);
+        click(panel, COPY);
+        advance(Duration.ofMillis(800));
+
+        // when
+        click(panel, COPIED);
+
+        // then
+        assertThat(clipboard).hasSize(2);
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+
+        // when — 처음 누른 지 1.2초
+        advance(Duration.ofMillis(400));
+
+        // then — 아직 ✓
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+
+        // when — 두 번째로 누른 지 1.2초
+        advance(Duration.ofMillis(800));
+
+        // then
+        assertThat(iconOf(panel, COPY)).contains("COPY MUTED");
+        assertThat(delay.pending()).isZero();
+    }
+
+    @Test
+    @DisplayName("목록의 Ctrl+C 도 펼친 상세의 복사 버튼을 ✓ 로 바꾼다(#312)")
+    void listCopyKeyShowsCheck() {
+        // given
+        List<String> clipboard = new ArrayList<>();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withCopyable(OFF, clipboard, tdd);
+
+        // when
+        onEdt(() -> {
+            panel.pressInList("ctrl C");
+            return null;
+        });
+
+        // then
+        assertThat(clipboard).containsExactly(tdd.source().file().path());
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+    }
+
+    @Test
+    @DisplayName("✓ 표시 중에 상세를 다시 그려도 ✓ 가 이어지고, 시간이 되면 새 버튼이 돌아온다(#312)")
+    void checkSurvivesRerender() {
+        // given
+        List<String> clipboard = new ArrayList<>();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitPanel panel = withCopyable(OFF, clipboard, tdd);
+        click(panel, COPY);
+
+        // when — 포커스 창이 바뀌어 동작 버튼을 다시 그린다
+        onEdt(() -> {
+            panel.actionsChanged();
+            return null;
+        });
+
+        // then
+        assertThat(iconOf(panel, COPIED)).contains("CHECK OK");
+
+        // when
+        advance(ToolkitPanel.COPIED_FOR);
+
+        // then
+        assertThat(iconOf(panel, COPY)).contains("COPY MUTED");
+    }
+
+    @Test
+    @DisplayName("✓ 표시 중에 다른 항목을 펼치면 그 항목의 복사 버튼은 원래 모양이다(#312)")
+    void otherItemShowsPlainCopy() {
+        // given
+        List<String> clipboard = new ArrayList<>();
+        ToolkitItem tdd = item(ToolkitKind.SKILL, "tdd", ToolkitScope.PROJECT);
+        ToolkitItem adr = item(ToolkitKind.SKILL, "adr", ToolkitScope.PROJECT);
+        ToolkitPanel panel = panel(OFF, Set.of());
+        ToolkitView view = new ToolkitView(WORK, List.of(tdd, adr), List.of());
+        onEdt(() -> {
+            panel.show(loaded(view));
+            panel.actions(commands(clipboard, view));
+            panel.clickItem(tdd);
+            panel.clickAction(COPY);
+            return null;
+        });
+
+        // when
+        onEdt(() -> {
+            panel.clickItem(adr);
+            return null;
+        });
+
+        // then
+        assertThat(iconOf(panel, COPY)).contains("COPY MUTED");
+        assertThat(iconOf(panel, COPIED)).isEmpty();
     }
 }

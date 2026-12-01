@@ -32,6 +32,7 @@ final class ToolkitIcon implements Icon {
         REFRESH,
         OPEN_FILE,
         COPY,
+        CHECK,
         WARN,
         CHEVRON_RIGHT,
         CHEVRON_DOWN
@@ -74,6 +75,11 @@ final class ToolkitIcon implements Icon {
     /** 색 토큰을 바꾼다(애니메이션을 껐을 때 도는 대신 강조, #308). */
     void color(ColorToken next) {
         this.color = Objects.requireNonNull(next, "next");
+    }
+
+    /** 그리는 모양. */
+    Shape shape() {
+        return shape;
     }
 
     /** 지금 색 토큰. */
@@ -140,6 +146,14 @@ final class ToolkitIcon implements Icon {
                 case COPY -> {
                     g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.3f, span * 0.7f, span * 0.7f, 3, 3));
                     g2.draw(new RoundRectangle2D.Float(pad + span * 0.3f, pad, span * 0.7f, span * 0.7f, 3, 3));
+                }
+                case CHECK -> {
+                    // ✓ — 경로 복사의 복사됨 표시(#312)
+                    Path2D tick = new Path2D.Float();
+                    tick.moveTo(pad + span * 0.1f, pad + span * 0.55f);
+                    tick.lineTo(pad + span * 0.4f, pad + span * 0.85f);
+                    tick.lineTo(pad + span * 0.95f, pad + span * 0.2f);
+                    g2.draw(tick);
                 }
                 case WARN -> {
                     Path2D triangle = new Path2D.Float();

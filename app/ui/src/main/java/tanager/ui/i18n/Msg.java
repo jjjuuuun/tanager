@@ -357,6 +357,7 @@ public enum Msg {
     TOOLKIT_ACTION_TYPE_LONG("toolkit.action.typeLong"),
     TOOLKIT_ACTION_OPEN("toolkit.action.open"),
     TOOLKIT_ACTION_COPY("toolkit.action.copy"),
+    TOOLKIT_ACTION_COPIED("toolkit.action.copied"),
     TOOLKIT_TYPE_OTHER_ENV("toolkit.type.otherEnv"),
     TOOLKIT_OPEN_FAILED("toolkit.openFailed"),
     TOOLKIT_OPEN_REFUSED("toolkit.openRefused"),
