@@ -7,12 +7,14 @@ import java.nio.file.FileStore;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.InstantSource;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -31,8 +33,9 @@ import tanager.domain.shared.Result;
 
 /**
  * Windows 의 리소스 수집기(FR-MON-01 · 02, SDD §6.6). 호스트는 JDK {@code OperatingSystemMXBean}, 디스크는 {@link FileStore}, WSL 은
- * {@code wsl.exe} 로 배포판 안의 {@code /proc/stat} 첫 줄 · {@code /proc/meminfo} · {@code df -kP /} 를 한 번에 읽는다. WSL CPU 는 같은
- * 배포판의 앞 표본 틱과의 차이로 잰다(#295) — 그래서 배포판마다 마지막 틱을 기억하고, 첫 표본에는 CPU 가 없다.
+ * {@code wsl.exe} 로 배포판 안의 {@code /proc/stat} 첫 줄 · {@code /proc/meminfo} · {@code df -kP /} 를 한 번에 읽는다. WSL CPU 는 앞 표본
+ * 틱과의 차이로 잰다(#295). {@code /proc/stat} 은 배포판이 아니라 VM 전체 값이라 마지막 틱은 VM 하나로 기억한다(배포판이 바뀌어도 이어 잰다). 첫
+ * 표본과, 앞 표본이 {@link #STALE_TICKS} 보다 오래됐을 때(오랜 평균이 지금 값처럼 보이지 않게)는 CPU 가 없다.
  */
 final class WindowsResourceProbe implements ResourceProbe {
     // 로그인 셸(zsh · fish …)을 거치지 않게 --exec. df 머리줄 · 숫자 형식이 로캘을 타지 않게 LC_ALL=C
@@ -43,6 +46,8 @@ final class WindowsResourceProbe implements ResourceProbe {
     private static final Pattern DRIVE = Pattern.compile("([A-Za-z]):\\\\?");
     private static final String FALLBACK_ROOT = "C:\\";
     private static final System.Logger LOG = System.getLogger(WindowsResourceProbe.class.getName());
+    /** 이보다 오래된 앞 표본 틱은 버린다 — WSL 수집 간격(5초 이상)이 늘어진 때(창을 닫았다 다시 열기 등)의 긴 평균을 보이지 않게. */
+    static final Duration STALE_TICKS = Duration.ofSeconds(30);
 
     /** 드라이브 루트({@code C:\}) 하나의 사용량. 잴 수 없으면 비어 있다. */
     @FunctionalInterface
@@ -55,21 +60,29 @@ final class WindowsResourceProbe implements ResourceProbe {
     private final CommandRunner runner;
     private final PathTranslation paths;
     private final String systemRoot;
-    // 배포판 → 마지막으로 읽은 /proc/stat 틱. 수집기는 I/O 스레드에서 차례로 부르지만 스레드가 바뀔 수 있다
-    private final Map<String, CpuTicks> lastTicks = new ConcurrentHashMap<>();
+    private final InstantSource clock;
+    // VM 의 마지막 /proc/stat 틱과 읽은 시각. 수집기는 I/O 스레드에서 차례로 부르지만 스레드가 바뀔 수 있다
+    private final AtomicReference<Optional<Tick>> lastTick = new AtomicReference<>(Optional.empty());
 
-    /** @param systemRoot cwd 의 드라이브로 잴 수 없을 때 잴 드라이브 루트({@code C:\}) */
+    private record Tick(CpuTicks ticks, Instant at) {}
+
+    /**
+     * @param systemRoot cwd 의 드라이브로 잴 수 없을 때 잴 드라이브 루트({@code C:\})
+     * @param clock 앞 표본 틱이 오래됐는지 잴 시계
+     */
     WindowsResourceProbe(
             Supplier<HostUsage> host,
             DiskReader disks,
             CommandRunner runner,
             PathTranslation paths,
-            String systemRoot) {
+            String systemRoot,
+            InstantSource clock) {
         this.host = Objects.requireNonNull(host, "host");
         this.disks = Objects.requireNonNull(disks, "disks");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.paths = Objects.requireNonNull(paths, "paths");
         this.systemRoot = Objects.requireNonNull(systemRoot, "systemRoot");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /** JDK · FileStore · 실제 프로세스로 잰다. 기본 디스크는 {@code %SystemDrive%}. */
@@ -79,7 +92,8 @@ final class WindowsResourceProbe implements ResourceProbe {
                 WindowsResourceProbe::fileStore,
                 runner,
                 paths,
-                systemRoot(Optional.ofNullable(System.getenv("SystemDrive"))));
+                systemRoot(Optional.ofNullable(System.getenv("SystemDrive"))),
+                InstantSource.system());
     }
 
     /** {@code %SystemDrive%}({@code C:}) → 드라이브 루트({@code C:\}). 없거나 드라이브 문자가 아니면 {@code C:\}. */
@@ -134,19 +148,20 @@ final class WindowsResourceProbe implements ResourceProbe {
 
     private Result<WslUsage, ProbeError> parse(String distro, String output) {
         return MeminfoParser.parse(output)
-                .flatMap(memory -> DfParser.parse(output)
-                        .map(disk -> new WslUsage(distro, memory, disk, cpuLoad(distro, output))));
+                .flatMap(memory ->
+                        DfParser.parse(output).map(disk -> new WslUsage(distro, memory, disk, cpuLoad(output))));
     }
 
     // stat 을 못 읽으면 CPU 만 비운다 — 메모리 · 디스크는 그대로 보인다. 다음 표본은 다시 첫 표본이다
-    private Optional<Double> cpuLoad(String distro, String output) {
+    private Optional<Double> cpuLoad(String output) {
+        Instant at = clock.instant();
         Optional<CpuTicks> now = ProcStatParser.parse(output);
+        Optional<Tick> previous = lastTick.getAndSet(now.map(ticks -> new Tick(ticks, at)));
         if (now.isEmpty()) {
-            lastTicks.remove(distro);
             return Optional.empty();
         }
-        Optional<CpuTicks> previous = Optional.ofNullable(lastTicks.put(distro, now.get()));
-        return previous.flatMap(now.get()::loadSince);
+        return previous.filter(tick -> Duration.between(tick.at(), at).compareTo(STALE_TICKS) <= 0)
+                .flatMap(tick -> now.get().loadSince(tick.ticks()));
     }
 
     // 사용 가능 메모리(getFreeMemorySize)는 Windows 에서 작업 관리자의 '사용 가능'과 같은 값이다 ✱
