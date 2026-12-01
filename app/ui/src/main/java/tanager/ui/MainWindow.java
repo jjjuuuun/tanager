@@ -1,5 +1,6 @@
 package tanager.ui;
 
+import com.formdev.flatlaf.FlatLaf;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
@@ -224,8 +225,8 @@ final class MainWindow {
     private final Executor background;
     private final Measurement measurement;
     private boolean closing;
-    // 설정 창(#274). 조립 전에는 설정 파일을 연다 — 창이 붙으면 settingsWindow 가 바꾼다
-    private Runnable settingsWindowOpener = this::openSettingsFile;
+    // 설정 창(#274) — 비지 않으면 그 섹션을 연다(#302). 조립 전에는 설정 파일을 연다 — 창이 붙으면 settingsWindow 가 바꾼다
+    private Consumer<Optional<String>> settingsWindowOpener = section -> openSettingsFile();
 
     MainWindow(
             StartSessionUseCase sessions,
@@ -290,9 +291,7 @@ final class MainWindow {
         this.titleSearch = new TitleSearch(sidebar.searchField(), keys.current());
         // > 로 시작하면 명령 팔레트(#275)가 이어받는다. 폴더 글자를 치면 사이드바가 접혀 있어도 펼친다
         this.palette = new CommandPalette(
-                sidebar.searchField(),
-                List.of(() -> MenuCommands.of(menus(), AppMenus.gear(keys.current()), this::menuCommand)),
-                this::focusTerminal);
+                sidebar.searchField(), List.of(() -> MenuCommands.of(menus(), this::menuCommand)), this::focusTerminal);
         titleSearch.onCommand(this::commandTyped);
         sidebar.searchField().getDocument().addDocumentListener(new DocumentListener() {
             @Override
@@ -308,6 +307,7 @@ final class MainWindow {
         });
         this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
         this.rail = new ActivityRail(new Rail());
+        rail.themeShown(FlatLaf.isLafDark());
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
@@ -509,6 +509,8 @@ final class MainWindow {
         for (PaneController pane : panes.values()) {
             pane.themeChanged();
         }
+        // 레일의 테마 버튼은 지금 깔린 테마(시스템을 따르면 OS 의 다크 · 라이트)를 해 · 달로 보인다(#302)
+        rail.themeShown(FlatLaf.isLafDark());
     }
 
     /** 창이 활성화될 때마다 {@code action} 을 부른다 — OS 테마를 다시 읽게 한다(ADR-0018). */
@@ -691,11 +693,16 @@ final class MainWindow {
     }
 
     /**
-     * 설정 창을 연다(#274) — 이미 열려 있으면 앞으로. 설정으로 가는 길은 모두 여기로 온다: {@code Ctrl+,} · 파일 › 설정 · 레일 ⚙ › 설정 · 보기 › 색
-     * 구성표… · 탭 줄 ▾ 의 "기본 셸로 지정…". EDT 에서 부른다.
+     * 설정 창을 연다(#274) — 이미 열려 있으면 앞으로. 설정으로 가는 길은 모두 여기로 온다: {@code Ctrl+,} · 설정 메뉴(#302) · 탭 줄 ▾ 의 "기본
+     * 셸로 지정…". EDT 에서 부른다.
      */
     void openSettingsWindow() {
-        settingsWindowOpener.run();
+        settingsWindowOpener.accept(Optional.empty());
+    }
+
+    // 설정 메뉴의 터미널 색 구성표… · 키보드 단축키…(#302): 그 섹션을 보이며 연다
+    private void openSettingsSection(String section) {
+        settingsWindowOpener.accept(Optional.of(section));
     }
 
     // 보기 › 테마 ▸(#273): 설정 창과 같은 길로 appearance.theme 하나만 바로 쓴다(주석 유지, #272) — 반영은 SettingsChanged 로 온다
@@ -753,7 +760,8 @@ final class MainWindow {
             case AppMenus.Command.Paste paste -> focusedPane().ifPresent(PaneController::paste);
             // 테마는 그 자리에서 바로 쓰고, 색 구성표는 설정 창(#274)에서 고른다
             case AppMenus.Command.Theme(ThemeMode mode) -> chooseTheme(mode);
-            case AppMenus.Command.ColorSchemes schemes -> openSettingsWindow();
+            case AppMenus.Command.ColorSchemes schemes -> openSettingsSection("appearance");
+            case AppMenus.Command.KeySettings keySettings -> openSettingsSection("keys");
             case AppMenus.Command.SidebarWider wider -> sidebarSplit.wider();
             case AppMenus.Command.SidebarNarrower narrower -> sidebarSplit.narrower();
             case AppMenus.Command.ShowKeys show -> showKeys();
@@ -859,9 +867,11 @@ final class MainWindow {
         }
 
         @Override
-        public void gear(JComponent invoker) {
+        public void theme(JComponent invoker) {
             JPopupMenu popup = new JPopupMenu();
-            menuBar.fill(popup, AppMenus.gear(keys.current()));
+            menuBar.fill(
+                    popup,
+                    AppMenus.themeChoices(settingsFile.current().appearance().theme()));
             popup.show(invoker, invoker.getWidth(), 0);
         }
     }
@@ -877,7 +887,7 @@ final class MainWindow {
     }
 
     /** {@link #openSettingsWindow()} 가 띄울 설정 창(#274). 조립 루트가 창을 만든 뒤 한 번 넣는다. EDT 에서 부른다. */
-    void settingsWindow(Runnable open) {
+    void settingsWindow(Consumer<Optional<String>> open) {
         this.settingsWindowOpener = Objects.requireNonNull(open, "open");
     }
 

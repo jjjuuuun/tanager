@@ -91,7 +91,13 @@ public final class SettingsWindow {
 
     /** 창을 띄운다. 이미 열려 있으면 앞으로 가져온다(같은 창 하나). */
     public void show() {
+        show(Optional.empty());
+    }
+
+    /** 창을 띄우고 {@code section} 이 있으면 그 섹션을 보인다(설정 메뉴의 색 구성표 · 키, #302). */
+    public void show(Optional<String> section) {
         JFrame window = frame.orElseGet(this::create);
+        section.ifPresent(id -> panel.ifPresent(p -> p.select(id)));
         if (!window.isVisible()) {
             window.setVisible(true);
         }

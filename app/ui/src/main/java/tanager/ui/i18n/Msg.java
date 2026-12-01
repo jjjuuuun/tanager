@@ -365,6 +365,8 @@ public enum Msg {
     MENU_NEW_TAB_WITH("menu.newTabWith"),
     MENU_OPEN_FOLDER("menu.openFolder"),
     MENU_SETTINGS("menu.settings"),
+    MENU_SETTINGS_MENU("menu.settingsMenu"),
+    MENU_KEY_SETTINGS("menu.keySettings"),
     MENU_EXIT("menu.exit"),
     MENU_SIDEBAR("menu.sidebar"),
     MENU_TOOLKIT("menu.toolkit"),

@@ -47,14 +47,14 @@ class ActivityRailTest {
             }
 
             @Override
-            public void gear(JComponent invoker) {
-                calls.add("gear");
+            public void theme(JComponent invoker) {
+                calls.add("theme");
             }
         });
     }
 
     @Test
-    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · ⚙ 를 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
+    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · 맨 아래 테마 버튼을 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
     void railButtonsCallActions() {
         // given
         ActivityRail rail = rail();
@@ -62,14 +62,27 @@ class ActivityRailTest {
         // when
         rail.foldersButton().doClick();
         rail.toolkitButton().doClick();
-        rail.gearButton().doClick();
+        rail.themeButton().doClick();
 
         // then
-        assertThat(calls).containsExactly("sidebar", "toolkit", "gear");
+        assertThat(calls).containsExactly("sidebar", "toolkit", "theme");
         assertThat(rail.component().getPreferredSize().width).isEqualTo(48);
         assertThat(rail.component().getBackground()).isEqualTo(ThemeColors.get(ColorToken.HEADER));
         assertThat(rail.foldersButton().isFocusable()).isFalse();
-        assertThat(rail.gearButton().getToolTipText()).isEqualTo("설정");
+        assertThat(rail.themeButton().getToolTipText()).isEqualTo("테마");
+    }
+
+    @Test
+    @DisplayName("테마 버튼 아이콘은 지금 테마를 나타낸다 — 다크면 달, 라이트면 해(#302)")
+    void themeIconFollowsTheme() {
+        // given
+        ActivityRail rail = rail();
+
+        // when · then
+        rail.themeShown(true);
+        assertThat(((ChromeIcon) rail.themeButton().getIcon()).shape()).isEqualTo(ChromeIcon.Shape.MOON);
+        rail.themeShown(false);
+        assertThat(((ChromeIcon) rail.themeButton().getIcon()).shape()).isEqualTo(ChromeIcon.Shape.SUN);
     }
 
     @Test
