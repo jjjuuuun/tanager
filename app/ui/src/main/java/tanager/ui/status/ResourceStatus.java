@@ -1,6 +1,8 @@
 package tanager.ui.status;
 
 import java.awt.Cursor;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.ZoneId;
@@ -13,6 +15,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComponent;
@@ -32,26 +35,28 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 상태줄 오른쪽의 리소스 항목들(FR-MON-01 · 03 · 04, #188). CPU · 메모리는 이름표 앞에 최근 사용률 그래프를 단다(#286). 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고 켠다(그 수집도 멈춘다). 폭이 모자라면
- * {@link StatusFit} 순서로 숨긴다. EDT 에서만 만진다 — 보고는 유스케이스가 UI 스레드로 보낸다.
+ * 상태줄의 리소스 항목들(FR-MON-01 · 03 · 04, #188). 두 줄이다(#286): 첫 줄 = Windows 의 CPU · 메모리 · 디스크(상태줄 오른쪽), 둘째 줄 =
+ * WSL 배포판의 메모리 · 디스크({@link #wslRow()}, WSL 값이 있을 때만 — 수집기가 WSL 창이 열려 있을 때만 잰다). 두 줄일 때만 줄 이름표
+ * "Windows" · "WSL 배포판" 을 단다. CPU · 메모리는 이름표 앞에 최근 사용률 그래프를 단다. 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고
+ * 켠다(그 수집도 멈춘다). 폭이 모자라면 줄마다 {@link StatusFit} 순서로 숨긴다. EDT 에서만 만진다 — 보고는 유스케이스가 UI 스레드로 보낸다.
  */
 public final class ResourceStatus {
     private static final int GAP = 14;
-    // WSL 의 "· 디스크" 처럼 앞 항목에 이어지는 글자는 붙여 한 묶음으로 읽히게 한다(#269)
-    private static final int JOINED_GAP = 4;
 
     private final WatchResourcesUseCase resources;
     private final Locale locale;
     private final ZoneId zone;
-    private final JPanel panel = new JPanel();
-    private final List<ItemLabel> labels = new ArrayList<>();
     private final MouseAdapter popup = new PopupTrigger();
+    private final Row host = new Row();
+    private final Row wsl = new Row();
+    // 두 줄일 때만 보이는 첫 줄 이름표. 누르면 CPU 처럼 작업 관리자를 연다
+    private final ItemLabel hostName = new ItemLabel();
     private Optional<ResourceReport> last = Optional.empty();
     // 메뉴로 끄고 켠 것. 그 전에 잰 보고가 늦게 와도 되살리지 않게, 보고의 항목이 같아질 때까지 보고보다 앞선다
     private final Map<MonitorItem, Boolean> pending = new EnumMap<>(MonitorItem.class);
-    private int available = Integer.MAX_VALUE;
-    // CPU · 메모리 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다
+    // 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다. WSL 은 VM 메모리이고 배포판이 바뀌면 새로 쌓는다
     private final Map<MonitorItem, UsageTrend> trends = new EnumMap<>(MonitorItem.class);
+    private Optional<String> trendDistro = Optional.empty();
 
     /**
      * @param locale 화면 언어(앱은 표시 언어)
@@ -61,14 +66,27 @@ public final class ResourceStatus {
         this.resources = Objects.requireNonNull(resources, "resources");
         this.locale = Objects.requireNonNull(locale, "locale");
         this.zone = Objects.requireNonNull(zone, "zone");
-        panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
-        panel.setOpaque(false);
-        panel.addMouseListener(popup);
+        host.panel.add(hostName);
+        hostName.setVisible(false);
+        // 둘째 줄은 오른쪽에 붙인다 — 첫 줄의 리소스 항목과 끝이 맞는다
+        wsl.panel.add(Box.createHorizontalGlue());
+        wsl.panel.setVisible(false);
+        wsl.panel.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                fitWslWithin(wsl.panel.getWidth());
+            }
+        });
     }
 
-    /** 상태줄에 놓을 부품. */
+    /** 상태줄 첫 줄 오른쪽에 놓을 부품(Windows 항목). */
     public JComponent component() {
-        return panel;
+        return host.panel;
+    }
+
+    /** 상태줄 둘째 줄(WSL 항목). WSL 값이 있을 때만 보이고, 줄 전체 폭을 쓴다. */
+    public JComponent wslRow() {
+        return wsl.panel;
     }
 
     /** 보고 구독을 시작한다. 해제하면 (다른 구독이 없을 때) 수집도 멈춘다. */
@@ -86,23 +104,43 @@ public final class ResourceStatus {
         last = Optional.of(report);
         pending.entrySet().removeIf(entry -> report.items().contains(entry.getKey()) == entry.getValue());
         Set<MonitorItem> shown = effectiveItems();
-        record(MonitorItem.CPU, shown, report.sample().cpuLoad());
-        record(MonitorItem.MEMORY, shown, report.sample().memory().ratio());
+        record(MonitorItem.CPU, shown.contains(MonitorItem.CPU), report.sample().cpuLoad());
+        record(
+                MonitorItem.MEMORY,
+                shown.contains(MonitorItem.MEMORY),
+                report.sample().memory().ratio());
+        Optional<String> distro = report.sample().wsl().map(w -> w.distro());
+        if (!distro.equals(trendDistro)) {
+            trends.remove(MonitorItem.WSL);
+            trendDistro = distro;
+        }
+        report.sample()
+                .wsl()
+                .ifPresent(w -> record(
+                        MonitorItem.WSL,
+                        shown.contains(MonitorItem.WSL),
+                        w.vmMemory().ratio()));
         render();
     }
 
-    private void record(MonitorItem item, Set<MonitorItem> shown, double ratio) {
-        if (shown.contains(item)) {
+    private void record(MonitorItem item, boolean shown, double ratio) {
+        if (shown) {
             trends.put(item, trends.getOrDefault(item, UsageTrend.empty()).with(ratio));
         } else {
             trends.remove(item);
         }
     }
 
-    /** 리소스 항목이 쓸 수 있는 폭(px). 모자라면 그래프 → WSL → 디스크 → 메모리 순으로 숨긴다. */
+    /** 첫 줄 리소스 항목이 쓸 수 있는 폭(px). 모자라면 그래프 → 디스크 → 메모리 순으로 숨긴다. */
     public void fitWithin(int width) {
-        available = Math.max(0, width);
-        fit();
+        host.available = Math.max(0, width);
+        fitHost();
+    }
+
+    /** 둘째 줄(WSL)이 쓸 수 있는 폭(px). 모자라면 그래프 → WSL 항목 전체 순으로 숨긴다. 줄 크기가 바뀌면 스스로 부른다. */
+    void fitWslWithin(int width) {
+        wsl.available = Math.max(0, width);
+        wsl.fit(0);
     }
 
     /** 설정을 다시 읽었다 — 설정의 항목이 상태줄에서 끄고 켠 것을 덮으므로(ResourceWatcher) 메뉴로 바꾼 것을 잊는다. */
@@ -148,33 +186,28 @@ public final class ResourceStatus {
                         locale,
                         zone))
                 .orElse(List.of());
-        while (labels.size() < items.size()) {
-            ItemLabel label = new ItemLabel();
-            labels.add(label);
-            panel.add(label);
+        List<ItemText> hostItems = new ArrayList<>();
+        List<ItemText> wslItems = new ArrayList<>();
+        for (ItemText item : items) {
+            (item.item() == MonitorItem.WSL ? wslItems : hostItems).add(item);
         }
-        while (labels.size() > items.size()) {
-            panel.remove(labels.removeLast());
-        }
-        for (int i = 0; i < items.size(); i++) {
-            boolean joined = i > 0 && items.get(i - 1).item() == items.get(i).item();
-            labels.get(i).display(items.get(i), joined);
-        }
-        fit();
+        host.render(hostItems);
+        wsl.render(wslItems);
+        boolean twoRows = !wslItems.isEmpty();
+        wsl.panel.setVisible(twoRows);
+        hostName.display(new ItemText(
+                MonitorItem.CPU,
+                Msg.STATUS_ROW_WINDOWS.text(),
+                UsageLevel.NORMAL,
+                false,
+                List.of(Msg.STATUS_TIP_ROW_WINDOWS.text(), Msg.STATUS_TIP_CLICK.text())));
+        hostName.setVisible(twoRows && !hostItems.isEmpty());
+        fitHost();
+        wsl.fit(0);
     }
 
-    private void fit() {
-        List<StatusFit.Width> widths = new ArrayList<>();
-        for (ItemLabel label : labels) {
-            widths.add(new StatusFit.Width(label.item, label.textWidth(), label.graphWidth()));
-        }
-        StatusFit.Fit fit = StatusFit.fit(widths, available);
-        for (ItemLabel label : labels) {
-            label.setVisible(fit.items().contains(label.item));
-            label.showGraph(fit.graphs());
-        }
-        panel.revalidate();
-        panel.repaint();
+    private void fitHost() {
+        host.fit(hostName.isVisible() ? hostName.getPreferredSize().width : 0);
     }
 
     private static String name(MonitorItem item) {
@@ -184,6 +217,48 @@ public final class ResourceStatus {
             case DISK -> Msg.STATUS_MENU_DISK.text();
             case WSL -> Msg.STATUS_MENU_WSL.text();
         };
+    }
+
+    /** 한 줄의 항목들. 줄 이름표(첫 줄의 "Windows")는 이 목록 밖이다. */
+    private final class Row {
+        private final JPanel panel = new JPanel();
+        private final List<ItemLabel> labels = new ArrayList<>();
+        private int available = Integer.MAX_VALUE;
+
+        Row() {
+            panel.setLayout(new BoxLayout(panel, BoxLayout.X_AXIS));
+            panel.setOpaque(false);
+            panel.addMouseListener(popup);
+        }
+
+        void render(List<ItemText> items) {
+            while (labels.size() < items.size()) {
+                ItemLabel label = new ItemLabel();
+                labels.add(label);
+                panel.add(label);
+            }
+            while (labels.size() > items.size()) {
+                panel.remove(labels.removeLast());
+            }
+            for (int i = 0; i < items.size(); i++) {
+                labels.get(i).display(items.get(i));
+            }
+        }
+
+        // reserved = 줄 이름표처럼 숨기지 않는 몫
+        void fit(int reserved) {
+            List<StatusFit.Width> widths = new ArrayList<>();
+            for (ItemLabel label : labels) {
+                widths.add(new StatusFit.Width(label.item, label.textWidth(), label.graphWidth()));
+            }
+            StatusFit.Fit fit = StatusFit.fit(widths, Math.max(0, available - reserved));
+            for (ItemLabel label : labels) {
+                label.setVisible(fit.items().contains(label.item));
+                label.showGraph(fit.graphs());
+            }
+            panel.revalidate();
+            panel.repaint();
+        }
     }
 
     // Windows 는 놓을 때, macOS 는 누를 때가 팝업 신호다
@@ -226,9 +301,8 @@ public final class ResourceStatus {
             });
         }
 
-        void display(ItemText text, boolean joined) {
+        void display(ItemText text) {
             item = text.item();
-            setBorder(new EmptyBorder(0, joined ? JOINED_GAP : GAP, 0, 0));
             token = text.level() == UsageLevel.WARN ? ColorToken.WARN : ColorToken.MUTED;
             setText(text.text());
             setForeground(ThemeColors.get(token));

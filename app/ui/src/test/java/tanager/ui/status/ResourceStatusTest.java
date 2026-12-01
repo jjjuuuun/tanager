@@ -82,7 +82,14 @@ class ResourceStatusTest {
         // then
         assertThat(texts)
                 .containsExactly(
-                        "CPU 23%", "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
+                        "Windows",
+                        "CPU 23%",
+                        "메모리 9.1/31.8 GB",
+                        "디스크 C: 44%",
+                        "WSL Ubuntu",
+                        "메모리 3.2/16.0 GB",
+                        "디스크 41.0/1007 GB");
+        assertThat(onEdt(() -> status.wslRow().isVisible())).isTrue();
         onEdt(() -> {
             JLabel cpu = label("CPU 23%");
             assertThat(cpu.getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
@@ -114,17 +121,17 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("CPU · 메모리만 이름표 앞(왼쪽)에 그래프가 있고 디스크 · WSL 에는 없다(#286)")
+    @DisplayName("CPU · 메모리(Windows · WSL)만 이름표 앞(왼쪽)에 그래프가 있고 디스크 · 줄 이름표에는 없다(#286)")
     void graphsBeforeCpuAndMemory() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB")) {
+            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB", "메모리 3.2/16.0 GB")) {
                 JLabel label = label(text);
                 assertThat(label.getIcon()).as(text).isInstanceOf(Sparkline.class);
                 assertThat(label.getHorizontalTextPosition()).as(text).isEqualTo(SwingConstants.TRAILING);
             }
             assertThat(graph(label("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
-            for (String text : List.of("디스크 C: 44%", "WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB")) {
+            for (String text : List.of("Windows", "디스크 C: 44%", "WSL Ubuntu", "디스크 41.0/1007 GB")) {
                 assertThat(label(text).getIcon()).as(text).isNull();
             }
             return null;
@@ -185,7 +192,7 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("폭이 글자에는 맞고 그래프까지는 모자라면 그래프만 숨기고 다섯 항목은 모두 보인다(#286)")
+    @DisplayName("첫 줄 폭이 글자에는 맞고 그래프까지는 모자라면 그래프만 숨기고 항목은 모두 보인다(#286)")
     void fitHidesGraphsFirst() {
         onEdt(() -> {
             // given
@@ -197,7 +204,7 @@ class ResourceStatusTest {
             status.fitWithin(withGraphs - 1);
 
             // then
-            assertThat(visibleTexts()).hasSize(5);
+            assertThat(hostTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB", "디스크 C: 44%");
             assertThat(label("CPU 23%").getIcon()).isNull();
             assertThat(label("메모리 9.1/31.8 GB").getIcon()).isNull();
             assertThat(totalWidth()).isLessThan(withGraphs);
@@ -240,7 +247,7 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("포커스 창이 PowerShell 이면 WSL 항목이 없고, Ubuntu 로 바뀌면 두 항목이 나타난다")
+    @DisplayName("WSL 값이 없으면 한 줄(줄 이름표 없음), 생기면 'Windows' · 'WSL 배포판' 두 줄이고, 다시 없어지면 한 줄이다(#286)")
     void wslFollowsFocus() {
         // given
         ResourceReport windows = ResourceTextTest.report(
@@ -251,11 +258,14 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(windows);
-            assertThat(visibleTexts()).noneMatch(text -> text.startsWith("WSL"));
+            assertThat(visibleTexts()).noneMatch(text -> text.startsWith("WSL")).doesNotContain("Windows");
+            assertThat(status.wslRow().isVisible()).isFalse();
             status.show(ResourceTextTest.full());
-            assertThat(visibleTexts()).contains("WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
+            assertThat(status.wslRow().isVisible()).isTrue();
+            assertThat(visibleTexts()).contains("Windows", "WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
             status.show(windows);
             assertThat(visibleTexts()).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
+            assertThat(status.wslRow().isVisible()).isFalse();
             return null;
         });
     }
@@ -355,7 +365,7 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("폭이 모자라면 WSL → 디스크 → 메모리 순으로 숨기고 CPU 는 남긴다")
+    @DisplayName("첫 줄 폭이 모자라면 디스크 → 메모리 순으로 숨기고 CPU 는 남긴다. WSL 줄은 제 폭으로 따로 줄인다(#286)")
     void fitsWidth() {
         onEdt(() -> {
             // given
@@ -365,13 +375,53 @@ class ResourceStatusTest {
             status.fitWithin(1);
 
             // then
-            assertThat(visibleTexts()).containsExactly("CPU 23%");
+            assertThat(hostTexts()).containsExactly("Windows", "CPU 23%");
+            assertThat(wslTexts()).containsExactly("WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+
+            // when: WSL 줄이 좁음
+            status.fitWslWithin(1);
+
+            // then
+            assertThat(wslTexts()).isEmpty();
 
             // when: 다시 넓어짐
             status.fitWithin(10_000);
+            status.fitWslWithin(10_000);
 
             // then
-            assertThat(visibleTexts()).hasSize(5);
+            assertThat(hostTexts()).hasSize(4);
+            assertThat(wslTexts()).hasSize(3);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("WSL 메모리 그래프도 보고마다 쌓이고, 배포판이 바뀌면 새로 쌓는다(#286)")
+    void wslGraphFollowsDistro() {
+        onEdt(() -> {
+            // given
+            status.show(ResourceTextTest.full());
+            status.show(ResourceTextTest.full());
+            assertThat(graph(label("메모리 3.2/16.0 GB")).trend().values()).hasSize(2);
+
+            // when: 다른 배포판
+            ResourceReport debian = new ResourceReport(
+                    new tanager.domain.monitor.ResourceSample(
+                            ResourceTextTest.AT,
+                            0.23,
+                            8,
+                            ResourceTextTest.gb(9.1, 31.8),
+                            Optional.empty(),
+                            Optional.of(new tanager.domain.monitor.WslUsage(
+                                    "Debian", ResourceTextTest.gb(3.2, 16), ResourceTextTest.gb(41, 1007)))),
+                    ResourceTextTest.full().levels(),
+                    EnumSet.allOf(MonitorItem.class),
+                    Optional.empty());
+            status.show(debian);
+
+            // then
+            assertThat(visibleTexts()).contains("WSL Debian");
+            assertThat(graph(label("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
             return null;
         });
     }
@@ -431,9 +481,26 @@ class ResourceStatusTest {
         return visibleTextsIn(status);
     }
 
+    private List<String> hostTexts() {
+        return texts(status.component());
+    }
+
+    private List<String> wslTexts() {
+        return status.wslRow().isVisible() ? texts(status.wslRow()) : List.of();
+    }
+
+    // 첫 줄(Windows) 다음 둘째 줄(WSL, 보일 때만)
     private static List<String> visibleTextsIn(ResourceStatus target) {
+        List<String> texts = new ArrayList<>(texts(target.component()));
+        if (target.wslRow().isVisible()) {
+            texts.addAll(texts(target.wslRow()));
+        }
+        return texts;
+    }
+
+    private static List<String> texts(java.awt.Container row) {
         List<String> texts = new ArrayList<>();
-        for (Component child : target.component().getComponents()) {
+        for (Component child : row.getComponents()) {
             if (child instanceof JLabel label && label.isVisible()) {
                 texts.add(label.getText());
             }
@@ -461,7 +528,11 @@ class ResourceStatusTest {
     }
 
     private static JLabel labelIn(ResourceStatus target, String text) {
-        for (Component child : target.component().getComponents()) {
+        List<Component> children = new ArrayList<>(List.of(target.component().getComponents()));
+        if (target.wslRow().isVisible()) {
+            children.addAll(List.of(target.wslRow().getComponents()));
+        }
+        for (Component child : children) {
             if (child instanceof JLabel label
                     && label.isVisible()
                     && label.getText().equals(text)) {

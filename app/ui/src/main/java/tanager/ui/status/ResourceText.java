@@ -19,8 +19,8 @@ import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 
 /**
- * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 이름표(CPU · 메모리 · 디스크 · WSL)를 단다(#269). WSL 묶음의
- * 메모리는 "메모리" 낱말 없이 배포판 이름 뒤에 둔다 — 메모리 낱말은 Windows 쪽 한 번만(#286).
+ * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 이름표(CPU · 메모리 · 디스크 · WSL)를 단다(#269). WSL 항목은 상태줄
+ * 둘째 줄에 줄 이름표("WSL 배포판") · 메모리 · 디스크 순으로 놓인다(#286).
  * 퍼센트는 정수, GB · MB 는 소수 한 자리이고 100 이상이면 정수다. 단위는 전체 크기로 고른다(1 GB 미만이면 MB). 1 GB = 2^30 바이트 — 작업
  * 관리자 · 탐색기와 같은 값이 나온다.
  */
@@ -60,6 +60,7 @@ final class ResourceText {
             if (report.items().contains(MonitorItem.WSL)) {
                 report.wslUnavailable().ifPresent(error -> items.add(wslUnavailable(error)));
                 sample.wsl().ifPresent(wsl -> {
+                    items.add(wslName(wsl));
                     items.add(wslMemory(wsl, level(report.levels().wslMemory())));
                     items.add(wslDisk(wsl, level(report.levels().wslDisk())));
                 });
@@ -96,15 +97,25 @@ final class ResourceText {
             return item(MonitorItem.DISK, text, level, false, lines);
         }
 
+        ItemText wslName(WslUsage wsl) {
+            return item(
+                    MonitorItem.WSL,
+                    t(Msg.STATUS_WSL_NAME, wsl.distro()),
+                    UsageLevel.NORMAL,
+                    false,
+                    List.of(t(Msg.STATUS_TIP_WSL_ROW, wsl.distro())));
+        }
+
         ItemText wslMemory(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.vmMemory());
-            String text = t(Msg.STATUS_WSL_MEMORY, wsl.distro(), a.used(), a.total(), a.unit());
+            String text = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
             List<String> lines = List.of(
                     t(Msg.STATUS_TIP_WSL_MEMORY, wsl.distro()),
                     t(Msg.STATUS_TIP_WSL_HOST_MEMORY),
                     used(a),
-                    available(a));
-            return item(MonitorItem.WSL, text, level, false, lines);
+                    available(a),
+                    t(Msg.STATUS_TIP_GRAPH));
+            return item(MonitorItem.WSL, text, level, true, lines);
         }
 
         ItemText wslDisk(WslUsage wsl, UsageLevel level) {
