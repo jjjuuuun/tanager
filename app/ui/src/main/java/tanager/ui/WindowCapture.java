@@ -42,20 +42,22 @@ final class WindowCapture {
     }
 
     /**
-     * 사이드바를 보이거나 접었거나 화면을 바꿨다. 스키마는 그대로 두고(#287) {@code sidebar.visible} = 작업 폴더를 보임, {@code
-     * toolkit.visible} = 도구함을 보임으로 쓴다. 두 폭은 기억한다.
+     * 사이드바를 보이거나 접었거나 화면 · 폭을 바꿨다. 스키마는 그대로 두고(#287) {@code sidebar.visible} = 작업 폴더를 보임, {@code
+     * toolkit.visible} = 도구함을 보임, {@code sidebar.width} = 두 화면이 같이 쓰는 사이드바 폭(#294)으로 쓴다. {@code toolkit.width} 는
+     * 그대로 둔다.
+     *
+     * @param slot 사이드바 자리의 표시 여부 · 폭({@link SidebarSlot#state()})
      */
-    static WindowState sidebar(WindowState current, boolean shown, SidebarSlot.View view) {
+    static WindowState sidebar(WindowState current, PanelState slot, SidebarSlot.View view) {
         Objects.requireNonNull(current, "current");
+        Objects.requireNonNull(slot, "slot");
         Objects.requireNonNull(view, "view");
         return new WindowState(
                 current.bounds(),
                 current.maximized(),
+                new PanelState(slot.visible() && view == SidebarSlot.View.FOLDERS, slot.width()),
                 new PanelState(
-                        shown && view == SidebarSlot.View.FOLDERS,
-                        current.sidebar().width()),
-                new PanelState(
-                        shown && view == SidebarSlot.View.TOOLKIT,
+                        slot.visible() && view == SidebarSlot.View.TOOLKIT,
                         current.toolkit().width()),
                 current.toolkitCollapsed());
     }

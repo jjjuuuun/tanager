@@ -149,7 +149,8 @@ public final class ToolkitPanel {
         this.zone = Objects.requireNonNull(zone, "zone");
         this.state = ToolkitRows.State.initial(collapsed);
         Themed.background(panel, ColorToken.SIDEBAR);
-        panel.setBorder(Themed.line(0, 1, 0, 0, ColorToken.BORDER));
+        // 왼쪽 사이드바 자리(#287)라 작업 폴더와 같이 오른쪽 경계 선 — 끌어 폭을 바꾸는 곳(#294)
+        panel.setBorder(Themed.line(0, 0, 0, 1, ColorToken.BORDER));
         panel.add(top(), BorderLayout.NORTH);
         body.setOpaque(false);
         panel.add(body, BorderLayout.CENTER);

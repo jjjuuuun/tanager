@@ -20,7 +20,7 @@ import tanager.domain.workspace.Bounds;
 import tanager.domain.workspace.WindowState;
 
 /**
- * 메인 창의 자리 · 크기 · 최대화 · 사이드바(보이는 화면, #287) · 도구함 접은 섹션(#217)을 복원하고 따라가 기록한다(FR-RES-03, #180). EDT 에서만
+ * 메인 창의 자리 · 크기 · 최대화 · 사이드바(보이는 화면 #287 · 폭 #294) · 도구함 접은 섹션(#217)을 복원하고 따라가 기록한다(FR-RES-03, #180). EDT 에서만
  * 쓴다.
  *
  * <p>이동 · 크기 · 창 상태 이벤트와 사이드바 접기는 {@value #QUIET_MILLIS}ms 모아 한 번 기록한다 — 끄는 동안 수십 번 보내지 않게. 기록할
@@ -86,7 +86,7 @@ final class WindowTracker {
                         sidebar.state(),
                         saved.toolkit(),
                         collapsed.get()),
-                sidebar.shown(),
+                sidebar.state(),
                 sidebar.view());
         if (saved.maximized()) {
             frame.setExtendedState(frame.getExtendedState() | Frame.MAXIMIZED_BOTH);
@@ -98,7 +98,7 @@ final class WindowTracker {
         return tracker;
     }
 
-    /** 사이드바를 접었거나 폈거나 화면을 바꿨다. */
+    /** 사이드바를 접었거나 폈거나 화면 · 폭을 바꿨다. */
     void sidebarChanged() {
         coalescer.poke();
     }
@@ -131,7 +131,7 @@ final class WindowTracker {
     private void record() {
         WindowState framed = WindowCapture.framed(current, frame.getBounds(), frame.getExtendedState());
         current =
-                WindowCapture.toolkit(WindowCapture.sidebar(framed, sidebar.shown(), sidebar.view()), collapsed.get());
+                WindowCapture.toolkit(WindowCapture.sidebar(framed, sidebar.state(), sidebar.view()), collapsed.get());
         recorder.record(current).whenComplete((done, failure) -> {
             if (failure != null) {
                 LOG.log(System.Logger.Level.DEBUG, "창 상태를 기록하지 못했다 — 종료 중이면 정상", failure);

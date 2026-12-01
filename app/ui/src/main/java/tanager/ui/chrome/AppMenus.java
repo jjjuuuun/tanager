@@ -108,6 +108,12 @@ public final class AppMenus {
 
         /** 터미널 색 구성표(설정 창 › 모양, #274). */
         record ColorSchemes() implements Command {}
+
+        /** 사이드바 한 칸 넓게 — 경계 끌기의 키보드 길(#294). */
+        record SidebarWider() implements Command {}
+
+        /** 사이드바 한 칸 좁게(#294). */
+        record SidebarNarrower() implements Command {}
     }
 
     /**
@@ -191,6 +197,8 @@ public final class AppMenus {
                 List.of(
                         toggle(keymap, Msg.MENU_SIDEBAR, new KeyAction.ToggleSidebar(), state.sidebar()),
                         toggle(keymap, Msg.MENU_TOOLKIT, new KeyAction.ToggleToolkit(), state.toolkit()),
+                        plain(Msg.MENU_SIDEBAR_WIDER, new Command.SidebarWider()),
+                        plain(Msg.MENU_SIDEBAR_NARROWER, new Command.SidebarNarrower()),
                         toggle(keymap, Msg.MENU_STATUS_BAR, new KeyAction.ToggleStatusBar(), state.statusBar()),
                         new Separator(),
                         theme,

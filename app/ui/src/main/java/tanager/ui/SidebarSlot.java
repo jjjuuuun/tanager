@@ -20,7 +20,8 @@ import tanager.ui.motion.Motion;
  *
  * <p>자리 너비는 전환 중에 바꾸지 않는다 — 바꾸면 터미널 창들이 프레임마다 커지고 셸 크기도 프레임마다 바뀐다(경계선 드래그처럼 셸 크기는 한
  * 번만 바꾼다). 보일 때는 자리를 먼저 펴고 밀어 넣고, 숨길 때는 밀어 낸 뒤 자리를 접는다. 저장된 상태(#180)는 창을 띄우기 전에 전환 없이
- * 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다. 두 화면은 같은 폭(사이드바 폭)이다. EDT 에서만 쓴다.
+ * 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더 바뀐다. 두 화면은 같은 폭(사이드바 폭)이고, 폭은 경계를 끌어 바꾼다({@link SidebarSplit},
+ * #294). EDT 에서만 쓴다.
  */
 final class SidebarSlot {
     /** 저장된 폭을 이 범위로 줄인다(손으로 고친 state.json). */
@@ -40,7 +41,7 @@ final class SidebarSlot {
     private final JComponent folders;
     private final JComponent toolkit;
     private final Animator slide;
-    private final int width;
+    private int width;
     private double shownFraction;
     private boolean shown;
     private View view;
@@ -55,8 +56,7 @@ final class SidebarSlot {
         this.shown = state.visible();
         this.shownFraction = shown ? 1 : 0;
         this.slide = new Animator(motion, shownFraction, this::reveal);
-        folders.setPreferredSize(new Dimension(width, folders.getPreferredSize().height));
-        toolkit.setPreferredSize(new Dimension(width, toolkit.getPreferredSize().height));
+        applyWidth();
         slot.setOpaque(false);
         slot.add(folders);
         slot.add(toolkit);
@@ -99,6 +99,23 @@ final class SidebarSlot {
     /** 사이드바가 보이고 그 화면이 {@code target} 인가 — 레일 표시 · 보기 메뉴 ✓. */
     boolean showing(View target) {
         return shown && view == target;
+    }
+
+    /** 사이드바 폭(접혀 있어도 마지막 폭). 창이 좁으면 이보다 좁게 보일 수 있다({@link SidebarWidth#limit}). */
+    int width() {
+        return width;
+    }
+
+    /** 폭을 바꾼다({@value #MIN_WIDTH} ~ {@value #MAX_WIDTH} 로 줄임). 바뀌었으면 창을 한 번 다시 놓는다. */
+    boolean resize(int next) {
+        int clamped = Math.clamp(next, MIN_WIDTH, MAX_WIDTH);
+        if (clamped == width) {
+            return false;
+        }
+        width = clamped;
+        applyWidth();
+        revalidateWindow();
+        return true;
     }
 
     /** 저장할 표시 여부 · 폭. */
@@ -158,6 +175,11 @@ final class SidebarSlot {
             case FOLDERS -> folders;
             case TOOLKIT -> toolkit;
         };
+    }
+
+    private void applyWidth() {
+        folders.setPreferredSize(new Dimension(width, folders.getPreferredSize().height));
+        toolkit.setPreferredSize(new Dimension(width, toolkit.getPreferredSize().height));
     }
 
     private void showView() {

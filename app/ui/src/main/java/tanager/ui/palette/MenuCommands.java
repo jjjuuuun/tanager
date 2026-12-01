@@ -72,6 +72,8 @@ public final class MenuCommands {
             case AppMenus.Command.ShowKeys show -> "help.keys";
             case AppMenus.Command.About about -> "help.about";
             case AppMenus.Command.ColorSchemes schemes -> "view.colorSchemes";
+            case AppMenus.Command.SidebarWider wider -> "view.sidebarWider";
+            case AppMenus.Command.SidebarNarrower narrower -> "view.sidebarNarrower";
         };
     }
 }

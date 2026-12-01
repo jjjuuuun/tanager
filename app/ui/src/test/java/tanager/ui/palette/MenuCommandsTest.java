@@ -52,11 +52,19 @@ class MenuCommandsTest {
     }
 
     @Test
-    @DisplayName("메뉴에만 있는 일도 명령이다 — 끝내기 · 복사 · 붙여넣기 · 키 바로 가기 · 정보 · 색 구성표")
+    @DisplayName("메뉴에만 있는 일도 명령이다 — 끝내기 · 복사 · 붙여넣기 · 키 바로 가기 · 정보 · 색 구성표 · 사이드바 넓게 · 좁게(#294)")
     void menuOnlyCommands() {
         assertThat(commands())
                 .extracting(PaletteCommand::id)
-                .contains("app.exit", "edit.copy", "edit.paste", "help.keys", "help.about", "view.colorSchemes");
+                .contains(
+                        "app.exit",
+                        "edit.copy",
+                        "edit.paste",
+                        "help.keys",
+                        "help.about",
+                        "view.colorSchemes",
+                        "view.sidebarWider",
+                        "view.sidebarNarrower");
         assertThat(line(byId("edit.copy"))).isEqualTo("복사 Ctrl+Shift+C");
     }
 
