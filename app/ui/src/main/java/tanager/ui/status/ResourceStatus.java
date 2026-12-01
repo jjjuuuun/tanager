@@ -32,7 +32,7 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 상태줄 오른쪽의 리소스 항목들(FR-MON-01 · 03 · 04, #188). 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고 켠다(그 수집도 멈춘다). 폭이 모자라면
+ * 상태줄 오른쪽의 리소스 항목들(FR-MON-01 · 03 · 04, #188). CPU · 메모리는 이름표 앞에 최근 사용률 그래프를 단다(#286). 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고 켠다(그 수집도 멈춘다). 폭이 모자라면
  * {@link StatusFit} 순서로 숨긴다. EDT 에서만 만진다 — 보고는 유스케이스가 UI 스레드로 보낸다.
  */
 public final class ResourceStatus {
@@ -50,6 +50,8 @@ public final class ResourceStatus {
     // 메뉴로 끄고 켠 것. 그 전에 잰 보고가 늦게 와도 되살리지 않게, 보고의 항목이 같아질 때까지 보고보다 앞선다
     private final Map<MonitorItem, Boolean> pending = new EnumMap<>(MonitorItem.class);
     private int available = Integer.MAX_VALUE;
+    // CPU · 메모리 그래프의 최근 표본(#286). 보고마다 하나씩 쌓고, 꺼진 항목은 버려 다시 켜면 새로 쌓는다
+    private final Map<MonitorItem, UsageTrend> trends = new EnumMap<>(MonitorItem.class);
 
     /**
      * @param locale 화면 언어(앱은 표시 언어)
@@ -83,10 +85,21 @@ public final class ResourceStatus {
     public void show(ResourceReport report) {
         last = Optional.of(report);
         pending.entrySet().removeIf(entry -> report.items().contains(entry.getKey()) == entry.getValue());
+        Set<MonitorItem> shown = effectiveItems();
+        record(MonitorItem.CPU, shown, report.sample().cpuLoad());
+        record(MonitorItem.MEMORY, shown, report.sample().memory().ratio());
         render();
     }
 
-    /** 리소스 항목이 쓸 수 있는 폭(px). 모자라면 WSL → 디스크 → 메모리 순으로 숨긴다. */
+    private void record(MonitorItem item, Set<MonitorItem> shown, double ratio) {
+        if (shown.contains(item)) {
+            trends.put(item, trends.getOrDefault(item, UsageTrend.empty()).with(ratio));
+        } else {
+            trends.remove(item);
+        }
+    }
+
+    /** 리소스 항목이 쓸 수 있는 폭(px). 모자라면 그래프 → WSL → 디스크 → 메모리 순으로 숨긴다. */
     public void fitWithin(int width) {
         available = Math.max(0, width);
         fit();
@@ -153,11 +166,12 @@ public final class ResourceStatus {
     private void fit() {
         List<StatusFit.Width> widths = new ArrayList<>();
         for (ItemLabel label : labels) {
-            widths.add(new StatusFit.Width(label.item, label.getPreferredSize().width));
+            widths.add(new StatusFit.Width(label.item, label.textWidth(), label.graphWidth()));
         }
-        Set<MonitorItem> visible = StatusFit.visible(widths, available);
+        StatusFit.Fit fit = StatusFit.fit(widths, available);
         for (ItemLabel label : labels) {
-            label.setVisible(visible.contains(label.item));
+            label.setVisible(fit.items().contains(label.item));
+            label.showGraph(fit.graphs());
         }
         panel.revalidate();
         panel.repaint();
@@ -195,6 +209,7 @@ public final class ResourceStatus {
     private final class ItemLabel extends JLabel {
         private MonitorItem item = MonitorItem.CPU;
         private ColorToken token = ColorToken.MUTED;
+        private Optional<Sparkline> graph = Optional.empty();
 
         ItemLabel() {
             setBorder(new EmptyBorder(0, GAP, 0, 0));
@@ -217,8 +232,25 @@ public final class ResourceStatus {
             token = text.level() == UsageLevel.WARN ? ColorToken.WARN : ColorToken.MUTED;
             setText(text.text());
             setForeground(ThemeColors.get(token));
-            setIcon(text.bar().map(ratio -> new UsageBar(ratio, text.level())).orElse(null));
+            graph = text.graph()
+                    ? Optional.of(new Sparkline(trends.getOrDefault(item, UsageTrend.empty()), text.level()))
+                    : Optional.empty();
+            setIcon(graph.orElse(null));
             setToolTipText(Html.lines(text.tooltip()));
+        }
+
+        // 그래프는 이름표 앞(아이콘 자리)에 붙는다. 폭은 그래프를 뺀 글자 몫과 그래프 몫으로 나눠 StatusFit 에 준다
+        int graphWidth() {
+            return graph.map(icon -> icon.getIconWidth() + getIconTextGap()).orElse(0);
+        }
+
+        int textWidth() {
+            int width = getPreferredSize().width;
+            return getIcon() == null ? width : width - graphWidth();
+        }
+
+        void showGraph(boolean shown) {
+            setIcon(shown ? graph.orElse(null) : null);
         }
 
         // 부모 생성자가 필드보다 먼저 부른다 — 그때 token 은 아직 없다

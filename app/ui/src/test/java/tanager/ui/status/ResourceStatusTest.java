@@ -18,6 +18,7 @@ import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JLabel;
 import javax.swing.JPopupMenu;
 import javax.swing.LookAndFeel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import org.junit.jupiter.api.AfterEach;
@@ -81,8 +82,7 @@ class ResourceStatusTest {
         // then
         assertThat(texts)
                 .containsExactly(
-                        "CPU 23%",
-                        "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu · 메모리 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
+                        "CPU 23%", "메모리 9.1/31.8 GB", "디스크 C: 44%", "WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
         onEdt(() -> {
             JLabel cpu = label("CPU 23%");
             assertThat(cpu.getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
@@ -92,7 +92,7 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("메모리가 WARN 이면 글자와 막대가 warn 토큰 색이고 툴팁에 사용 가능 메모리가 있다")
+    @DisplayName("메모리가 WARN 이면 글자와 그래프가 warn 토큰 색이고 툴팁에 사용 가능 메모리가 있다. CPU 그래프는 강조색이다")
     void warnColor() {
         // given
         ResourceReport report = ResourceTextTest.report(
@@ -106,27 +106,113 @@ class ResourceStatusTest {
             status.show(report);
             JLabel memory = label("메모리 28.0/32.0 GB");
             assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
-            assertThat(((UsageBar) memory.getIcon()).fill()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(memory.getToolTipText()).contains("사용 가능 4.0 GB");
-            assertThat(label("CPU 23%").getIcon()).isNull();
+            assertThat(graph(label("CPU 23%")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
             return null;
         });
     }
 
     @Test
-    @DisplayName("보통 메모리 막대는 강조색이다")
-    void normalBar() {
+    @DisplayName("CPU · 메모리만 이름표 앞(왼쪽)에 그래프가 있고 디스크 · WSL 에는 없다(#286)")
+    void graphsBeforeCpuAndMemory() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            UsageBar bar = (UsageBar) label("메모리 9.1/31.8 GB").getIcon();
-            assertThat(bar.fill()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
-            assertThat(bar.ratio()).isEqualTo(9.1 / 31.8, org.assertj.core.data.Offset.offset(0.001));
+            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB")) {
+                JLabel label = label(text);
+                assertThat(label.getIcon()).as(text).isInstanceOf(Sparkline.class);
+                assertThat(label.getHorizontalTextPosition()).as(text).isEqualTo(SwingConstants.TRAILING);
+            }
+            assertThat(graph(label("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+            for (String text : List.of("디스크 C: 44%", "WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB")) {
+                assertThat(label(text).getIcon()).as(text).isNull();
+            }
             return null;
         });
     }
 
     @Test
-    @DisplayName("테마가 바뀌면 항목 · 막대 색이 새 테마 토큰이다")
+    @DisplayName("보고가 올 때마다 그래프에 표본이 하나씩 쌓이고, 최근 60개만 남는다(#286)")
+    void graphsAccumulate() {
+        onEdt(() -> {
+            // when
+            for (double cpu : new double[] {0.1, 0.2, 0.3}) {
+                status.show(ResourceTextTest.report(
+                        ResourceTextTest.host(cpu, ResourceTextTest.gb(8, 32)),
+                        ResourceTextTest.normal(),
+                        EnumSet.of(MonitorItem.CPU, MonitorItem.MEMORY)));
+            }
+
+            // then
+            assertThat(graph(label("CPU 30%")).trend().values()).containsExactly(0.1, 0.2, 0.3);
+            assertThat(graph(label("메모리 8.0/32.0 GB")).trend().values()).containsExactly(0.25, 0.25, 0.25);
+
+            // when
+            for (int i = 0; i < 70; i++) {
+                status.show(ResourceTextTest.full());
+            }
+
+            // then
+            assertThat(graph(label("CPU 23%")).trend().values()).hasSize(UsageTrend.CAPACITY);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("메뉴로 CPU 를 껐다 켜면 그래프는 새로 쌓이고, 끈 채로 온 보고는 쌓지 않는다(#286)")
+    void graphRestartsAfterOff() {
+        onEdt(() -> {
+            // given
+            status.show(ResourceTextTest.full());
+            status.show(ResourceTextTest.full());
+
+            // when: 끔 → 끈 동안 보고 → 켬 → 다음 보고
+            checkbox(status.menu(), "CPU").doClick();
+            ResourceReport withoutCpu = new ResourceReport(
+                    ResourceTextTest.full().sample(),
+                    ResourceTextTest.full().levels(),
+                    EnumSet.of(MonitorItem.MEMORY, MonitorItem.DISK, MonitorItem.WSL),
+                    Optional.empty());
+            status.show(withoutCpu);
+            checkbox(status.menu(), "CPU").doClick();
+            status.show(ResourceTextTest.full());
+
+            // then
+            assertThat(graph(label("CPU 23%")).trend().values()).hasSize(1);
+            assertThat(graph(label("메모리 9.1/31.8 GB")).trend().values()).hasSize(4);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("폭이 글자에는 맞고 그래프까지는 모자라면 그래프만 숨기고 다섯 항목은 모두 보인다(#286)")
+    void fitHidesGraphsFirst() {
+        onEdt(() -> {
+            // given
+            status.show(ResourceTextTest.full());
+            status.fitWithin(10_000);
+            int withGraphs = totalWidth();
+
+            // when
+            status.fitWithin(withGraphs - 1);
+
+            // then
+            assertThat(visibleTexts()).hasSize(5);
+            assertThat(label("CPU 23%").getIcon()).isNull();
+            assertThat(label("메모리 9.1/31.8 GB").getIcon()).isNull();
+            assertThat(totalWidth()).isLessThan(withGraphs);
+
+            // when: 다시 넓어짐
+            status.fitWithin(withGraphs);
+
+            // then
+            assertThat(label("CPU 23%").getIcon()).isInstanceOf(Sparkline.class);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("테마가 바뀌면 항목 · 그래프 색이 새 테마 토큰이다")
     void themeChange() {
         // given
         ResourceReport report = ResourceTextTest.report(
@@ -148,7 +234,7 @@ class ResourceStatusTest {
             assertThat(label("CPU 23%").getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
             JLabel memory = label("메모리 28.0/32.0 GB");
             assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
-            assertThat(((UsageBar) memory.getIcon()).fill()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             return null;
         });
     }
@@ -167,7 +253,7 @@ class ResourceStatusTest {
             status.show(windows);
             assertThat(visibleTexts()).noneMatch(text -> text.startsWith("WSL"));
             status.show(ResourceTextTest.full());
-            assertThat(visibleTexts()).contains("WSL Ubuntu · 메모리 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
+            assertThat(visibleTexts()).contains("WSL Ubuntu · 3.2/16.0 GB", "· 디스크 41.0/1007 GB");
             status.show(windows);
             assertThat(visibleTexts()).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
             return null;
@@ -353,6 +439,21 @@ class ResourceStatusTest {
             }
         }
         return texts;
+    }
+
+    private int totalWidth() {
+        int width = 0;
+        for (Component child : status.component().getComponents()) {
+            if (child.isVisible()) {
+                width += child.getPreferredSize().width;
+            }
+        }
+        return width;
+    }
+
+    private static Sparkline graph(JLabel label) {
+        assertThat(label.getIcon()).as(label.getText()).isInstanceOf(Sparkline.class);
+        return (Sparkline) label.getIcon();
     }
 
     private JLabel label(String text) {
