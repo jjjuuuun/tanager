@@ -109,7 +109,7 @@ public final class SwingUi {
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
         events.subscribeOnUi(event -> {
-            // 창 배치는 StateActor 가 정하고 화면은 따라 그린다(#89). 마지막 창이 닫히면 앱을 끝낸다
+            // 창 배치는 StateActor 가 정하고 화면은 따라 그린다(#89). 마지막 창이 닫히면 빈 화면을 보인다(#291)
             if (event instanceof AppEvent.LayoutChanged(Workspace workspace)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.layoutChanged(workspace));
             }

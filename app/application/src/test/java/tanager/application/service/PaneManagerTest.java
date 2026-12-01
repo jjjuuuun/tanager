@@ -241,6 +241,7 @@ class PaneManagerTest {
         // then
         assertThat(error).isEqualTo(new LayoutError.LastPane(P1));
         assertThat(events).containsExactly(new AppEvent.LastPaneClosed());
+        assertThat(state.snapshot().vacated()).contains(P1);
     }
 
     @Test

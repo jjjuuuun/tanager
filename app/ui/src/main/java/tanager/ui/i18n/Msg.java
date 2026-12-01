@@ -383,7 +383,10 @@ public enum Msg {
     PANE_MORE("pane.more"),
     KEYS_CHROME_TITLE("keys.chromeTitle"),
     PALETTE_IN_SUBMENU("palette.inSubmenu"),
-    PALETTE_EMPTY("palette.empty");
+    PALETTE_EMPTY("palette.empty"),
+    EMPTY_TITLE("empty.title"),
+    EMPTY_SHELLS("empty.shells"),
+    EMPTY_FOLDERS("empty.folders");
 
     private final String key;
 
