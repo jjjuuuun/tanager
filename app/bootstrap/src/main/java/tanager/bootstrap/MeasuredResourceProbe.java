@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.out.ProbeError;
 import tanager.application.port.out.ResourceProbe;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.HostUsage;
@@ -19,6 +20,11 @@ final class MeasuredResourceProbe implements ResourceProbe {
     MeasuredResourceProbe(ResourceProbe delegate, Runnable wslCalled) {
         this.delegate = Objects.requireNonNull(delegate, "delegate");
         this.wslCalled = Objects.requireNonNull(wslCalled, "wslCalled");
+    }
+
+    @Override
+    public OsFamily hostFamily() {
+        return delegate.hostFamily();
     }
 
     @Override

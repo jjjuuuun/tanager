@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.HostUsage;
@@ -27,6 +28,7 @@ public final class FakeResourceProbe implements ResourceProbe {
     private Function<Optional<WorkspacePath>, Optional<DiskUsage>> disk =
             cwd -> Optional.of(new DiskUsage(cwd.map(WorkspacePath::root).orElse(DEFAULT_ROOT), HALF));
     private Function<String, Result<WslUsage, ProbeError>> wsl = distro -> Result.ok(new WslUsage(distro, HALF, HALF));
+    private OsFamily hostFamily = OsFamily.WINDOWS;
     private Optional<RuntimeException> hostFailure = Optional.empty();
     private int hostCalls;
     private final List<Optional<WorkspacePath>> diskCalls = new ArrayList<>();
@@ -36,6 +38,12 @@ public final class FakeResourceProbe implements ResourceProbe {
     /** {@code host()} 가 돌려줄 값. */
     public synchronized FakeResourceProbe withHost(HostUsage next) {
         this.host = Objects.requireNonNull(next, "next");
+        return this;
+    }
+
+    /** {@code hostFamily()} 가 돌려줄 값(기본 WINDOWS). */
+    public synchronized FakeResourceProbe withHostFamily(OsFamily next) {
+        this.hostFamily = Objects.requireNonNull(next, "next");
         return this;
     }
 
@@ -50,6 +58,11 @@ public final class FakeResourceProbe implements ResourceProbe {
         Objects.requireNonNull(next, "next");
         this.wsl = _ -> next;
         return this;
+    }
+
+    @Override
+    public synchronized OsFamily hostFamily() {
+        return hostFamily;
     }
 
     @Override

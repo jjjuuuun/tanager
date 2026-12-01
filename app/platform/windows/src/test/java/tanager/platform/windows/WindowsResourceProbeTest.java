@@ -11,6 +11,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.out.ProbeError;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.PathTranslator;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
@@ -56,6 +57,12 @@ class WindowsResourceProbeTest {
     @DisplayName("host() 는 주입한 호스트 표본을 돌려준다")
     void host() {
         assertThat(probe(new FakeCommandRunner(exited(""))).host()).isEqualTo(HOST);
+    }
+
+    @Test
+    @DisplayName("호스트 OS 계열은 WINDOWS 다 — 상태줄 [Windows] 태그(#290)")
+    void hostFamily() {
+        assertThat(probe(new FakeCommandRunner(exited(""))).hostFamily()).isEqualTo(OsFamily.WINDOWS);
     }
 
     @Test

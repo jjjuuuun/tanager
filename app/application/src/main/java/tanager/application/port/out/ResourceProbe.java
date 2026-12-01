@@ -2,6 +2,7 @@ package tanager.application.port.out;
 
 import java.time.Duration;
 import java.util.Optional;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.HostUsage;
@@ -13,6 +14,9 @@ import tanager.domain.shared.Result;
  * §6.6). 예외를 던지지 않는 것이 계약이지만 부르는 쪽은 던져도 버틴다.
  */
 public interface ResourceProbe {
+
+    /** 호스트의 OS 계열(상태줄 호스트 태그, #290). UI 가 OS 를 짐작하지 않게 플랫폼이 준다. 막지 않는다. */
+    OsFamily hostFamily();
 
     /** 호스트 CPU 사용률 · 코어 수 · 메모리. 외부 명령을 실행하지 않고 막지 않는다. */
     HostUsage host();

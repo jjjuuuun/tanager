@@ -31,6 +31,7 @@ import tanager.application.port.out.SystemTools;
 import tanager.application.port.out.UiDispatcher;
 import tanager.application.state.AppState;
 import tanager.application.state.StateActor;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.CpuWindow;
@@ -164,6 +165,11 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
                 LOG.log(Level.WARNING, "OS 도구를 열지 못했다: " + item, e);
             }
         });
+    }
+
+    @Override
+    public OsFamily hostFamily() {
+        return probe.hostFamily();
     }
 
     // actor 스레드. 설정의 항목이 바뀌었을 때만 상태줄에서 끄고 켠 것을 덮는다 — 다른 설정을 바꿨다고 되살리지 않는다

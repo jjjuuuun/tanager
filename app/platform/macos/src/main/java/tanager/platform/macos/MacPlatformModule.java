@@ -25,6 +25,7 @@ import tanager.application.port.out.ShellHome;
 import tanager.application.port.out.ShellIntegration;
 import tanager.application.port.out.SystemAppearance;
 import tanager.application.port.out.SystemTools;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
@@ -118,6 +119,11 @@ public final class MacPlatformModule implements PlatformModule {
     @Override
     public ResourceProbe resources() {
         return new ResourceProbe() {
+            @Override
+            public OsFamily hostFamily() {
+                return OsFamily.MACOS;
+            }
+
             @Override
             public HostUsage host() {
                 var os = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();

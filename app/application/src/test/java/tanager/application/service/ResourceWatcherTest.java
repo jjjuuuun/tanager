@@ -26,6 +26,7 @@ import tanager.application.state.FakeClock;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
 import tanager.domain.history.HistoryPolicy;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
@@ -404,6 +405,16 @@ class ResourceWatcherTest {
 
         // then
         assertThat(probe.hostCalls()).isEqualTo(before + 1);
+    }
+
+    @Test
+    @DisplayName("hostFamily() 는 수집기가 준 호스트 OS 계열이다 — 상태줄 호스트 태그 이름(#290)")
+    void hostFamilyFromProbe() {
+        // given
+        probe.withHostFamily(OsFamily.MACOS);
+
+        // when / then
+        assertThat(watcher.hostFamily()).isEqualTo(OsFamily.MACOS);
     }
 
     @Test

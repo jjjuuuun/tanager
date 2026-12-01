@@ -18,6 +18,7 @@ import java.util.regex.Pattern;
 import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.ProbeError;
 import tanager.application.port.out.ResourceProbe;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
@@ -83,6 +84,11 @@ final class WindowsResourceProbe implements ResourceProbe {
                 .filter(Matcher::matches)
                 .map(m -> m.group(1).toUpperCase(Locale.ROOT) + ":\\")
                 .orElse(FALLBACK_ROOT);
+    }
+
+    @Override
+    public OsFamily hostFamily() {
+        return OsFamily.WINDOWS;
     }
 
     @Override

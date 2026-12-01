@@ -125,9 +125,10 @@ class ResourceTextTest {
                 MonitorItem.MEMORY);
 
         // then
-        assertThat(withWsl.tooltip().getFirst()).isEqualTo("Windows 전체 메모리 — WSL 이 쓰는 메모리는 아랫줄 WSL 에 따로 보인다");
+        assertThat(withWsl.tooltip().getFirst()).isEqualTo("Windows 전체 메모리 — WSL 이 쓰는 메모리는 오른쪽 WSL 묶음에 따로 보인다");
         assertThat(withWslEn.tooltip().getFirst())
-                .isEqualTo("Total Windows memory — memory used by WSL is shown separately in the WSL row below");
+                .isEqualTo(
+                        "Total Windows memory — memory used by WSL is shown separately in the WSL group on the right");
         assertThat(alone.tooltip().getFirst()).isEqualTo("컴퓨터 전체 메모리");
         assertThat(alone.tooltip()).contains("메모리 9.1/31.8 GB", "작은 그래프는 최근 사용률 변화다 (0~100%)");
     }
@@ -179,15 +180,34 @@ class ResourceTextTest {
         List<ItemText> wsl =
                 items.stream().filter(i -> i.item() == MonitorItem.WSL).toList();
         assertThat(wsl).hasSize(3);
-        assertThat(wsl.getFirst().tooltip()).contains("WSL Ubuntu — 이 줄은 WSL 이 쓰는 메모리와 리눅스 디스크다");
+        assertThat(wsl.getFirst().tooltip()).contains("WSL Ubuntu — 이 묶음은 WSL 이 쓰는 메모리와 리눅스 디스크다");
         assertThat(wsl.get(1).tooltip())
                 .contains(
                         "WSL 이 쓰는 메모리 — Ubuntu 등 모든 배포판이 함께 쓴다",
-                        "윗줄 메모리는 Windows 전체 값이다",
+                        "왼쪽 Windows 묶음의 메모리는 Windows 전체 값이다",
                         "3.2/16.0 GB 사용 중",
                         "사용 가능 12.8 GB");
         assertThat(wsl).extracting(ItemText::graph).containsExactly(false, true, false);
         assertThat(wsl.getLast().tooltip()).contains("WSL Ubuntu 의 리눅스 디스크(/)", "41.0/1007 GB 사용 중", "사용 가능 966 GB");
+    }
+
+    @Test
+    @DisplayName("항목은 명칭과 값으로 나뉜다 — 화면은 명칭 → 그래프 → 값 순으로 놓는다. WSL 묶음의 태그는 값이 없다(#290)")
+    void nameThenValue() {
+        // when
+        List<ItemText> items = ResourceText.format(full(), Locale.KOREA, UTC);
+
+        // then
+        assertThat(items).extracting(ItemText::name).containsExactly("CPU", "메모리", "디스크", "WSL Ubuntu", "메모리", "디스크");
+        assertThat(items)
+                .extracting(ItemText::value)
+                .containsExactly("23%", "9.1/31.8 GB", "C: 44%", "", "3.2/16.0 GB", "41.0/1007 GB");
+        assertThat(items)
+                .extracting(ItemText::slot)
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_MEMORY, Slot.WSL_DISK);
+        assertThat(only(ResourceText.format(full(), Locale.US, UTC), MonitorItem.MEMORY)
+                        .name())
+                .isEqualTo("Memory");
     }
 
     @Test
@@ -232,6 +252,7 @@ class ResourceTextTest {
         // then
         ItemText wsl = only(ko, MonitorItem.WSL);
         assertThat(wsl.text()).isEqualTo("WSL —");
+        assertThat(wsl.slot()).isEqualTo(Slot.WSL_TAG);
         assertThat(wsl.level()).isEqualTo(UsageLevel.NORMAL);
         assertThat(wsl.tooltip()).contains("WSL 사용량을 읽지 못했다 — 1000ms 안에 응답이 없다");
         assertThat(only(en, MonitorItem.WSL).tooltip())

@@ -12,6 +12,7 @@ import tanager.application.port.out.Integration;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.ProbeError;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 
@@ -105,6 +106,7 @@ class MacPlatformModuleTest {
         // then
         assertThat(probe.host().memory().total()).isPositive();
         assertThat(probe.host().cpuLoad()).isBetween(0.0, 1.0);
+        assertThat(probe.hostFamily()).isEqualTo(OsFamily.MACOS);
         assertThat(probe.disk(Optional.empty()))
                 .hasValueSatisfying(disk -> assertThat(disk.root()).isEqualTo("/"));
         assertThat(probe.wsl("Ubuntu", Duration.ofSeconds(1)).error()).contains(new ProbeError.Unsupported());
