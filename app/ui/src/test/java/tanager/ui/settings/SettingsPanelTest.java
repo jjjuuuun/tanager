@@ -208,7 +208,7 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("일반 › 언어는 시스템 따라가기 · English · 한국어 이고, 고르면 appearance.language 하나만 바로 쓴다(#302)")
+    @DisplayName("일반 › 언어는 시스템 · English · 한국어 이고, 고르면 appearance.language 하나만 바로 쓴다(#302)")
     void choosingLanguageWritesOneKey() {
         // given
         run(() -> panel.select("general"));
@@ -219,8 +219,7 @@ class SettingsPanelTest {
         // then
         assertThat(onEdt(() -> panel.shownFields())).startsWith("appearance.language");
         assertThat(onEdt(() -> panel.labelText("appearance.language"))).contains("언어");
-        assertThat(onEdt(() -> panel.optionLabels("appearance.language")))
-                .containsExactly("시스템 따라가기", "English", "한국어");
+        assertThat(onEdt(() -> panel.optionLabels("appearance.language"))).containsExactly("시스템", "English", "한국어");
         assertThat(writes).containsExactly(Map.of(LANGUAGE, Optional.of(new JsonValue.Text("KO"))));
     }
 

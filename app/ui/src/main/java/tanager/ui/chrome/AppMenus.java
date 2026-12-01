@@ -147,7 +147,7 @@ public final class AppMenus {
         return List.copyOf(mnemonics);
     }
 
-    /** 레일 맨 아래 테마 버튼의 작은 메뉴(#302): 다크 · 라이트 · 시스템 따라가기, 지금 설정에 ✓. */
+    /** 레일 맨 아래 테마 버튼의 작은 메뉴(#302): 다크 · 라이트 · 시스템, 지금 설정에 ✓. */
     public static List<Entry> themeChoices(ThemeMode current) {
         Objects.requireNonNull(current, "current");
         return List.of(

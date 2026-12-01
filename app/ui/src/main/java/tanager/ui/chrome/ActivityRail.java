@@ -14,7 +14,7 @@ import tanager.ui.theme.Themed;
 /**
  * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업
  * 폴더 · 도구함(누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
- * 막대), 맨 아래 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 따라가기 메뉴 — #302). EDT 에서만 만진다.
+ * 막대), 맨 아래 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 — #302). EDT 에서만 만진다.
  */
 public final class ActivityRail {
     /** 레일 폭. */
