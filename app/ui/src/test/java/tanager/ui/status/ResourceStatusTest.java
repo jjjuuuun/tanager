@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.JCheckBoxMenuItem;
-import javax.swing.JLabel;
+import javax.swing.JComponent;
 import javax.swing.JPopupMenu;
 import javax.swing.LookAndFeel;
 import javax.swing.SwingConstants;
@@ -38,6 +38,7 @@ import tanager.application.state.AppState;
 import tanager.application.state.FakeClock;
 import tanager.application.state.StateActor;
 import tanager.domain.history.HistoryPolicy;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.monitor.ResourceLevels;
 import tanager.domain.monitor.UsageLevel;
@@ -46,7 +47,7 @@ import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.SoftLightLaf;
 import tanager.ui.theme.ThemeColors;
 
-/** 상태줄 리소스 항목(Swing, FR-MON-01 · 03 · 04, #188). 모두 EDT 에서 돈다. */
+/** 상태줄 리소스 항목(Swing, FR-MON-01 · 03 · 04, #188 · #290). 한 줄: [호스트 태그] 항목들 │ [WSL 태그] 항목들. 모두 EDT 에서 돈다. */
 class ResourceStatusTest {
     private final RecordingResources resources = new RecordingResources();
     private LookAndFeel previous;
@@ -86,14 +87,17 @@ class ResourceStatusTest {
                         "CPU 23%",
                         "메모리 9.1/31.8 GB",
                         "디스크 C: 44%",
+                        "|",
                         "WSL Ubuntu",
                         "메모리 3.2/16.0 GB",
                         "디스크 41.0/1007 GB");
-        assertThat(onEdt(() -> status.wslRow().isVisible())).isTrue();
         onEdt(() -> {
-            JLabel cpu = label("CPU 23%");
-            assertThat(cpu.getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            assertThat(cpu.getToolTipText()).startsWith("<html>").contains("CPU 사용률 23% · 코어 8개");
+            ResourceStatus.ItemView cpu = item("CPU 23%");
+            assertThat(cpu.nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            assertThat(cpu.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            assertThat(cpu.valueLabel().getToolTipText()).startsWith("<html>").contains("CPU 사용률 23% · 코어 8개");
+            assertThat(cpu.nameLabel().getToolTipText())
+                    .isEqualTo(cpu.valueLabel().getToolTipText());
             return null;
         });
     }
@@ -111,31 +115,92 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(report);
-            JLabel memory = label("메모리 28.0/32.0 GB");
-            assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
+            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
-            assertThat(memory.getToolTipText()).contains("사용 가능 4.0 GB");
-            assertThat(graph(label("CPU 23%")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+            assertThat(memory.valueLabel().getToolTipText()).contains("사용 가능 4.0 GB");
+            assertThat(graph(item("CPU 23%")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
             return null;
         });
     }
 
     @Test
-    @DisplayName("CPU · 메모리(Windows · WSL)만 이름표 앞(왼쪽)에 그래프가 있고 디스크 · 줄 이름표에는 없다(#286)")
-    void graphsBeforeCpuAndMemory() {
+    @DisplayName("항목은 명칭 → 그래프 → 값 순이다. 그래프는 CPU · 메모리(Windows · WSL)에만 있다(#286, #290)")
+    void nameGraphValue() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
             for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB", "메모리 3.2/16.0 GB")) {
-                JLabel label = label(text);
-                assertThat(label.getIcon()).as(text).isInstanceOf(Sparkline.class);
-                assertThat(label.getHorizontalTextPosition()).as(text).isEqualTo(SwingConstants.TRAILING);
+                ResourceStatus.ItemView view = item(text);
+                List<Component> parts = List.of(view.getComponents());
+                assertThat(parts.indexOf(view.nameLabel())).as(text).isLessThan(parts.indexOf(view.valueLabel()));
+                assertThat(view.nameLabel().getIcon()).as(text).isNull();
+                assertThat(view.valueLabel().getIcon()).as(text).isInstanceOf(Sparkline.class);
+                assertThat(view.valueLabel().getHorizontalTextPosition())
+                        .as(text)
+                        .isEqualTo(SwingConstants.TRAILING);
             }
-            assertThat(graph(label("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
-            for (String text : List.of("Windows", "디스크 C: 44%", "WSL Ubuntu", "디스크 41.0/1007 GB")) {
-                assertThat(label(text).getIcon()).as(text).isNull();
+            assertThat(item("CPU 23%").nameLabel().getText()).isEqualTo("CPU");
+            assertThat(item("CPU 23%").valueLabel().getText()).isEqualTo("23%");
+            assertThat(graph(item("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.ACCENT));
+            for (String text : List.of("디스크 C: 44%", "디스크 41.0/1007 GB")) {
+                assertThat(item(text).valueLabel().getIcon()).as(text).isNull();
             }
             return null;
         });
+    }
+
+    @Test
+    @DisplayName("항목 사이 간격은 항목 안(명칭 · 값 사이) 간격보다 넓다(#290)")
+    void gapBetweenItemsIsWider() {
+        onEdt(() -> {
+            status.show(ResourceTextTest.full());
+            ResourceStatus.ItemView memory = item("메모리 9.1/31.8 GB");
+            int inner = memory.valueLabel().getInsets().left;
+            assertThat(memory.getInsets().left).isGreaterThan(inner * 2);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("[Windows] · [WSL 배포판] 은 둥근 태그다 — 작은 글자, 서로 다른 옅은 토큰 바탕, 다크 · 라이트 모두(#290)")
+    void tags() {
+        onEdt(() -> {
+            status.show(ResourceTextTest.full());
+            for (LookAndFeel laf : List.of(new SoftDarkLaf(), new SoftLightLaf())) {
+                install(laf);
+                SwingUtilities.updateComponentTreeUI(status.component());
+                ResourceStatus.Tag host = tag("Windows");
+                ResourceStatus.Tag wsl = tag("WSL Ubuntu");
+                assertThat(host.fill()).isEqualTo(ThemeColors.mix(ColorToken.HEADER, ColorToken.ACCENT, 0.2));
+                assertThat(wsl.fill()).isEqualTo(ThemeColors.mix(ColorToken.HEADER, ColorToken.MUTED, 0.2));
+                assertThat(host.fill()).isNotEqualTo(wsl.fill());
+                assertThat(host.getForeground()).isEqualTo(ThemeColors.get(ColorToken.TEXT));
+                assertThat(host.getFont().getSize2D())
+                        .isLessThan(item("CPU 23%").nameLabel().getFont().getSize2D());
+                assertThat(host.getToolTipText()).contains("Windows — 이 묶음은 이 컴퓨터 전체의 CPU · 메모리 · 디스크다");
+            }
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("호스트 태그 이름은 플랫폼이 준 OS 계열에서 온다 — macOS 면 [macOS](#290)")
+    void hostTagFromPlatform() {
+        // given
+        resources.family = OsFamily.MACOS;
+        ResourceStatus mac = onEdt(() -> new ResourceStatus(resources, Locale.KOREA, ZoneOffset.UTC));
+
+        // when
+        List<String> texts = onEdt(() -> {
+            mac.show(ResourceTextTest.report(
+                    ResourceTextTest.host(0.23, ResourceTextTest.gb(9.1, 31.8)),
+                    ResourceTextTest.normal(),
+                    EnumSet.of(MonitorItem.CPU)));
+            return visibleTextsIn(mac);
+        });
+
+        // then
+        assertThat(texts).containsExactly("macOS", "CPU 23%");
     }
 
     @Test
@@ -151,8 +216,8 @@ class ResourceStatusTest {
             }
 
             // then
-            assertThat(graph(label("CPU 30%")).trend().values()).containsExactly(0.1, 0.2, 0.3);
-            assertThat(graph(label("메모리 8.0/32.0 GB")).trend().values()).containsExactly(0.25, 0.25, 0.25);
+            assertThat(graph(item("CPU 30%")).trend().values()).containsExactly(0.1, 0.2, 0.3);
+            assertThat(graph(item("메모리 8.0/32.0 GB")).trend().values()).containsExactly(0.25, 0.25, 0.25);
 
             // when
             for (int i = 0; i < 70; i++) {
@@ -160,7 +225,7 @@ class ResourceStatusTest {
             }
 
             // then
-            assertThat(graph(label("CPU 23%")).trend().values()).hasSize(UsageTrend.CAPACITY);
+            assertThat(graph(item("CPU 23%")).trend().values()).hasSize(UsageTrend.CAPACITY);
             return null;
         });
     }
@@ -185,14 +250,14 @@ class ResourceStatusTest {
             status.show(ResourceTextTest.full());
 
             // then
-            assertThat(graph(label("CPU 23%")).trend().values()).hasSize(1);
-            assertThat(graph(label("메모리 9.1/31.8 GB")).trend().values()).hasSize(4);
+            assertThat(graph(item("CPU 23%")).trend().values()).hasSize(1);
+            assertThat(graph(item("메모리 9.1/31.8 GB")).trend().values()).hasSize(4);
             return null;
         });
     }
 
     @Test
-    @DisplayName("첫 줄 폭이 글자에는 맞고 그래프까지는 모자라면 그래프만 숨기고 항목은 모두 보인다(#286)")
+    @DisplayName("폭이 글자에는 맞고 그래프까지는 모자라면 그래프만 숨기고 항목은 모두 보인다(#286)")
     void fitHidesGraphsFirst() {
         onEdt(() -> {
             // given
@@ -204,16 +269,17 @@ class ResourceStatusTest {
             status.fitWithin(withGraphs - 1);
 
             // then
-            assertThat(hostTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB", "디스크 C: 44%");
-            assertThat(label("CPU 23%").getIcon()).isNull();
-            assertThat(label("메모리 9.1/31.8 GB").getIcon()).isNull();
+            assertThat(visibleTexts()).hasSize(8);
+            assertThat(item("CPU 23%").valueLabel().getIcon()).isNull();
+            assertThat(item("메모리 9.1/31.8 GB").valueLabel().getIcon()).isNull();
+            assertThat(item("메모리 3.2/16.0 GB").valueLabel().getIcon()).isNull();
             assertThat(totalWidth()).isLessThan(withGraphs);
 
             // when: 다시 넓어짐
             status.fitWithin(withGraphs);
 
             // then
-            assertThat(label("CPU 23%").getIcon()).isInstanceOf(Sparkline.class);
+            assertThat(item("CPU 23%").valueLabel().getIcon()).isInstanceOf(Sparkline.class);
             return null;
         });
     }
@@ -238,16 +304,17 @@ class ResourceStatusTest {
             install(new SoftLightLaf());
             SwingUtilities.updateComponentTreeUI(status.component());
             assertThat(ThemeColors.get(ColorToken.MUTED)).isNotEqualTo(darkMuted);
-            assertThat(label("CPU 23%").getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            JLabel memory = label("메모리 28.0/32.0 GB");
-            assertThat(memory.getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
+            assertThat(item("CPU 23%").valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            assertThat(item("CPU 23%").nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
+            assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.WARN));
             return null;
         });
     }
 
     @Test
-    @DisplayName("WSL 값이 없으면 한 줄(줄 이름표 없음), 생기면 'Windows' · 'WSL 배포판' 두 줄이고, 다시 없어지면 한 줄이다(#286)")
+    @DisplayName("한 줄이다. [Windows] 태그는 늘 있고, WSL 값이 있을 때만 구분선 · [WSL 배포판] 묶음이 붙는다(#286, #290)")
     void wslFollowsFocus() {
         // given
         ResourceReport windows = ResourceTextTest.report(
@@ -258,14 +325,13 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(windows);
-            assertThat(visibleTexts()).noneMatch(text -> text.startsWith("WSL")).doesNotContain("Windows");
-            assertThat(status.wslRow().isVisible()).isFalse();
+            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB");
             status.show(ResourceTextTest.full());
-            assertThat(status.wslRow().isVisible()).isTrue();
-            assertThat(visibleTexts()).contains("Windows", "WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+            assertThat(visibleTexts())
+                    .containsSubsequence(
+                            "Windows", "CPU 23%", "|", "WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
             status.show(windows);
-            assertThat(visibleTexts()).containsExactly("CPU 23%", "메모리 9.1/31.8 GB");
-            assertThat(status.wslRow().isVisible()).isFalse();
+            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB");
             return null;
         });
     }
@@ -354,9 +420,9 @@ class ResourceStatusTest {
         // when
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            click(label("CPU 23%"), MouseEvent.BUTTON1);
-            click(label("디스크 C: 44%"), MouseEvent.BUTTON1);
-            click(label("CPU 23%"), MouseEvent.BUTTON3);
+            click(item("CPU 23%"), MouseEvent.BUTTON1);
+            click(item("디스크 C: 44%"), MouseEvent.BUTTON1);
+            click(item("CPU 23%"), MouseEvent.BUTTON3);
             return null;
         });
 
@@ -365,32 +431,58 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("첫 줄 폭이 모자라면 디스크 → 메모리 순으로 숨기고 CPU 는 남긴다. WSL 줄은 제 폭으로 따로 줄인다(#286)")
+    @DisplayName("폭이 모자라면 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 → 메모리 순으로 숨긴다. 태그는 묶음이 보이는 한 남는다(#290)")
     void fitsWidth() {
+        onEdt(() -> {
+            // given
+            status.show(ResourceTextTest.full());
+            status.fitWithin(10_000);
+            int full = totalWidth();
+            int wslDisk = item("디스크 41.0/1007 GB").getPreferredSize().width;
+
+            // when: 그래프와 WSL 디스크를 빼면 맞는 폭
+            status.fitWithin(full - graphsWidth() - wslDisk);
+
+            // then
+            assertThat(visibleTexts())
+                    .containsExactly(
+                            "Windows",
+                            "CPU 23%",
+                            "메모리 9.1/31.8 GB",
+                            "디스크 C: 44%",
+                            "|",
+                            "WSL Ubuntu",
+                            "메모리 3.2/16.0 GB");
+
+            // when: 더 좁음
+            status.fitWithin(1);
+
+            // then: 호스트 태그와 CPU 는 남는다
+            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%");
+
+            // when: 다시 넓어짐
+            status.fitWithin(10_000);
+
+            // then
+            assertThat(visibleTexts()).hasSize(8);
+            return null;
+        });
+    }
+
+    @Test
+    @DisplayName("메뉴로 Windows 항목을 모두 끄면 [Windows] 태그 · 구분선도 없고 WSL 묶음만 남는다(#290)")
+    void hostTagFollowsHostItems() {
         onEdt(() -> {
             // given
             status.show(ResourceTextTest.full());
 
             // when
-            status.fitWithin(1);
+            for (String name : List.of("CPU", "메모리", "디스크")) {
+                checkbox(status.menu(), name).doClick();
+            }
 
             // then
-            assertThat(hostTexts()).containsExactly("Windows", "CPU 23%");
-            assertThat(wslTexts()).containsExactly("WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
-
-            // when: WSL 줄이 좁음
-            status.fitWslWithin(1);
-
-            // then
-            assertThat(wslTexts()).isEmpty();
-
-            // when: 다시 넓어짐
-            status.fitWithin(10_000);
-            status.fitWslWithin(10_000);
-
-            // then
-            assertThat(hostTexts()).hasSize(4);
-            assertThat(wslTexts()).hasSize(3);
+            assertThat(visibleTexts()).containsExactly("WSL Ubuntu", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
             return null;
         });
     }
@@ -402,7 +494,7 @@ class ResourceStatusTest {
             // given
             status.show(ResourceTextTest.full());
             status.show(ResourceTextTest.full());
-            assertThat(graph(label("메모리 3.2/16.0 GB")).trend().values()).hasSize(2);
+            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(2);
 
             // when: 다른 배포판
             ResourceReport debian = new ResourceReport(
@@ -421,7 +513,7 @@ class ResourceStatusTest {
 
             // then
             assertThat(visibleTexts()).contains("WSL Debian");
-            assertThat(graph(label("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
+            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
             return null;
         });
     }
@@ -446,7 +538,7 @@ class ResourceStatusTest {
 
         // when: CPU 를 누름
         onEdt(() -> {
-            click(labelIn(live, "CPU 10%"), MouseEvent.BUTTON1);
+            click(itemIn(live, "CPU 10%"), MouseEvent.BUTTON1);
             return null;
         });
 
@@ -481,28 +573,19 @@ class ResourceStatusTest {
         return visibleTextsIn(status);
     }
 
-    private List<String> hostTexts() {
-        return texts(status.component());
-    }
-
-    private List<String> wslTexts() {
-        return status.wslRow().isVisible() ? texts(status.wslRow()) : List.of();
-    }
-
-    // 첫 줄(Windows) 다음 둘째 줄(WSL, 보일 때만)
+    // 보이는 부품을 왼쪽부터: 태그 · 항목은 글자, 구분선은 "|"
     private static List<String> visibleTextsIn(ResourceStatus target) {
-        List<String> texts = new ArrayList<>(texts(target.component()));
-        if (target.wslRow().isVisible()) {
-            texts.addAll(texts(target.wslRow()));
-        }
-        return texts;
-    }
-
-    private static List<String> texts(java.awt.Container row) {
         List<String> texts = new ArrayList<>();
-        for (Component child : row.getComponents()) {
-            if (child instanceof JLabel label && label.isVisible()) {
-                texts.add(label.getText());
+        for (Component child : target.component().getComponents()) {
+            if (!child.isVisible()) {
+                continue;
+            }
+            if (child instanceof ResourceStatus.Tag tag) {
+                texts.add(tag.getText());
+            } else if (child instanceof ResourceStatus.ItemView view) {
+                texts.add(view.text());
+            } else if (child instanceof ResourceStatus.Divider) {
+                texts.add("|");
             }
         }
         return texts;
@@ -518,28 +601,49 @@ class ResourceStatusTest {
         return width;
     }
 
-    private static Sparkline graph(JLabel label) {
-        assertThat(label.getIcon()).as(label.getText()).isInstanceOf(Sparkline.class);
-        return (Sparkline) label.getIcon();
-    }
-
-    private JLabel label(String text) {
-        return labelIn(status, text);
-    }
-
-    private static JLabel labelIn(ResourceStatus target, String text) {
-        List<Component> children = new ArrayList<>(List.of(target.component().getComponents()));
-        if (target.wslRow().isVisible()) {
-            children.addAll(List.of(target.wslRow().getComponents()));
+    // 보이는 그래프들의 폭(아이콘 + 간격)
+    private int graphsWidth() {
+        int width = 0;
+        for (Component child : status.component().getComponents()) {
+            if (child.isVisible()
+                    && child instanceof ResourceStatus.ItemView view
+                    && view.valueLabel().getIcon() != null) {
+                width += view.valueLabel().getIcon().getIconWidth()
+                        + view.valueLabel().getIconTextGap();
+            }
         }
-        for (Component child : children) {
-            if (child instanceof JLabel label
-                    && label.isVisible()
-                    && label.getText().equals(text)) {
-                return label;
+        return width;
+    }
+
+    private static Sparkline graph(ResourceStatus.ItemView view) {
+        assertThat(view.valueLabel().getIcon()).as(view.text()).isInstanceOf(Sparkline.class);
+        return (Sparkline) view.valueLabel().getIcon();
+    }
+
+    private ResourceStatus.ItemView item(String text) {
+        return itemIn(status, text);
+    }
+
+    private static ResourceStatus.ItemView itemIn(ResourceStatus target, String text) {
+        for (Component child : target.component().getComponents()) {
+            if (child instanceof ResourceStatus.ItemView view
+                    && view.isVisible()
+                    && view.text().equals(text)) {
+                return view;
             }
         }
         throw new AssertionError("항목 없음: " + text + " — " + visibleTextsIn(target));
+    }
+
+    private ResourceStatus.Tag tag(String text) {
+        for (Component child : status.component().getComponents()) {
+            if (child instanceof ResourceStatus.Tag tag
+                    && tag.isVisible()
+                    && tag.getText().equals(text)) {
+                return tag;
+            }
+        }
+        throw new AssertionError("태그 없음: " + text + " — " + visibleTexts());
     }
 
     private static JCheckBoxMenuItem checkbox(JPopupMenu menu, String text) {
@@ -551,7 +655,11 @@ class ResourceStatusTest {
         throw new AssertionError("메뉴 항목 없음: " + text);
     }
 
-    private static void click(JLabel label, int button) {
+    private static void click(ResourceStatus.ItemView view, int button) {
+        click(view.nameLabel(), button);
+    }
+
+    private static void click(JComponent label, int button) {
         int modifiers = button == MouseEvent.BUTTON1 ? MouseEvent.BUTTON1_DOWN_MASK : MouseEvent.BUTTON3_DOWN_MASK;
         for (int id : new int[] {MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
             label.dispatchEvent(new MouseEvent(
@@ -594,6 +702,7 @@ class ResourceStatusTest {
     private static final class RecordingResources implements WatchResourcesUseCase {
         final List<String> visibility = new ArrayList<>();
         final List<MonitorItem> opened = new ArrayList<>();
+        OsFamily family = OsFamily.WINDOWS;
 
         @Override
         public Subscription subscribe(Consumer<ResourceReport> listener) {
@@ -608,6 +717,11 @@ class ResourceStatusTest {
         @Override
         public void openTool(MonitorItem item) {
             opened.add(item);
+        }
+
+        @Override
+        public OsFamily hostFamily() {
+            return family;
         }
     }
 }

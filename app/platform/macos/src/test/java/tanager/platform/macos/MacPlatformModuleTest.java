@@ -3,6 +3,7 @@ package tanager.platform.macos;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.Optional;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,6 +12,7 @@ import tanager.application.port.out.Integration;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.ProbeError;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 
@@ -96,7 +98,7 @@ class MacPlatformModuleTest {
     }
 
     @Test
-    @DisplayName("resources() 는 M7 전까지 JDK 로 호스트만 재고, 디스크는 없고 WSL 은 Unsupported 다")
+    @DisplayName("resources() 는 JDK 로 호스트와 / 디스크를 재고 WSL 은 Unsupported 다(#290)")
     void resourcesHostOnly() {
         // given
         var probe = module.resources();
@@ -104,10 +106,9 @@ class MacPlatformModuleTest {
         // then
         assertThat(probe.host().memory().total()).isPositive();
         assertThat(probe.host().cpuLoad()).isBetween(0.0, 1.0);
-        assertThat(probe.disk(WorkspacePath.of(new ShellEnvironment.Wsl("Ubuntu"), "/home")
-                        .value()
-                        .orElseThrow()))
-                .isEmpty();
+        assertThat(probe.hostFamily()).isEqualTo(OsFamily.MACOS);
+        assertThat(probe.disk(Optional.empty()))
+                .hasValueSatisfying(disk -> assertThat(disk.root()).isEqualTo("/"));
         assertThat(probe.wsl("Ubuntu", Duration.ofSeconds(1)).error()).contains(new ProbeError.Unsupported());
         // 도구 열기는 아무것도 하지 않고 던지지 않는다
         module.systemTools().open(MonitorItem.CPU);

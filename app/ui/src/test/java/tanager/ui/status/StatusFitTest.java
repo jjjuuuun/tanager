@@ -6,131 +6,98 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import tanager.application.port.out.MonitorItem;
 
-/** 좁은 상태줄에서 숨길 항목(순수, #188). 그래프(#286) → WSL → 디스크 → 메모리 순으로 숨기고 CPU 는 남긴다. */
+/**
+ * 좁은 상태줄에서 숨길 칸(순수, #188 · #290). 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 전체 → 메모리 순으로 숨기고 CPU 는
+ * 남긴다.
+ */
 class StatusFitTest {
-    // 실제 상태줄과 비슷한 폭(px, 간격 포함)
+    // 실제 상태줄과 비슷한 폭(px, 간격 포함). WSL 태그 폭에는 앞의 구분선이 들어 있다
     private static final List<StatusFit.Width> ITEMS = List.of(
-            new StatusFit.Width(MonitorItem.CPU, 70),
-            new StatusFit.Width(MonitorItem.MEMORY, 170),
-            new StatusFit.Width(MonitorItem.DISK, 150),
-            new StatusFit.Width(MonitorItem.WSL, 140),
-            new StatusFit.Width(MonitorItem.WSL, 130));
+            new StatusFit.Width(Slot.CPU, 70),
+            new StatusFit.Width(Slot.MEMORY, 170),
+            new StatusFit.Width(Slot.DISK, 150),
+            new StatusFit.Width(Slot.WSL_TAG, 140),
+            new StatusFit.Width(Slot.WSL_MEMORY, 160),
+            new StatusFit.Width(Slot.WSL_DISK, 130));
 
     @Test
     @DisplayName("폭이 넉넉하면 모두 보인다")
     void allFit() {
         // when
-        var visible = StatusFit.fit(ITEMS, 660).items();
+        var visible = StatusFit.fit(ITEMS, 820).slots();
 
         // then
-        assertThat(visible).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.DISK, MonitorItem.WSL);
+        assertThat(visible).containsExactly(Slot.values());
     }
 
     @Test
-    @DisplayName("모자라면 WSL 두 항목을 한꺼번에 먼저 숨긴다")
-    void wslFirst() {
-        // when
-        var visible = StatusFit.fit(ITEMS, 659).items();
-
-        // then
-        assertThat(visible).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.DISK);
+    @DisplayName("모자라면 WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · 메모리) → 메모리 순으로 숨긴다(#290)")
+    void dropOrder() {
+        assertThat(StatusFit.fit(ITEMS, 819).slots())
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 689).slots())
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.WSL_TAG, Slot.WSL_MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 539).slots()).containsExactly(Slot.CPU, Slot.MEMORY);
+        assertThat(StatusFit.fit(ITEMS, 239).slots()).containsExactly(Slot.CPU);
     }
 
     @Test
-    @DisplayName("폭 700px 창(알림 · 왼쪽 몫을 뺀 300px)이면 WSL · 디스크를 숨기고 CPU · 메모리가 남는다")
-    void narrowWindow() {
-        // given: 700 - 좌우 여백 20 - 왼쪽 경로 몫 200 - 알림 180
-        int available = 700 - 20 - 200 - 180;
-
-        // when
-        var visible = StatusFit.fit(ITEMS, available).items();
-
-        // then
-        assertThat(visible).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY);
-    }
-
-    @Test
-    @DisplayName("그래도 모자라면 메모리까지 숨기고, 폭이 0 이어도 CPU 는 남는다")
+    @DisplayName("폭이 0 이어도 CPU 는 남는다")
     void cpuStays() {
-        assertThat(StatusFit.fit(ITEMS, 239).items()).containsExactly(MonitorItem.CPU);
-        assertThat(StatusFit.fit(ITEMS, 0).items()).containsExactly(MonitorItem.CPU);
+        assertThat(StatusFit.fit(ITEMS, 0).slots()).containsExactly(Slot.CPU);
     }
 
     @Test
-    @DisplayName("없는 항목은 결과에도 없다")
-    void onlyGivenItems() {
+    @DisplayName("없는 칸은 결과에도 없다")
+    void onlyGivenSlots() {
         // when
         var visible = StatusFit.fit(
-                        List.of(
-                                new StatusFit.Width(MonitorItem.MEMORY, 100),
-                                new StatusFit.Width(MonitorItem.DISK, 100)),
-                        150)
-                .items();
+                        List.of(new StatusFit.Width(Slot.MEMORY, 100), new StatusFit.Width(Slot.DISK, 100)), 150)
+                .slots();
 
         // then
-        assertThat(visible).containsExactly(MonitorItem.MEMORY);
+        assertThat(visible).containsExactly(Slot.MEMORY);
     }
 
-    // CPU · 메모리 앞의 작은 그래프(#286) — 글자 폭과 따로 준다
+    // CPU · 메모리의 작은 그래프(#286) — 글자 폭과 따로 준다
     private static final List<StatusFit.Width> WITH_GRAPHS = List.of(
-            new StatusFit.Width(MonitorItem.CPU, 70, 50),
-            new StatusFit.Width(MonitorItem.MEMORY, 170, 50),
-            new StatusFit.Width(MonitorItem.DISK, 150),
-            new StatusFit.Width(MonitorItem.WSL, 140),
-            new StatusFit.Width(MonitorItem.WSL, 130));
+            new StatusFit.Width(Slot.CPU, 70, 50),
+            new StatusFit.Width(Slot.MEMORY, 170, 50),
+            new StatusFit.Width(Slot.DISK, 150),
+            new StatusFit.Width(Slot.WSL_TAG, 140),
+            new StatusFit.Width(Slot.WSL_MEMORY, 160, 50),
+            new StatusFit.Width(Slot.WSL_DISK, 130));
 
     @Test
-    @DisplayName("그래프까지 들어가면 모든 항목과 그래프가 보인다(#286)")
-    void graphsFit() {
-        // when
-        StatusFit.Fit fit = StatusFit.fit(WITH_GRAPHS, 760);
-
-        // then
-        assertThat(fit.items()).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.DISK, MonitorItem.WSL);
-        assertThat(fit.graphs()).isTrue();
-    }
-
-    @Test
-    @DisplayName("모자라면 항목보다 그래프를 먼저 숨긴다(#286)")
+    @DisplayName("그래프까지 들어가면 모든 칸과 그래프가 보이고, 모자라면 칸보다 그래프를 먼저 숨긴다(#286)")
     void graphsFirst() {
         // when
-        StatusFit.Fit fit = StatusFit.fit(WITH_GRAPHS, 759);
+        StatusFit.Fit wide = StatusFit.fit(WITH_GRAPHS, 970);
+        StatusFit.Fit narrower = StatusFit.fit(WITH_GRAPHS, 969);
 
         // then
-        assertThat(fit.items()).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.DISK, MonitorItem.WSL);
-        assertThat(fit.graphs()).isFalse();
+        assertThat(wide.slots()).containsExactly(Slot.values());
+        assertThat(wide.graphs()).isTrue();
+        assertThat(narrower.slots()).containsExactly(Slot.values());
+        assertThat(narrower.graphs()).isFalse();
     }
 
     @Test
-    @DisplayName("그래프를 숨겨도 모자라면 그 다음은 WSL → 디스크 → 메모리 순이다(#286)")
-    void thenItems() {
-        // when
-        StatusFit.Fit fit = StatusFit.fit(WITH_GRAPHS, 659);
-
-        // then
-        assertThat(fit.items()).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY, MonitorItem.DISK);
-        assertThat(fit.graphs()).isFalse();
-    }
-
-    @Test
-    @DisplayName("설정에서 WSL · 디스크를 끄면 남은 폭에 그래프가 들어간다(#286)")
+    @DisplayName("설정에서 디스크 · WSL 을 끄면 남은 폭에 그래프가 들어간다(#286)")
     void itemsOffLeaveRoomForGraphs() {
-        // given: 설정에서 디스크 · WSL 을 끈 상태줄
-        List<StatusFit.Width> cpuAndMemory = WITH_GRAPHS.subList(0, 2);
-
         // when
-        StatusFit.Fit fit = StatusFit.fit(cpuAndMemory, 340);
+        StatusFit.Fit fit = StatusFit.fit(WITH_GRAPHS.subList(0, 2), 340);
 
         // then
-        assertThat(fit.items()).containsExactly(MonitorItem.CPU, MonitorItem.MEMORY);
+        assertThat(fit.slots()).containsExactly(Slot.CPU, Slot.MEMORY);
         assertThat(fit.graphs()).isTrue();
     }
 
     @Test
-    @DisplayName("그래프 폭은 0 이상이어야 한다")
-    void negativeGraph() {
-        assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(MonitorItem.CPU, 10, -1));
+    @DisplayName("폭은 0 이상이어야 한다")
+    void negativeWidth() {
+        assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, 10, -1));
+        assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, -1));
     }
 }

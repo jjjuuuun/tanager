@@ -1446,17 +1446,11 @@ final class MainWindow {
     }
 
     // 오른쪽은 알림 · 리소스 항목 순(#188). 왼쪽 글자는 가운데 칸에 두어 좁으면 말줄임으로 줄어든다.
-    // 둘째 줄은 WSL 항목이고 WSL 값이 있을 때만 보인다(#286) — 첫 줄 높이는 그대로(위 테두리 1px 포함 STATUS_HEIGHT)
+    // 리소스는 한 줄이다 — [Windows] 묶음 │ [WSL 배포판] 묶음(#290)
     private JPanel statusBar() {
         JPanel bar = statusBar;
-        JPanel row = new JPanel(new BorderLayout());
-        row.setOpaque(false);
-        row.setPreferredSize(new Dimension(0, STATUS_HEIGHT - 1));
-        JComponent wslRow = resourceStatus.wslRow();
-        wslRow.setPreferredSize(new Dimension(0, STATUS_HEIGHT - 1));
-        bar.add(row, BorderLayout.CENTER);
-        bar.add(wslRow, BorderLayout.SOUTH);
         Themed.background(bar, ColorToken.HEADER);
+        bar.setPreferredSize(new Dimension(0, STATUS_HEIGHT));
         bar.setBorder(BorderFactory.createCompoundBorder(
                 Themed.line(1, 0, 0, 0, ColorToken.BORDER), new EmptyBorder(0, 10, 0, 10)));
         Themed.foreground(statusLeft, ColorToken.MUTED);
@@ -1467,9 +1461,9 @@ final class MainWindow {
         right.setOpaque(false);
         right.add(statusRight);
         right.add(resourceStatus.component());
-        row.add(prefixIndicator.component(), BorderLayout.WEST);
-        row.add(statusLeft, BorderLayout.CENTER);
-        row.add(right, BorderLayout.EAST);
+        bar.add(prefixIndicator.component(), BorderLayout.WEST);
+        bar.add(statusLeft, BorderLayout.CENTER);
+        bar.add(right, BorderLayout.EAST);
         resourceStatus.installMenu(bar);
         bar.addComponentListener(new ComponentAdapter() {
             @Override

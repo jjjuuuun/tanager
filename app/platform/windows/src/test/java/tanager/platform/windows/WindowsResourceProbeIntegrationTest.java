@@ -37,9 +37,8 @@ class WindowsResourceProbeIntegrationTest {
     @DisplayName("C:\\ 의 디스크를 잰다")
     void systemDrive() {
         // when / then
-        assertThat(probe.disk(WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\")
-                        .value()
-                        .orElseThrow()))
+        assertThat(probe.disk(
+                        WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\").value()))
                 .hasValueSatisfying(disk -> assertThat(disk.usage().total()).isPositive());
     }
 

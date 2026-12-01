@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import tanager.application.state.FakeClock;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
 import tanager.domain.history.HistoryPolicy;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
@@ -406,6 +408,16 @@ class ResourceWatcherTest {
     }
 
     @Test
+    @DisplayName("hostFamily() 는 수집기가 준 호스트 OS 계열이다 — 상태줄 호스트 태그 이름(#290)")
+    void hostFamilyFromProbe() {
+        // given
+        probe.withHostFamily(OsFamily.MACOS);
+
+        // when / then
+        assertThat(watcher.hostFamily()).isEqualTo(OsFamily.MACOS);
+    }
+
+    @Test
     @DisplayName("포커스 창 cwd 를 disk() 에 넘긴다 — WSL /mnt/d/x 도 그대로 넘기고 바꾸는 일은 probe 가 한다")
     void passesFocusedCwdToDisk() {
         // given
@@ -416,18 +428,34 @@ class ResourceWatcherTest {
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).containsExactly(mounted);
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(mounted));
     }
 
     @Test
-    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 디스크를 재지 않는다")
-    void unknownCwdHasNoDisk() {
+    @DisplayName("WSL 홈에 포커스해도 disk() 를 불러 디스크 항목이 남는다 — 어느 드라이브로 잴지는 probe 가 정한다(#290)")
+    void wslHomeStillHasDisk() {
+        // given
+        WorkspacePath home = path(UBUNTU, "/home/u");
+        focusedRunning(UBUNTU_BASH, home);
+
         // when
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).isEmpty();
-        assertThat(last().sample().disk()).isEmpty();
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(home));
+        assertThat(last().sample().disk()).isPresent();
+    }
+
+    @Test
+    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 경로 없이 disk() 를 불러 기본 디스크를 잰다(#290)")
+    void unknownCwdMeasuresDefaultDisk() {
+        // when
+        subscribe();
+
+        // then
+        assertThat(probe.diskCalls()).containsExactly(Optional.empty());
+        assertThat(last().sample().disk())
+                .hasValueSatisfying(disk -> assertThat(disk.root()).isEqualTo(FakeResourceProbe.DEFAULT_ROOT));
     }
 
     @Test

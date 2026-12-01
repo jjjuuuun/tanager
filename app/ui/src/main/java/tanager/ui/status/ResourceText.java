@@ -19,8 +19,8 @@ import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 
 /**
- * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 이름표(CPU · 메모리 · 디스크 · WSL)를 단다(#269). WSL 항목은 상태줄
- * 둘째 줄에 줄 이름표("WSL 배포판") · 메모리 · 디스크 순으로 놓인다(#286).
+ * 리소스 보고 → 상태줄 항목(순수, FR-MON-01~03, #188). 항목마다 무엇의 사용량인지 명칭(CPU · 메모리 · 디스크)과 값을 따로 준다 — 화면은 명칭 →
+ * 그래프 → 값 순이다(#269, #290). WSL 항목은 한 줄 오른쪽 WSL 묶음에 태그("WSL 배포판") · 메모리 · 디스크 순으로 놓인다(#286, #290).
  * 퍼센트는 정수, GB · MB 는 소수 한 자리이고 100 이상이면 정수다. 단위는 전체 크기로 고른다(1 GB 미만이면 MB). 1 GB = 2^30 바이트 — 작업
  * 관리자 · 탐색기와 같은 값이 나온다.
  */
@@ -72,6 +72,8 @@ final class ResourceText {
             long percent = Math.round(sample.cpuLoad() * 100);
             return item(
                     MonitorItem.CPU,
+                    Slot.CPU,
+                    t(Msg.STATUS_MENU_CPU),
                     t(Msg.STATUS_CPU, percent),
                     level,
                     true,
@@ -81,53 +83,69 @@ final class ResourceText {
         // WSL 값이 같이 보일 때만 Windows 라고 밝힌다 — WSL 은 Windows 에만 있다. 그 밖에는 OS 를 모른다
         ItemText memory(Usage memory, UsageLevel level, boolean wslShown) {
             Amount a = amount(memory);
-            String text = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
+            String name = t(Msg.STATUS_MENU_MEMORY);
+            String value = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
             String whose = t(wslShown ? Msg.STATUS_TIP_MEMORY_WINDOWS : Msg.STATUS_TIP_MEMORY);
             return item(
-                    MonitorItem.MEMORY, text, level, true, List.of(whose, text, available(a), t(Msg.STATUS_TIP_GRAPH)));
+                    MonitorItem.MEMORY,
+                    Slot.MEMORY,
+                    name,
+                    value,
+                    level,
+                    true,
+                    List.of(whose, name + " " + value, available(a), t(Msg.STATUS_TIP_GRAPH)));
         }
 
         ItemText disk(DiskUsage disk, UsageLevel level) {
             Amount a = amount(disk.usage());
-            String text = t(
+            String value = t(
                     Msg.STATUS_DISK,
                     driveName(disk.root()),
                     Math.round(disk.usage().ratio() * 100));
             List<String> lines = List.of(t(Msg.STATUS_TIP_DRIVE, disk.root()), used(a), available(a));
-            return item(MonitorItem.DISK, text, level, false, lines);
+            return item(MonitorItem.DISK, Slot.DISK, t(Msg.STATUS_MENU_DISK), value, level, false, lines);
         }
 
         ItemText wslName(WslUsage wsl) {
             return item(
                     MonitorItem.WSL,
+                    Slot.WSL_TAG,
                     t(Msg.STATUS_WSL_NAME, wsl.distro()),
+                    "",
                     UsageLevel.NORMAL,
                     false,
-                    List.of(t(Msg.STATUS_TIP_WSL_ROW, wsl.distro())));
+                    List.of(t(Msg.STATUS_TIP_WSL_GROUP, wsl.distro())));
         }
 
         ItemText wslMemory(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.vmMemory());
-            String text = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
+            String value = t(Msg.STATUS_MEMORY, a.used(), a.total(), a.unit());
             List<String> lines = List.of(
                     t(Msg.STATUS_TIP_WSL_MEMORY, wsl.distro()),
                     t(Msg.STATUS_TIP_WSL_HOST_MEMORY),
                     used(a),
                     available(a),
                     t(Msg.STATUS_TIP_GRAPH));
-            return item(MonitorItem.WSL, text, level, true, lines);
+            return item(MonitorItem.WSL, Slot.WSL_MEMORY, t(Msg.STATUS_MENU_MEMORY), value, level, true, lines);
         }
 
         ItemText wslDisk(WslUsage wsl, UsageLevel level) {
             Amount a = amount(wsl.rootDisk());
-            String text = t(Msg.STATUS_WSL_DISK, a.used(), a.total(), a.unit());
+            String value = t(Msg.STATUS_WSL_DISK, a.used(), a.total(), a.unit());
             List<String> lines = List.of(t(Msg.STATUS_TIP_WSL_DISK, wsl.distro()), used(a), available(a));
-            return item(MonitorItem.WSL, text, level, false, lines);
+            return item(MonitorItem.WSL, Slot.WSL_DISK, t(Msg.STATUS_MENU_DISK), value, level, false, lines);
         }
 
         ItemText wslUnavailable(ProbeError error) {
             String reason = t(Msg.STATUS_WSL_UNAVAILABLE, reason(error));
-            return item(MonitorItem.WSL, t(Msg.STATUS_WSL_NONE), UsageLevel.NORMAL, false, List.of(reason));
+            return item(
+                    MonitorItem.WSL,
+                    Slot.WSL_TAG,
+                    t(Msg.STATUS_WSL_NONE),
+                    "",
+                    UsageLevel.NORMAL,
+                    false,
+                    List.of(reason));
         }
 
         String reason(ProbeError error) {
@@ -140,14 +158,21 @@ final class ResourceText {
         }
 
         // 항목마다 붙는 줄: 경고 · 마지막 갱신 · 누르기 안내
-        ItemText item(MonitorItem item, String text, UsageLevel level, boolean graph, List<String> details) {
+        ItemText item(
+                MonitorItem item,
+                Slot slot,
+                String name,
+                String value,
+                UsageLevel level,
+                boolean graph,
+                List<String> details) {
             List<String> lines = new ArrayList<>(details);
             if (level == UsageLevel.WARN) {
                 lines.add(t(Msg.STATUS_TIP_WARN));
             }
             lines.add(t(Msg.STATUS_TIP_UPDATED, TIME.format(at.atZone(zone))));
             lines.add(t(Msg.STATUS_TIP_CLICK));
-            return new ItemText(item, text, level, graph, lines);
+            return new ItemText(item, slot, name, value, level, graph, lines);
         }
 
         String used(Amount a) {

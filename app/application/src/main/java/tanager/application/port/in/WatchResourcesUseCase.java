@@ -3,6 +3,7 @@ package tanager.application.port.in;
 import java.util.function.Consumer;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.Subscription;
+import tanager.domain.history.OsFamily;
 
 /**
  * 상태줄의 리소스 표시(FR-MON-01~04, SDD §6.6). 결과는 저장 상태가 아니라 StateActor 를 거치지 않는다. 어느 메서드도 막지 않는다.
@@ -20,4 +21,7 @@ public interface WatchResourcesUseCase {
 
     /** 항목을 누르면 OS 도구를 연다(작업 관리자 · 디스크 정리). 백그라운드에서 띄운다. */
     void openTool(MonitorItem item);
+
+    /** 호스트의 OS 계열 — 상태줄 호스트 태그({@code [Windows]})의 이름(#290). */
+    OsFamily hostFamily();
 }

@@ -8,14 +8,17 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.ProbeError;
 import tanager.application.port.out.ResourceProbe;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
@@ -34,6 +37,8 @@ final class WindowsResourceProbe implements ResourceProbe {
     // wsl.exe 자체 메시지(배포판 없음 등)를 UTF-16LE 대신 UTF-8 로(CLAUDE.md 함정)
     private static final Map<String, String> WSL_ENV = Map.of("WSL_UTF8", "1");
     private static final Pattern DRIVE_ROOT = Pattern.compile("[A-Z]:\\\\");
+    private static final Pattern DRIVE = Pattern.compile("([A-Za-z]):\\\\?");
+    private static final String FALLBACK_ROOT = "C:\\";
     private static final System.Logger LOG = System.getLogger(WindowsResourceProbe.class.getName());
 
     /** 드라이브 루트({@code C:\}) 하나의 사용량. 잴 수 없으면 비어 있다. */
@@ -46,17 +51,44 @@ final class WindowsResourceProbe implements ResourceProbe {
     private final DiskReader disks;
     private final CommandRunner runner;
     private final PathTranslation paths;
+    private final String systemRoot;
 
-    WindowsResourceProbe(Supplier<HostUsage> host, DiskReader disks, CommandRunner runner, PathTranslation paths) {
+    /** @param systemRoot cwd 의 드라이브로 잴 수 없을 때 잴 드라이브 루트({@code C:\}) */
+    WindowsResourceProbe(
+            Supplier<HostUsage> host,
+            DiskReader disks,
+            CommandRunner runner,
+            PathTranslation paths,
+            String systemRoot) {
         this.host = Objects.requireNonNull(host, "host");
         this.disks = Objects.requireNonNull(disks, "disks");
         this.runner = Objects.requireNonNull(runner, "runner");
         this.paths = Objects.requireNonNull(paths, "paths");
+        this.systemRoot = Objects.requireNonNull(systemRoot, "systemRoot");
     }
 
-    /** JDK · FileStore · 실제 프로세스로 잰다. */
+    /** JDK · FileStore · 실제 프로세스로 잰다. 기본 디스크는 {@code %SystemDrive%}. */
     static WindowsResourceProbe system(CommandRunner runner, PathTranslation paths) {
-        return new WindowsResourceProbe(WindowsResourceProbe::jdkHost, WindowsResourceProbe::fileStore, runner, paths);
+        return new WindowsResourceProbe(
+                WindowsResourceProbe::jdkHost,
+                WindowsResourceProbe::fileStore,
+                runner,
+                paths,
+                systemRoot(Optional.ofNullable(System.getenv("SystemDrive"))));
+    }
+
+    /** {@code %SystemDrive%}({@code C:}) → 드라이브 루트({@code C:\}). 없거나 드라이브 문자가 아니면 {@code C:\}. */
+    static String systemRoot(Optional<String> systemDrive) {
+        return systemDrive
+                .map(DRIVE::matcher)
+                .filter(Matcher::matches)
+                .map(m -> m.group(1).toUpperCase(Locale.ROOT) + ":\\")
+                .orElse(FALLBACK_ROOT);
+    }
+
+    @Override
+    public OsFamily hostFamily() {
+        return OsFamily.WINDOWS;
     }
 
     @Override
@@ -64,13 +96,17 @@ final class WindowsResourceProbe implements ResourceProbe {
         return host.get();
     }
 
-    /** 드라이브 문자 경로만 잰다. UNC(네트워크 공유)는 응답이 없으면 수집 주기를 붙잡을 수 있어 뺀다. */
+    /**
+     * 드라이브 문자 경로면 그 드라이브, 아니면 시스템 드라이브를 잰다. UNC(네트워크 공유 · WSL 리눅스 쪽)는 응답이 없으면 수집 주기를 붙잡을 수
+     * 있어 재지 않는다.
+     */
     @Override
-    public Optional<DiskUsage> disk(WorkspacePath cwd) {
-        return paths.translate(cwd, new ShellEnvironment.Windows())
+    public Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
+        String root = cwd.flatMap(path -> paths.translate(path, new ShellEnvironment.Windows()))
                 .map(WorkspacePath::root)
-                .filter(root -> DRIVE_ROOT.matcher(root).matches())
-                .flatMap(root -> disks.read(root).map(usage -> new DiskUsage(root, usage)));
+                .filter(r -> DRIVE_ROOT.matcher(r).matches())
+                .orElse(systemRoot);
+        return disks.read(root).map(usage -> new DiskUsage(root, usage));
     }
 
     @Override
