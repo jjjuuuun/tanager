@@ -56,7 +56,8 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 셸 골라 열기(#270) · 폴더에서 열기… Ctrl+Shift+O │ 설정 · 설정 파일 열기 (JSON) │ 끝내기")
+    @DisplayName(
+            "파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 셸 골라 열기(#270) · 폴더에서 열기… Ctrl+Shift+O │ 설정 │ 끝내기 — 설정 파일 열기 (JSON) 은 없다(#302)")
     void fileMenu() {
         // when
         AppMenus.Menu file = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'F');
@@ -70,7 +71,6 @@ class AppMenusTest {
                         "폴더에서 열기… Ctrl+Shift+O",
                         "─",
                         "설정 Ctrl+,",
-                        "설정 파일 열기 (JSON)",
                         "─",
                         "끝내기 Alt+F4");
     }
@@ -196,18 +196,17 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("레일의 ⚙ 메뉴: 설정 Ctrl+, · 설정 파일 열기 (JSON) · 키 바로 가기 · 색 구성표…")
+    @DisplayName("레일의 ⚙ 메뉴: 설정 Ctrl+, · 키 바로 가기 · 색 구성표… — 설정 파일 열기 (JSON) 은 없다(#302)")
     void gearMenu() {
         // when
         List<AppMenus.Entry> gear = AppMenus.gear(Keymap.defaults());
 
         // then
-        assertThat(lines(gear)).containsExactly("설정 Ctrl+,", "설정 파일 열기 (JSON)", "키 바로 가기", "색 구성표…");
+        assertThat(lines(gear)).containsExactly("설정 Ctrl+,", "키 바로 가기", "색 구성표…");
         assertThat(gear)
                 .extracting(entry -> ((AppMenus.Item) entry).command())
                 .containsExactly(
                         new AppMenus.Command.Run(new KeyAction.OpenSettings()),
-                        new AppMenus.Command.Run(new KeyAction.OpenSettingsFile()),
                         new AppMenus.Command.ShowKeys(),
                         new AppMenus.Command.ColorSchemes());
     }

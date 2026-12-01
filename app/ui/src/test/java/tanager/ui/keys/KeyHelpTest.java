@@ -51,7 +51,7 @@ class KeyHelpTest {
     }
 
     @Test
-    @DisplayName("창 구성 키(#273): 폴더에서 열기 · 글자 크게 · 작게 · 원래 크기 · 명령 팔레트 · 설정 파일 열기(키 없음 —)")
+    @DisplayName("창 구성 키(#273): 폴더에서 열기 · 글자 크게 · 작게 · 원래 크기 · 명령 팔레트 — 설정 파일 열기는 화면에 없다(#302)")
     void chromeRows() {
         // when
         List<KeyHelp.Row> rows = KeyHelp.chromeRows(Keymap.defaults());
@@ -63,8 +63,7 @@ class KeyHelpTest {
                         new KeyHelp.Row("글자 크게", "Ctrl+="),
                         new KeyHelp.Row("글자 작게", "Ctrl+-"),
                         new KeyHelp.Row("원래 크기", "Ctrl+0"),
-                        new KeyHelp.Row("명령 팔레트", "Ctrl+Shift+P"),
-                        new KeyHelp.Row("설정 파일 열기 (JSON)", "—"));
+                        new KeyHelp.Row("명령 팔레트", "Ctrl+Shift+P"));
     }
 
     @Test

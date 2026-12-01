@@ -193,7 +193,6 @@ public final class SwingUi {
                             settings,
                             schemes,
                             profiles,
-                            window::openSettingsFile,
                             terminalSchemes::preview,
                             terminalSchemes::userSchemes,
                             background,

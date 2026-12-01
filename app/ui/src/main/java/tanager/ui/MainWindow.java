@@ -604,7 +604,7 @@ final class MainWindow {
     }
 
     // Ctrl+Shift+E: 사이드바 보이기 · 숨기기(밀어 넣고 빼는 전환, FR-UI-04), Ctrl+Shift+F: 사이드바 검색, Ctrl+Shift+K: 도구함 보이기 · 숨기기,
-    // Ctrl+,: 설정 창 · settings.openJson: 설정 파일(SDD §8.2, #274)
+    // Ctrl+,: 설정 창 · settings.openJson: 설정 파일(SDD §8.2, #274 — 화면에는 없고 키를 정했을 때만, #302)
     private void run(KeyAction action) {
         switch (action) {
             case LayoutAction layout -> run(layout);
@@ -886,7 +886,8 @@ final class MainWindow {
     }
 
     /**
-     * 설정 파일(config.json)을 OS 기본 편집기로 연다 — {@code settings.openJson} · 설정 창의 "설정 파일 열기 (JSON)"(#274). 파일 만들기 ·
+     * 설정 파일(config.json)을 OS 기본 편집기로 연다 — {@code settings.openJson}(#274). 메뉴 · 설정 창에서는 뺐고(#302) 사용자가 키를 정해 둔
+     * 경우에만 온다. 파일 만들기 ·
      * Desktop.open 은 블로킹될 수 있어 백그라운드에서. 열지 못하면 경로를 알려 직접 열게 한다(FR-CFG-03). EDT 에서 부른다.
      */
     void openSettingsFile() {

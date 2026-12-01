@@ -56,7 +56,6 @@ public final class SettingsWindow {
             SettingsUseCase settings,
             ColorSchemesUseCase schemes,
             ListProfilesUseCase profiles,
-            Runnable openJson,
             Consumer<Optional<String>> preview,
             Consumer<List<TerminalScheme>> schemesLoaded,
             Executor background,
@@ -66,7 +65,6 @@ public final class SettingsWindow {
             Objects.requireNonNull(settings, "settings");
             Objects.requireNonNull(schemes, "schemes");
             Objects.requireNonNull(profiles, "profiles");
-            Objects.requireNonNull(openJson, "openJson");
             Objects.requireNonNull(preview, "preview");
             Objects.requireNonNull(schemesLoaded, "schemesLoaded");
             Objects.requireNonNull(background, "background");
@@ -202,11 +200,6 @@ public final class SettingsWindow {
                                     return false;
                                 })));
             });
-        }
-
-        @Override
-        public void openJson() {
-            services.openJson().run();
         }
 
         @Override

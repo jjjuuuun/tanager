@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.swing.AbstractButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.LookAndFeel;
@@ -44,7 +45,6 @@ class SettingsPanelTest {
     private final List<Map<ConfigPath, Optional<JsonValue>>> writes = new ArrayList<>();
     private final List<String> confirmations = new ArrayList<>();
     private final List<Optional<String>> previews = new ArrayList<>();
-    private int jsonOpened;
     private LookAndFeel previous;
     private SettingsPanel panel;
 
@@ -52,11 +52,6 @@ class SettingsPanelTest {
         @Override
         public void write(Map<ConfigPath, Optional<JsonValue>> changes) {
             writes.add(changes);
-        }
-
-        @Override
-        public void openJson() {
-            jsonOpened++;
         }
 
         @Override
@@ -325,13 +320,13 @@ class SettingsPanelTest {
     }
 
     @Test
-    @DisplayName("왼쪽 아래 '설정 파일 열기 (JSON)' 은 JSON 을 연다")
-    void opensJson() {
+    @DisplayName("설정 창에는 '설정 파일 열기 (JSON)' 버튼이 없다 — 설정 창에서 전부 바꿀 수 있다(#302)")
+    void noJsonButton() {
         // when
-        run(panel::openJson);
+        List<String> buttons = onEdt(() -> buttonTexts(panel.component()));
 
         // then
-        assertThat(jsonOpened).isEqualTo(1);
+        assertThat(buttons).isNotEmpty().noneMatch(text -> text.contains("JSON") || text.contains("{ }"));
     }
 
     @Test
@@ -346,6 +341,20 @@ class SettingsPanelTest {
         // then
         assertThat(onEdt(() -> panel.shownValue("appearance.theme"))).contains(new JsonValue.Text("LIGHT"));
     }
+
+    private static List<String> buttonTexts(Component component) {
+        List<String> texts = new ArrayList<>();
+        if (component instanceof AbstractButton button) {
+            texts.add(String.valueOf(button.getText()));
+        }
+        if (component instanceof Container container) {
+            for (Component child : container.getComponents()) {
+                texts.addAll(buttonTexts(child));
+            }
+        }
+        return texts;
+    }
+
     // 화면 없이 validate() 가 돌지 않으므로 위에서부터 레이아웃을 직접 돌린다. 줄 높이가 폭을 따르므로 두 번
     private static void layOut(Component component) {
         for (int pass = 0; pass < 3; pass++) {

@@ -148,7 +148,6 @@ public final class AppMenus {
         Objects.requireNonNull(keymap, "keymap");
         return List.of(
                 run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),
-                run(keymap, Msg.MENU_SETTINGS_FILE, new KeyAction.OpenSettingsFile()),
                 plain(Msg.MENU_KEYS, new Command.ShowKeys()),
                 plain(Msg.MENU_COLOR_SCHEMES, new Command.ColorSchemes()));
     }
@@ -164,7 +163,6 @@ public final class AppMenus {
                         run(keymap, Msg.MENU_OPEN_FOLDER, new KeyAction.OpenFolder()),
                         new Separator(),
                         run(keymap, Msg.MENU_SETTINGS, new KeyAction.OpenSettings()),
-                        run(keymap, Msg.MENU_SETTINGS_FILE, new KeyAction.OpenSettingsFile()),
                         new Separator(),
                         new Item(Msg.MENU_EXIT.text(), new Command.Exit(), Optional.of(EXIT_KEY), Optional.empty())));
     }
