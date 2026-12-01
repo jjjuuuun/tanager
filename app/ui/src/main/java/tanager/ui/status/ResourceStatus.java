@@ -6,6 +6,7 @@ import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -472,9 +473,16 @@ public final class ResourceStatus {
         }
     }
 
-    /** 호스트 묶음과 WSL 묶음 사이의 세로 구분선(border 토큰). 둘 다 보일 때만 보인다. */
+    /**
+     * 호스트 묶음과 WSL 묶음 사이의 세로 구분선. 둘 다 보일 때만 보인다. 상태줄 높이를 다 받아 그 {@value #LINE_RATIO} 배 길이의 1px 선을
+     * 가운데 긋고, 좌우에 {@value #MARGIN}px 를 둔다(#295). 색은 테마 별칭 {@value #COLOR_KEY} — border 는 상태줄 바탕 위에서 거의 보이지 않는다.
+     */
     static final class Divider extends JComponent {
-        private static final int LINE_HEIGHT = 14;
+        static final int MARGIN = 12;
+        static final double LINE_RATIO = 0.65;
+        static final String COLOR_KEY = "Tanager.status.divider";
+        // 배치 전 · 상태줄 밖에서 쓰는 높이. 실제 높이는 상태줄이 준다(getMaximumSize)
+        private static final int MIN_HEIGHT = 14;
 
         Divider() {
             setOpaque(false);
@@ -482,19 +490,35 @@ public final class ResourceStatus {
 
         @Override
         public Dimension getPreferredSize() {
-            return new Dimension(ITEM_GAP * 2 + 1, LINE_HEIGHT);
+            return new Dimension(MARGIN * 2 + 1, MIN_HEIGHT);
         }
 
         @Override
-        public Dimension getMaximumSize() {
+        public Dimension getMinimumSize() {
             return getPreferredSize();
         }
 
         @Override
+        public Dimension getMaximumSize() {
+            return new Dimension(getPreferredSize().width, Short.MAX_VALUE);
+        }
+
+        /** 지금 크기에서 선이 차지하는 사각형. */
+        Rectangle lineBounds() {
+            int length = (int) Math.round(getHeight() * LINE_RATIO);
+            return new Rectangle(MARGIN, (getHeight() - length) / 2, 1, length);
+        }
+
+        /** 지금 테마의 선 색. */
+        Color line() {
+            return UIManager.getColor(COLOR_KEY);
+        }
+
+        @Override
         protected void paintComponent(Graphics g) {
-            g.setColor(ThemeColors.get(ColorToken.BORDER));
-            int top = Math.max(0, (getHeight() - LINE_HEIGHT) / 2);
-            g.fillRect(ITEM_GAP, top, 1, Math.min(LINE_HEIGHT, getHeight()));
+            Rectangle line = lineBounds();
+            g.setColor(line());
+            g.fillRect(line.x, line.y, line.width, line.height);
         }
     }
 }

@@ -209,6 +209,25 @@ class SoftLafDefaultsTest {
 
     @ParameterizedTest
     @EnumSource(SoftTheme.class)
+    @DisplayName("상태줄 묶음 구분선 색은 상태줄 바탕 위 대비 3 이상으로 border 보다 진하고 보조 글자보다는 옅다(#295)")
+    void statusDividerStandsOut(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+        ThemeTokens t = theme.load().tokens();
+        Rgb header = t.get(ColorToken.HEADER);
+
+        // when
+        double line = Contrast.ratio(rgb(d.getColor("Tanager.status.divider")), header);
+
+        // then
+        assertThat(line)
+                .isGreaterThanOrEqualTo(3.0)
+                .isGreaterThan(Contrast.ratio(t.get(ColorToken.BORDER), header))
+                .isLessThan(Contrast.ratio(t.get(ColorToken.MUTED), header));
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
     @DisplayName("탭 마우스 올림 면은 탭 줄 바탕 · 활성 탭 면과 다르고, 그 위 글자(text · muted)의 대비를 지킨다(#273)")
     void tabHoverStandsOutOnTabRow(SoftTheme theme) {
         // given

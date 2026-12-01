@@ -151,6 +151,37 @@ class ResourceStatusTest {
     }
 
     @Test
+    @DisplayName("묶음 구분선은 1px · 상태줄 높이의 60~70% · 좌우 여백 10~12px 이고 테마 별칭 색이다 — 다크 · 라이트(#295)")
+    void dividerIsVisible() {
+        onEdt(() -> {
+            // given: 상태줄과 같은 높이 28px
+            status.show(ResourceTextTest.full());
+            JComponent bar = status.component();
+            for (LookAndFeel laf : List.of(new SoftDarkLaf(), new SoftLightLaf())) {
+                install(laf);
+                SwingUtilities.updateComponentTreeUI(bar);
+                bar.setSize(2_000, 28);
+                bar.doLayout();
+                ResourceStatus.Divider divider = divider();
+
+                // when
+                java.awt.Rectangle line = divider.lineBounds();
+
+                // then
+                assertThat(divider.getHeight()).as("상태줄 높이를 다 받는다").isEqualTo(28);
+                assertThat(line.width).isEqualTo(1);
+                assertThat(line.height / 28.0).isBetween(0.6, 0.7);
+                assertThat(line.y + line.height / 2.0).isCloseTo(14.0, org.assertj.core.api.Assertions.within(1.0));
+                assertThat(line.x).isBetween(10, 12);
+                assertThat(divider.getWidth() - line.x - line.width).isBetween(10, 12);
+                assertThat(divider.line()).isNotNull().isEqualTo(UIManager.getColor("Tanager.status.divider"));
+                assertThat(divider.line()).isNotEqualTo(ThemeColors.get(ColorToken.BORDER));
+            }
+            return null;
+        });
+    }
+
+    @Test
     @DisplayName("항목 사이 간격은 항목 안(명칭 · 값 사이) 간격보다 넓다(#290)")
     void gapBetweenItemsIsWider() {
         onEdt(() -> {
@@ -593,6 +624,15 @@ class ResourceStatusTest {
             }
         }
         return texts;
+    }
+
+    private ResourceStatus.Divider divider() {
+        for (Component child : status.component().getComponents()) {
+            if (child instanceof ResourceStatus.Divider divider) {
+                return divider;
+            }
+        }
+        throw new AssertionError("구분선이 없다");
     }
 
     private int totalWidth() {
