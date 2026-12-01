@@ -18,6 +18,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.Duration;
 import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -86,6 +87,9 @@ public final class ToolkitPanel {
     static final int SECTION_INDENT = 8;
     static final int ITEM_INDENT = 24;
     static final int PROGRESS_HEIGHT = 2;
+    /** 경로 복사 버튼이 ✓ · 복사됨으로 있는 시간(#312). */
+    static final Duration COPIED_FOR = Duration.ofMillis(1200);
+
     private static final int SKELETON_ROWS = 6;
     private static final int SPIN_MILLIS = 50;
     private static final float SMALL_FONT = 12f;
@@ -99,6 +103,7 @@ public final class ToolkitPanel {
     private final Supplier<Motion> motion;
     private final InstantSource clock;
     private final ZoneId zone;
+    private final ToolkitController.Delay delay;
     private final JPanel panel = new JPanel(new BorderLayout());
     private final JLabel title = new JLabel(Msg.TOOLKIT_TITLE.text());
     private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, 14);
@@ -135,6 +140,10 @@ public final class ToolkitPanel {
     private Runnable onRefresh = () -> {};
     private Runnable onCollapsedChanged = () -> {};
     private double spin;
+    // 경로 복사의 ✓ 표시(#312): 복사한 항목 · 누를 때마다 올리는 세대(지난 타이머를 가린다) · 지금 상세의 복사 버튼
+    private Optional<ToolkitItem> copied = Optional.empty();
+    private long copiedGeneration;
+    private Optional<JButton> copyButton = Optional.empty();
 
     /**
      * @param query 가린 항목 · 수정 시각을 묻는다(순수 · 빠름 — EDT 에서 부른다)
@@ -147,6 +156,22 @@ public final class ToolkitPanel {
             Set<ToolkitSection> collapsed,
             InstantSource clock,
             ZoneId zone) {
+        this(query, motion, collapsed, clock, zone, ToolkitPanel::swingDelay);
+    }
+
+    /**
+     * 타이머를 고르는 생성자.
+     *
+     * @param delay 경로 복사 ✓ 표시를 되돌리는 일회용 타이머(테스트는 손으로 돌린다)
+     */
+    ToolkitPanel(
+            QueryToolkitUseCase query,
+            Supplier<Motion> motion,
+            Set<ToolkitSection> collapsed,
+            InstantSource clock,
+            ZoneId zone,
+            ToolkitController.Delay delay) {
+        this.delay = Objects.requireNonNull(delay, "delay");
         this.query = Objects.requireNonNull(query, "query");
         this.motion = Objects.requireNonNull(motion, "motion");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -359,7 +384,7 @@ public final class ToolkitPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (actions != ToolkitActions.NONE) {
-                    state.expanded().ifPresent(actions::copyPath);
+                    state.expanded().ifPresent(ToolkitPanel.this::copy);
                 }
             }
         });
@@ -451,6 +476,7 @@ public final class ToolkitPanel {
         rowComponents.clear();
         openDetail = Optional.empty();
         openClip = Optional.empty();
+        copyButton = Optional.empty();
         Optional<ToolkitView> view = screen.view().filter(v -> !v.items().isEmpty());
         if (view.isEmpty()) {
             shown = List.of();
@@ -617,8 +643,47 @@ public final class ToolkitPanel {
         }
         row.add(actionButton(
                 Msg.TOOLKIT_ACTION_OPEN, ToolkitIcon.Shape.OPEN_FILE, enabled, () -> actions.openFile(item)));
-        row.add(actionButton(Msg.TOOLKIT_ACTION_COPY, ToolkitIcon.Shape.COPY, enabled, () -> actions.copyPath(item)));
+        JButton copyAction = actionButton(Msg.TOOLKIT_ACTION_COPY, ToolkitIcon.Shape.COPY, enabled, () -> copy(item));
+        showCopied(copyAction, copied.equals(Optional.of(item)));
+        copyButton = Optional.of(copyAction);
+        row.add(copyAction);
         return row;
+    }
+
+    // 상태 표시라 애니메이션 설정과 상관없이 바로 바꾼다. 다시 누르면 시간을 새로 잰다 — 지난 타이머는 세대가 달라 아무것도 하지 않는다
+    private void copy(ToolkitItem item) {
+        actions.copyPath(item);
+        copied = Optional.of(item);
+        long armed = ++copiedGeneration;
+        copyButton.ifPresent(button -> showCopied(button, true));
+        delay.after(COPIED_FOR, () -> copiedEnded(armed));
+    }
+
+    private void copiedEnded(long armed) {
+        if (armed != copiedGeneration) {
+            return;
+        }
+        copied = Optional.empty();
+        copyButton.ifPresent(button -> showCopied(button, false));
+    }
+
+    private void showCopied(JButton button, boolean on) {
+        Msg label = on ? Msg.TOOLKIT_ACTION_COPIED : Msg.TOOLKIT_ACTION_COPY;
+        button.setToolTipText(label.text());
+        if (actionLayout == ActionLayout.TEXT) {
+            button.setText(label.text());
+        } else {
+            button.setIcon(
+                    on
+                            ? new ToolkitIcon(ToolkitIcon.Shape.CHECK, ColorToken.OK, 14)
+                            : new ToolkitIcon(ToolkitIcon.Shape.COPY, ColorToken.MUTED, 14));
+        }
+    }
+
+    private static void swingDelay(Duration delay, Runnable task) {
+        Timer timer = new Timer((int) Math.max(1, delay.toMillis()), e -> task.run());
+        timer.setRepeats(false);
+        timer.start();
     }
 
     private JButton actionButton(Msg label, ToolkitIcon.Shape icon, boolean enabled, Runnable action) {
@@ -786,6 +851,17 @@ public final class ToolkitPanel {
     /** 펼친 상세의 동작 버튼 중 툴팁이 {@code tooltip} 인 것을 누른다. */
     void clickAction(String tooltip) {
         shownAction(tooltip).doClick();
+    }
+
+    /** 툴팁이 {@code tooltip} 인 동작 버튼의 아이콘. 그런 버튼이 없거나 글자 버튼이면 empty. */
+    Optional<ToolkitIcon> actionIcon(String tooltip) {
+        List<JButton> found = new ArrayList<>();
+        openClip.ifPresent(clip -> collectButtons(clip, tooltip, found));
+        return found.stream()
+                .findFirst()
+                .map(JButton::getIcon)
+                .filter(ToolkitIcon.class::isInstance)
+                .map(ToolkitIcon.class::cast);
     }
 
     boolean actionEnabled(String tooltip) {

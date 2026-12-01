@@ -48,6 +48,29 @@ class ToolkitIconTest {
         assertThat(alpha(image, 5, 16) + alpha(image, 6, 16)).as("왼쪽").isGreaterThan(0);
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"dark", "light"})
+    void checkIsTickWithOkColor(String theme) {
+        // when — 경로 복사의 복사됨 표시(#312)
+        BufferedImage image = onEdt(() -> {
+            LookAndFeel previous = UIManager.getLookAndFeel();
+            try {
+                UIManager.setLookAndFeel(theme.equals("dark") ? new SoftDarkLaf() : new SoftLightLaf());
+                ToolkitIcon icon = new ToolkitIcon(ToolkitIcon.Shape.CHECK, ColorToken.OK, SIZE);
+                assertThat(icon.shape()).isEqualTo(ToolkitIcon.Shape.CHECK);
+                return paint(icon);
+            } finally {
+                UIManager.setLookAndFeel(previous);
+            }
+        });
+
+        // then ✓ — 아래 꼭짓점과 오른쪽 위 끝에 선이 있고, 왼쪽 위 · 가운데 위는 비어 있다
+        assertThat(alpha(image, 14, 23) + alpha(image, 14, 22)).as("아래 꼭짓점").isGreaterThan(0);
+        assertThat(alpha(image, 25, 10) + alpha(image, 25, 11)).as("오른쪽 위 끝").isGreaterThan(0);
+        assertThat(alpha(image, 8, 8)).as("왼쪽 위").isZero();
+        assertThat(alpha(image, 14, 8)).as("가운데 위").isZero();
+    }
+
     private static BufferedImage paint(ToolkitIcon icon) {
         BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
