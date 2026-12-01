@@ -42,8 +42,8 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 상태줄의 리소스 항목들(FR-MON-01 · 03 · 04, #188). 한 줄이다(#290): {@code [Windows] CPU ▁▃ 4%  메모리 ▂▃ 10.3/15.7 GB  디스크 C: 44%
- * │ [WSL Ubuntu] CPU ▁ 2%  메모리 ▁▂ 1.6/10.7 GB  디스크 121/1007 GB}. 값 글자 · 그래프 선은 사용률 단계 색이다({@link LevelTone}, #295). 호스트 태그 이름은 플랫폼이 준 OS 계열에서 오고, 호스트 항목이 하나라도 보이면
+ * 상태줄의 리소스 항목들(FR-MON-01 · 03 · 04, #188). 한 줄이다(#290): {@code [Windows] CPU ▁▃ 4%  메모리 ▂▃ 10.3/15.7 GB (66%)  디스크 C:
+ * 435/456 GB (96%) │ [WSL Ubuntu] CPU ▁ 2%  메모리 ▁▂ 1.6/10.7 GB (15%)  디스크 91/1007 GB (9%)}. 값 글자 · 그래프 선은 사용률 단계 색이다({@link LevelTone}, #295). 호스트 태그 이름은 플랫폼이 준 OS 계열에서 오고, 호스트 항목이 하나라도 보이면
  * 늘 있다. WSL 묶음(구분선 · 태그 · 항목)은 WSL 값이 있을 때만 붙는다 — 수집기가 WSL 창이 열려 있을 때만 잰다. 항목은 명칭 → 그래프 → 값 순이고,
  * 항목 사이 간격은 항목 안 간격보다 넓다. 누르면 OS 도구를 열고, 우클릭 메뉴로 항목을 끄고 켠다(그 수집도 멈춘다). 폭이 모자라면 {@link
  * StatusFit} 순서로 숨긴다. EDT 에서만 만진다 — 보고는 유스케이스가 UI 스레드로 보낸다.
@@ -157,7 +157,7 @@ public final class ResourceStatus {
         }
     }
 
-    /** 리소스 항목이 쓸 수 있는 폭(px). 모자라면 그래프 → WSL 디스크 → 디스크 → WSL 묶음 → 메모리 순으로 숨긴다. */
+    /** 리소스 항목이 쓸 수 있는 폭(px). 모자라면 그래프 → 괄호 퍼센트 → WSL 디스크 → 디스크 → WSL 묶음 → 메모리 순으로 숨긴다. */
     public void fitWithin(int width) {
         available = Math.max(0, width);
         fit();
@@ -233,7 +233,7 @@ public final class ResourceStatus {
         for (Slot slot : present) {
             Component view = views.get(slot);
             if (view instanceof ItemView item) {
-                widths.add(new StatusFit.Width(slot, item.textWidth(), item.graphWidth()));
+                widths.add(new StatusFit.Width(slot, item.textWidth(), item.graphWidth(), item.percentWidth()));
             } else {
                 // 구분선은 앞에 호스트 묶음이 있을 때만 — WSL 태그와 함께 보이고 숨는다
                 int line = hostShown ? divider.getPreferredSize().width : 0;
@@ -246,6 +246,7 @@ public final class ResourceStatus {
             view.setVisible(fit.slots().contains(slot));
             if (view instanceof ItemView item) {
                 item.showGraph(fit.graphs());
+                item.showPercent(fit.percents());
             }
         }
         divider.setVisible(hostShown && fit.slots().contains(Slot.WSL_TAG));
@@ -309,15 +310,19 @@ public final class ResourceStatus {
     }
 
     /**
-     * 항목 하나: 명칭 → (그래프) 값. 그래프는 값 이름표의 아이콘(글자 왼쪽)이라 명칭과 값 사이에 놓인다. 색은 토큰으로 들고 테마가 바뀌면(updateUI) 새
-     * 테마에서 다시 읽는다.
+     * 항목 하나: 명칭 → (그래프) 값. 그래프는 값 이름표의 아이콘(글자 왼쪽)이라 명칭과 값 사이에 놓인다. 좁으면 값 대신 괄호 퍼센트를 뺀 줄인 값을
+     * 보인다(#313). 색은 토큰으로 들고 테마가 바뀌면(updateUI) 새 테마에서 다시 읽는다.
      */
     final class ItemView extends JPanel {
         private final TokenLabel name = new TokenLabel();
         private final TokenLabel value = new TokenLabel();
         private MonitorItem item = MonitorItem.CPU;
         private Optional<Sparkline> graph = Optional.empty();
-        private String text = "";
+        private String full = "";
+        private String brief = "";
+        private boolean percentShown = true;
+        // 괄호 퍼센트의 폭을 재는 이름표 — 값 이름표와 같은 글꼴로 줄인 값과 온 값을 재 그 차이를 쓴다
+        private final JLabel measure = new JLabel();
 
         ItemView() {
             setLayout(new BoxLayout(this, BoxLayout.X_AXIS));
@@ -337,11 +342,12 @@ public final class ResourceStatus {
 
         void display(ItemText item) {
             this.item = item.item();
-            this.text = item.text();
+            this.full = item.value();
+            this.brief = item.brief();
             name.tint(ColorToken.MUTED);
             value.tint(LevelTone.of(item.level()));
             name.setText(item.name());
-            value.setText(item.value());
+            value.setText(percentShown ? full : brief);
             graph = item.graph()
                     ? Optional.of(new Sparkline(trends.getOrDefault(item.slot(), UsageTrend.empty()), item.level()))
                     : Optional.empty();
@@ -354,9 +360,9 @@ public final class ResourceStatus {
             invalidate();
         }
 
-        /** 명칭과 값을 한 칸 띄워 이은 글자. */
+        /** 명칭과 지금 보이는 값을 한 칸 띄워 이은 글자. */
         String text() {
-            return text;
+            return value.getText().isEmpty() ? name.getText() : name.getText() + " " + value.getText();
         }
 
         JLabel nameLabel() {
@@ -373,13 +379,32 @@ public final class ResourceStatus {
                     .orElse(0);
         }
 
+        // 그래프를 빼고 괄호 퍼센트까지 넣은 글자 폭 — 지금 무엇이 보이든 같은 값이다
         int textWidth() {
             int width = getPreferredSize().width;
-            return value.getIcon() == null ? width : width - graphWidth();
+            int text = value.getIcon() == null ? width : width - graphWidth();
+            return percentShown ? text : text + percentWidth();
+        }
+
+        // 글자 폭 가운데 괄호 퍼센트의 몫. 줄인 값이 값과 같으면(CPU) 0
+        int percentWidth() {
+            return full.equals(brief) ? 0 : Math.max(0, labelWidth(full) - labelWidth(brief));
+        }
+
+        private int labelWidth(String text) {
+            measure.setFont(value.getFont());
+            measure.setText(text);
+            return measure.getPreferredSize().width;
         }
 
         void showGraph(boolean shown) {
             value.setIcon(shown ? graph.orElse(null) : null);
+            invalidate();
+        }
+
+        void showPercent(boolean shown) {
+            percentShown = shown;
+            value.setText(shown ? full : brief);
             invalidate();
         }
 

@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * 좁은 상태줄에서 숨길 칸(순수, #188 · #290). 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · CPU · 메모리) → 메모리 순으로
+ * 좁은 상태줄에서 숨길 칸(순수, #188 · #290). 그래프 → 괄호 퍼센트(#313) → WSL 디스크 → Windows 디스크 → WSL 묶음 전체(태그 · CPU · 메모리) → 메모리 순으로
  * 숨기고 CPU 는 남긴다.
  */
 class StatusFitTest {
@@ -96,10 +96,46 @@ class StatusFitTest {
         assertThat(fit.graphs()).isTrue();
     }
 
+    // 메모리 · 디스크 값의 괄호 퍼센트(#313) — 글자 폭에 들어 있고, 뺄 수 있는 몫을 따로 준다
+    private static final List<StatusFit.Width> WITH_PERCENTS = List.of(
+            new StatusFit.Width(Slot.CPU, 70, 50, 0),
+            new StatusFit.Width(Slot.MEMORY, 170, 50, 40),
+            new StatusFit.Width(Slot.DISK, 150, 0, 40),
+            new StatusFit.Width(Slot.WSL_TAG, 140),
+            new StatusFit.Width(Slot.WSL_CPU, 70, 50, 0),
+            new StatusFit.Width(Slot.WSL_MEMORY, 160, 50, 40),
+            new StatusFit.Width(Slot.WSL_DISK, 130, 0, 40));
+
+    @Test
+    @DisplayName("그래프를 숨겨도 모자라면 칸보다 괄호 퍼센트를 먼저 숨긴다 — 그래도 모자라면 퍼센트 없이 기존 순서로 칸을 숨긴다(#313)")
+    void percentsAfterGraphs() {
+        // when
+        StatusFit.Fit wide = StatusFit.fit(WITH_PERCENTS, 1090);
+        StatusFit.Fit noGraphs = StatusFit.fit(WITH_PERCENTS, 890);
+        StatusFit.Fit noPercents = StatusFit.fit(WITH_PERCENTS, 889);
+        StatusFit.Fit briefFits = StatusFit.fit(WITH_PERCENTS, 730);
+        StatusFit.Fit dropsWslDisk = StatusFit.fit(WITH_PERCENTS, 729);
+
+        // then
+        assertThat(wide.graphs()).isTrue();
+        assertThat(wide.percents()).isTrue();
+        assertThat(noGraphs.slots()).containsExactly(Slot.values());
+        assertThat(noGraphs.graphs()).isFalse();
+        assertThat(noGraphs.percents()).isTrue();
+        assertThat(noPercents.slots()).containsExactly(Slot.values());
+        assertThat(noPercents.percents()).isFalse();
+        assertThat(briefFits.slots()).containsExactly(Slot.values());
+        assertThat(dropsWslDisk.slots())
+                .containsExactly(Slot.CPU, Slot.MEMORY, Slot.DISK, Slot.WSL_TAG, Slot.WSL_CPU, Slot.WSL_MEMORY);
+        assertThat(dropsWslDisk.percents()).isFalse();
+    }
+
     @Test
     @DisplayName("폭은 0 이상이어야 한다")
     void negativeWidth() {
         assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, 10, -1));
         assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, -1));
+        assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, 10, 0, -1));
+        assertThatIllegalArgumentException().isThrownBy(() -> new StatusFit.Width(Slot.CPU, 10, 0, 11));
     }
 }

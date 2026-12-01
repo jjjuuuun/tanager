@@ -86,13 +86,13 @@ class ResourceStatusTest {
                 .containsExactly(
                         "Windows",
                         "CPU 23%",
-                        "메모리 9.1/31.8 GB",
-                        "디스크 C: 44%",
+                        "메모리 9.1/31.8 GB (29%)",
+                        "디스크 C: 210/476 GB (44%)",
                         "|",
                         "WSL Ubuntu",
                         "CPU 12%",
-                        "메모리 3.2/16.0 GB",
-                        "디스크 41.0/1007 GB");
+                        "메모리 3.2/16.0 GB (20%)",
+                        "디스크 41.0/1007 GB (4%)");
         onEdt(() -> {
             ResourceStatus.ItemView cpu = item("CPU 23%");
             assertThat(cpu.nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
@@ -122,7 +122,7 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(report);
-            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
+            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB (88%)");
             assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             assertThat(memory.valueLabel().getToolTipText()).contains("사용 가능 4.0 GB");
@@ -136,7 +136,7 @@ class ResourceStatusTest {
     void nameGraphValue() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB", "CPU 12%", "메모리 3.2/16.0 GB")) {
+            for (String text : List.of("CPU 23%", "메모리 9.1/31.8 GB (29%)", "CPU 12%", "메모리 3.2/16.0 GB (20%)")) {
                 ResourceStatus.ItemView view = item(text);
                 List<Component> parts = List.of(view.getComponents());
                 assertThat(parts.indexOf(view.nameLabel())).as(text).isLessThan(parts.indexOf(view.valueLabel()));
@@ -148,8 +148,8 @@ class ResourceStatusTest {
             }
             assertThat(item("CPU 23%").nameLabel().getText()).isEqualTo("CPU");
             assertThat(item("CPU 23%").valueLabel().getText()).isEqualTo("23%");
-            assertThat(graph(item("메모리 9.1/31.8 GB")).line()).isEqualTo(ThemeColors.get(ColorToken.OK));
-            for (String text : List.of("디스크 C: 44%", "디스크 41.0/1007 GB")) {
+            assertThat(graph(item("메모리 9.1/31.8 GB (29%)")).line()).isEqualTo(ThemeColors.get(ColorToken.OK));
+            for (String text : List.of("디스크 C: 210/476 GB (44%)", "디스크 41.0/1007 GB (4%)")) {
                 assertThat(item(text).valueLabel().getIcon()).as(text).isNull();
             }
             return null;
@@ -192,7 +192,7 @@ class ResourceStatusTest {
     void gapBetweenItemsIsWider() {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
-            ResourceStatus.ItemView memory = item("메모리 9.1/31.8 GB");
+            ResourceStatus.ItemView memory = item("메모리 9.1/31.8 GB (29%)");
             int inner = memory.valueLabel().getInsets().left;
             assertThat(memory.getInsets().left).isGreaterThan(inner * 2);
             return null;
@@ -255,7 +255,7 @@ class ResourceStatusTest {
 
             // then
             assertThat(graph(item("CPU 30%")).trend().values()).containsExactly(0.1, 0.2, 0.3);
-            assertThat(graph(item("메모리 8.0/32.0 GB")).trend().values()).containsExactly(0.25, 0.25, 0.25);
+            assertThat(graph(item("메모리 8.0/32.0 GB (25%)")).trend().values()).containsExactly(0.25, 0.25, 0.25);
 
             // when
             for (int i = 0; i < 70; i++) {
@@ -290,7 +290,7 @@ class ResourceStatusTest {
 
             // then
             assertThat(graph(item("CPU 23%")).trend().values()).hasSize(1);
-            assertThat(graph(item("메모리 9.1/31.8 GB")).trend().values()).hasSize(4);
+            assertThat(graph(item("메모리 9.1/31.8 GB (29%)")).trend().values()).hasSize(4);
             return null;
         });
     }
@@ -310,8 +310,8 @@ class ResourceStatusTest {
             // then
             assertThat(visibleTexts()).hasSize(9);
             assertThat(item("CPU 23%").valueLabel().getIcon()).isNull();
-            assertThat(item("메모리 9.1/31.8 GB").valueLabel().getIcon()).isNull();
-            assertThat(item("메모리 3.2/16.0 GB").valueLabel().getIcon()).isNull();
+            assertThat(item("메모리 9.1/31.8 GB (29%)").valueLabel().getIcon()).isNull();
+            assertThat(item("메모리 3.2/16.0 GB (20%)").valueLabel().getIcon()).isNull();
             assertThat(totalWidth()).isLessThan(withGraphs);
 
             // when: 다시 넓어짐
@@ -350,7 +350,7 @@ class ResourceStatusTest {
             assertThat(ThemeColors.get(ColorToken.MUTED)).isNotEqualTo(darkMuted);
             assertThat(item("CPU 23%").valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.OK));
             assertThat(item("CPU 23%").nameLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
-            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB");
+            ResourceStatus.ItemView memory = item("메모리 28.0/32.0 GB (88%)");
             assertThat(memory.valueLabel().getForeground()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             assertThat(graph(memory).line()).isEqualTo(ThemeColors.get(ColorToken.BAD));
             return null;
@@ -369,13 +369,19 @@ class ResourceStatusTest {
         // when / then
         onEdt(() -> {
             status.show(windows);
-            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB");
+            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB (29%)");
             status.show(ResourceTextTest.full());
             assertThat(visibleTexts())
                     .containsSubsequence(
-                            "Windows", "CPU 23%", "|", "WSL Ubuntu", "CPU 12%", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+                            "Windows",
+                            "CPU 23%",
+                            "|",
+                            "WSL Ubuntu",
+                            "CPU 12%",
+                            "메모리 3.2/16.0 GB (20%)",
+                            "디스크 41.0/1007 GB (4%)");
             status.show(windows);
-            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB");
+            assertThat(visibleTexts()).containsExactly("Windows", "CPU 23%", "메모리 9.1/31.8 GB (29%)");
             return null;
         });
     }
@@ -397,13 +403,15 @@ class ResourceStatusTest {
 
         // then
         assertThat(resources.visibility).containsExactly("DISK=false");
-        assertThat(onEdt(this::visibleTexts)).doesNotContain("디스크 C: 44%").contains("CPU 23%");
+        assertThat(onEdt(this::visibleTexts))
+                .doesNotContain("디스크 C: 210/476 GB (44%)")
+                .contains("CPU 23%");
         // 끄기 전에 잰 보고가 늦게 와도 다시 나타나지 않는다
         assertThat(onEdt(() -> {
                     status.show(ResourceTextTest.full());
                     return visibleTexts();
                 }))
-                .doesNotContain("디스크 C: 44%");
+                .doesNotContain("디스크 C: 210/476 GB (44%)");
         assertThat(onEdt(() -> checkbox(status.menu(), "디스크").isSelected())).isFalse();
         assertThat(onEdt(() -> checkbox(status.menu(), "CPU").isSelected())).isTrue();
     }
@@ -435,7 +443,7 @@ class ResourceStatusTest {
                     status.show(ResourceTextTest.full());
                     return visibleTexts();
                 }))
-                .contains("디스크 C: 44%");
+                .contains("디스크 C: 210/476 GB (44%)");
     }
 
     @Test
@@ -456,7 +464,7 @@ class ResourceStatusTest {
         });
 
         // then
-        assertThat(texts).contains("디스크 C: 44%");
+        assertThat(texts).contains("디스크 C: 210/476 GB (44%)");
     }
 
     @Test
@@ -466,7 +474,7 @@ class ResourceStatusTest {
         onEdt(() -> {
             status.show(ResourceTextTest.full());
             click(item("CPU 23%"), MouseEvent.BUTTON1);
-            click(item("디스크 C: 44%"), MouseEvent.BUTTON1);
+            click(item("디스크 C: 210/476 GB (44%)"), MouseEvent.BUTTON1);
             click(item("CPU 23%"), MouseEvent.BUTTON3);
             return null;
         });
@@ -476,17 +484,51 @@ class ResourceStatusTest {
     }
 
     @Test
-    @DisplayName("폭이 모자라면 그래프 → WSL 디스크 → Windows 디스크 → WSL 묶음 → 메모리 순으로 숨긴다. 태그는 묶음이 보이는 한 남는다(#290)")
+    @DisplayName("폭이 모자라면 그래프 → 괄호 퍼센트 → WSL 디스크 → Windows 디스크 → WSL 묶음 → 메모리 순으로 숨긴다. 태그는 묶음이 보이는 한 남는다(#290, #313)")
     void fitsWidth() {
         onEdt(() -> {
             // given
             status.show(ResourceTextTest.full());
             status.fitWithin(10_000);
             int full = totalWidth();
+            int graphs = graphsWidth();
+
+            // when: 그래프를 빼면 꼭 맞는 폭
+            status.fitWithin(full - graphs);
+
+            // then: 퍼센트는 남는다
+            assertThat(visibleTexts())
+                    .containsExactly(
+                            "Windows",
+                            "CPU 23%",
+                            "메모리 9.1/31.8 GB (29%)",
+                            "디스크 C: 210/476 GB (44%)",
+                            "|",
+                            "WSL Ubuntu",
+                            "CPU 12%",
+                            "메모리 3.2/16.0 GB (20%)",
+                            "디스크 41.0/1007 GB (4%)");
+
+            // when: 1px 더 좁음
+            status.fitWithin(full - graphs - 1);
+
+            // then: 항목은 모두 남고 메모리 · 디스크의 괄호 퍼센트만 빠진다
+            assertThat(visibleTexts())
+                    .containsExactly(
+                            "Windows",
+                            "CPU 23%",
+                            "메모리 9.1/31.8 GB",
+                            "디스크 C: 210/476 GB",
+                            "|",
+                            "WSL Ubuntu",
+                            "CPU 12%",
+                            "메모리 3.2/16.0 GB",
+                            "디스크 41.0/1007 GB");
+            int brief = totalWidth();
             int wslDisk = item("디스크 41.0/1007 GB").getPreferredSize().width;
 
-            // when: 그래프와 WSL 디스크를 빼면 맞는 폭
-            status.fitWithin(full - graphsWidth() - wslDisk);
+            // when: 퍼센트 없이도 WSL 디스크만큼 모자람
+            status.fitWithin(brief - wslDisk);
 
             // then
             assertThat(visibleTexts())
@@ -494,7 +536,7 @@ class ResourceStatusTest {
                             "Windows",
                             "CPU 23%",
                             "메모리 9.1/31.8 GB",
-                            "디스크 C: 44%",
+                            "디스크 C: 210/476 GB",
                             "|",
                             "WSL Ubuntu",
                             "CPU 12%",
@@ -509,8 +551,9 @@ class ResourceStatusTest {
             // when: 다시 넓어짐
             status.fitWithin(10_000);
 
-            // then
-            assertThat(visibleTexts()).hasSize(9);
+            // then: 퍼센트 · 그래프도 돌아온다
+            assertThat(visibleTexts()).hasSize(9).contains("메모리 9.1/31.8 GB (29%)", "디스크 41.0/1007 GB (4%)");
+            assertThat(totalWidth()).isEqualTo(full);
             return null;
         });
     }
@@ -528,7 +571,8 @@ class ResourceStatusTest {
             }
 
             // then
-            assertThat(visibleTexts()).containsExactly("WSL Ubuntu", "CPU 12%", "메모리 3.2/16.0 GB", "디스크 41.0/1007 GB");
+            assertThat(visibleTexts())
+                    .containsExactly("WSL Ubuntu", "CPU 12%", "메모리 3.2/16.0 GB (20%)", "디스크 41.0/1007 GB (4%)");
             return null;
         });
     }
@@ -540,7 +584,7 @@ class ResourceStatusTest {
             // given
             status.show(ResourceTextTest.full());
             status.show(ResourceTextTest.full());
-            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(2);
+            assertThat(graph(item("메모리 3.2/16.0 GB (20%)")).trend().values()).hasSize(2);
             assertThat(graph(item("CPU 12%")).trend().values()).containsExactly(0.12, 0.12);
 
             // when: 다른 배포판
@@ -561,7 +605,7 @@ class ResourceStatusTest {
 
             // then
             assertThat(visibleTexts()).contains("WSL Debian").doesNotContain("CPU 12%");
-            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
+            assertThat(graph(item("메모리 3.2/16.0 GB (20%)")).trend().values()).hasSize(1);
             return null;
         });
     }
@@ -581,9 +625,9 @@ class ResourceStatusTest {
             status.show(reused);
 
             // then
-            assertThat(visibleTexts()).contains("CPU 12%", "메모리 3.2/16.0 GB");
+            assertThat(visibleTexts()).contains("CPU 12%", "메모리 3.2/16.0 GB (20%)");
             assertThat(graph(item("CPU 12%")).trend().values()).containsExactly(0.12);
-            assertThat(graph(item("메모리 3.2/16.0 GB")).trend().values()).hasSize(1);
+            assertThat(graph(item("메모리 3.2/16.0 GB (20%)")).trend().values()).hasSize(1);
             assertThat(graph(item("CPU 23%")).trend().values()).hasSize(3);
             return null;
         });

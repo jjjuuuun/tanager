@@ -270,6 +270,7 @@ public enum Msg {
     STATUS_CPU("status.cpu"),
     STATUS_MEMORY("status.memory"),
     STATUS_DISK("status.disk"),
+    STATUS_WITH_PERCENT("status.withPercent"),
     STATUS_WSL_NAME("status.wslName"),
     STATUS_HOST_WINDOWS("status.host.windows"),
     STATUS_HOST_MACOS("status.host.macos"),
