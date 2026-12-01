@@ -247,10 +247,11 @@ public final class PaneManager
         };
     }
 
+    // 빈 화면(#291)이면 비운 창을 빼고 받는다 — 새 창이 생겼으니 늘 받는다
     private static Transition<Result<PaneSpec, OpenError>> opened(AppState current, Workspace.Opened opened) {
-        Workspace next = opened.workspace();
+        Workspace next = WorkspaceChange.filled(current, opened.workspace()).orElseThrow();
         return new Transition<>(
-                current.withWorkspace(next),
+                current.withVacated(Optional.empty()).withWorkspace(next),
                 List.of(new AppEvent.LayoutChanged(next)),
                 Result.ok(next.spec(opened.pane()).orElseThrow()));
     }
@@ -281,7 +282,7 @@ public final class PaneManager
         return state.submit(current -> {
             Result<Workspace, LayoutError> closed = current.workspace().close(pane);
             if (closed.error().filter(LayoutError.LastPane.class::isInstance).isPresent()) {
-                return new Transition<>(current, List.of(new AppEvent.LastPaneClosed()), closed);
+                return WorkspaceChange.vacate(current, pane, closed);
             }
             return closed.fold(
                     next -> {

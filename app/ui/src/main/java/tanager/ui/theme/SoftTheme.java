@@ -57,21 +57,32 @@ public enum SoftTheme {
         }
     }
 
-    /** FlatLaf 에 넘길 전체 속성. 파일은 UTF-8(주석에 한글). */
+    /** FlatLaf 에 넘길 전체 속성: 여백 기준(두 테마 공통, #306) 위에 이 테마 파일. 파일은 UTF-8(주석에 한글). */
     Properties properties() {
-        try (Reader reader = new InputStreamReader(open(), StandardCharsets.UTF_8)) {
+        Properties properties = load(Spacing.RESOURCE);
+        properties.putAll(load(resource));
+        return properties;
+    }
+
+    /** 클래스패스의 속성 파일 하나(UTF-8). */
+    static Properties load(String path) {
+        try (Reader reader = new InputStreamReader(open(path), StandardCharsets.UTF_8)) {
             Properties properties = new Properties();
             properties.load(reader);
             return properties;
         } catch (IOException e) {
-            throw new UncheckedIOException(resource, e);
+            throw new UncheckedIOException(path, e);
         }
     }
 
     private InputStream open() throws IOException {
-        InputStream in = SoftTheme.class.getClassLoader().getResourceAsStream(resource);
+        return open(resource);
+    }
+
+    private static InputStream open(String path) throws IOException {
+        InputStream in = SoftTheme.class.getClassLoader().getResourceAsStream(path);
         if (in == null) {
-            throw new IOException("테마 리소스 없음: " + resource);
+            throw new IOException("테마 리소스 없음: " + path);
         }
         return in;
     }

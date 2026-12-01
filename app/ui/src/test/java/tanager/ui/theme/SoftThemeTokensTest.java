@@ -90,6 +90,25 @@ class SoftThemeTokensTest {
 
     @ParameterizedTest
     @EnumSource(SoftTheme.class)
+    @DisplayName("상태줄 사용률 단계 색(낮음 ok · 보통 text · 높음 warn · 위험 bad)은 상태줄 바탕 위에서 대비 4.5 이상이고 서로 다르다(#295)")
+    void usageLevelTonesOnStatusBar(SoftTheme theme) {
+        // given: tanager.ui.status.LevelTone 의 네 토큰
+        ThemeTokens t = theme.load().tokens();
+        List<Rgb> tones = Stream.of(ColorToken.OK, ColorToken.TEXT, ColorToken.WARN, ColorToken.BAD)
+                .map(t::get)
+                .toList();
+
+        // then
+        for (Rgb tone : tones) {
+            assertThat(Contrast.ratio(tone, t.get(ColorToken.HEADER)))
+                    .as("%s %s on header", theme, tone)
+                    .isGreaterThanOrEqualTo(4.5);
+        }
+        assertThat(tones).doesNotHaveDuplicates();
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
     @DisplayName("순수 검정 · 순수 흰색 토큰은 없다")
     void noPureBlackOrWhite(SoftTheme theme) {
         Stream<Rgb> all = theme.load().tokens().colors().values().stream();

@@ -134,15 +134,36 @@ class TabCommandsTest {
     }
 
     @Test
-    @DisplayName("마지막 탭 닫기: LastPaneClosed 를 내고 작업 공간은 그대로, 응답은 LastTab")
+    @DisplayName("마지막 탭 닫기: LastPaneClosed 를 내고 작업 공간은 그대로, 그 창이 비운 자리가 된다(#291), 응답은 LastTab")
     void closeLastTab() {
         // when
         Transition<Result<Workspace, TabError>> t = TabCommands.close(T1).apply(START);
 
         // then
         assertThat(t.reply().error()).contains(new TabError.LastTab(T1));
-        assertThat(t.next()).isSameAs(START);
+        assertThat(t.next().workspace()).isEqualTo(START.workspace());
+        assertThat(t.next().vacated()).contains(P1);
         assertThat(t.events()).containsExactly(new AppEvent.LastPaneClosed());
+    }
+
+    @Test
+    @DisplayName("빈 화면(#291)에서 탭 닫기는 아무것도 바꾸지 않고, 새 탭은 비운 자리를 빼고 그 탭 하나만 남긴다")
+    void emptyWorkspace() {
+        // given
+        AppState empty = TabCommands.close(T1).apply(START).next();
+
+        // when
+        Transition<Result<Workspace, TabError>> closed = TabCommands.close(T1).apply(empty);
+        Transition<Result<Workspace, TabError>> created = TabCommands.create().apply(empty);
+
+        // then
+        assertThat(closed.next()).isSameAs(empty);
+        assertThat(closed.events()).isEmpty();
+        Workspace next = created.next().workspace();
+        assertThat(next.tabs()).extracting(Tab::id).containsExactly(T2);
+        assertThat(next.specs()).containsOnlyKeys(P2);
+        assertThat(created.next().vacated()).isEmpty();
+        assertThat(created.events()).containsExactly(new AppEvent.LayoutChanged(next));
     }
 
     @Test

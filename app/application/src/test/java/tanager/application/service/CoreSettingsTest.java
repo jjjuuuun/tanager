@@ -1,6 +1,7 @@
 package tanager.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
 import java.util.Optional;
@@ -90,6 +91,28 @@ class CoreSettingsTest {
                                 .extracting(FieldType.Option::value)
                                 .containsExactly("SYSTEM", "DARK", "LIGHT"));
         assertThat(theme.aliases()).contains("theme");
+    }
+
+    @Test
+    @DisplayName("일반 섹션 첫 항목은 언어(appearance.language) — 시스템 · English · 한국어, 기본은 SYSTEM(#302)")
+    void languageChoice() {
+        // when
+        SettingsSection general = sections.getFirst();
+        SettingField language = general.fields().getFirst();
+
+        // then
+        assertThat(language.key()).isEqualTo(ConfigPath.of("appearance", "language"));
+        assertThat(language.type())
+                .isInstanceOfSatisfying(
+                        FieldType.Choice.class,
+                        c -> assertThat(c.options())
+                                .extracting(FieldType.Option::value, FieldType.Option::labelKey)
+                                .containsExactly(
+                                        tuple("SYSTEM", "settings.appearance.language.SYSTEM"),
+                                        tuple("EN", "settings.appearance.language.EN"),
+                                        tuple("KO", "settings.appearance.language.KO")));
+        assertThat(language.defaultValue()).contains(new JsonValue.Text("SYSTEM"));
+        assertThat(language.aliases()).contains("language", "locale");
     }
 
     @Test

@@ -3,8 +3,10 @@ package tanager.bootstrap;
 import java.awt.GraphicsEnvironment;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import tanager.adapter.persistence.JsonConfigRepository;
 import tanager.adapter.pty.Pty4jLauncher;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.platform.PlatformSelection;
@@ -12,6 +14,7 @@ import tanager.application.platform.PlatformSelectionError;
 import tanager.application.port.in.AppEvents;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.PtyLauncher;
+import tanager.application.port.out.UiLanguage;
 import tanager.application.state.UiAppEvents;
 import tanager.domain.shared.Result;
 import tanager.ui.PaneCommands;
@@ -54,6 +57,9 @@ public final class TanagerApp {
         switch (selection) {
             case Result.Ok<PlatformModule, PlatformSelectionError>(PlatformModule platform) -> {
                 LOG.log(System.Logger.Level.INFO, "플랫폼: {0} ({1})", platform.id(), os.describe());
+                // 화면 글자를 처음 쓰기 전에 언어를 정한다(#302) — 실행 중에 바꾼 언어는 다시 시작해야 적용된다
+                UiLanguage language = StartLanguage.read(new JsonConfigRepository(Assembly.configFile(platform)));
+                SwingUi.useLocale(language.locale(Locale.getDefault(Locale.Category.DISPLAY)));
                 SwingUiDispatcher ui = new SwingUiDispatcher();
                 PtyLauncher shells =
                         new FirstByteLauncher(new Pty4jLauncher(), () -> startup.mark(StartupPhase.FIRST_BYTE));
@@ -88,6 +94,7 @@ public final class TanagerApp {
                         assembly.resumeConversation(),
                         assembly.toolkit(),
                         assembly.appearance(),
+                        language,
                         // state.json 은 조립 때 이미 읽었다 — 처음 그리는 배치가 복원한 작업 공간이다(#179)
                         assembly.state().snapshot().workspace(),
                         // 창 상태도 조립 때 읽었다 — 화면 밖인지는 UI 가 지금 모니터들로 판정한다(#180)

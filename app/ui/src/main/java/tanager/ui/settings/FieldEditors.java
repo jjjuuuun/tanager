@@ -30,15 +30,12 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SpinnerNumberModel;
-import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.FieldType;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsSection;
-import tanager.application.port.out.SettingsValues;
 import tanager.application.port.out.TerminalScheme;
-import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellProfile;
 import tanager.ui.i18n.Msg;
 import tanager.ui.keys.ActionIds;
@@ -73,6 +70,9 @@ final class FieldEditors {
         Optional<Path> chooseFolder(Component parent);
 
         void importScheme(Component parent);
+
+        /** 시작할 때만 읽는 키(화면 언어, #302)면 시작할 때의 값. 그 밖의 키는 비어 있다. */
+        Optional<JsonValue> startValue(ConfigPath key);
     }
 
     static FieldEditor create(SettingsSection section, SettingField field, Context context, FieldEditor.Sink sink) {
@@ -98,8 +98,8 @@ final class FieldEditors {
         };
     }
 
-    private static Optional<JsonValue> current(AppConfig config, SettingField field) {
-        return SettingsValues.valueOf(config, field.key()).or(field::defaultValue);
+    private static Optional<JsonValue> current(SettingsDraft draft, SettingField field) {
+        return draft.valueOf(field.key()).or(field::defaultValue);
     }
 
     private static JsonValue.Text text(String value) {
@@ -129,9 +129,9 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
+        public void show(SettingsDraft draft) {
             showing = true;
-            box.setSelected(current(config, field).equals(Optional.of(new JsonValue.Bool(true))));
+            box.setSelected(current(draft, field).equals(Optional.of(new JsonValue.Bool(true))));
             showing = false;
         }
 
@@ -197,6 +197,21 @@ final class FieldEditors {
             sink.submit(field.key(), Optional.of(text(value)));
         }
 
+        // 고를 값의 화면 글자(표시 순서)
+        List<String> labels() {
+            List<String> labels = new ArrayList<>();
+            if (segmented) {
+                for (JToggleButton button : buttons.values()) {
+                    labels.add(button.getText());
+                }
+            } else {
+                for (int i = 0; i < combo.getItemCount(); i++) {
+                    labels.add(combo.getItemAt(i));
+                }
+            }
+            return labels;
+        }
+
         private void select(String value) {
             showing = true;
             if (segmented) {
@@ -217,8 +232,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            current(config, field).ifPresent(value -> {
+        public void show(SettingsDraft draft) {
+            current(draft, field).ifPresent(value -> {
                 if (value instanceof JsonValue.Text(String chosen)) {
                     select(chosen);
                 }
@@ -277,8 +292,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            List<JsonValue> chosen = current(config, field)
+        public void show(SettingsDraft draft) {
+            List<JsonValue> chosen = current(draft, field)
                     .filter(JsonValue.Array.class::isInstance)
                     .map(value -> ((JsonValue.Array) value).items())
                     .orElse(List.of());
@@ -346,8 +361,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            current(config, field).ifPresent(value -> {
+        public void show(SettingsDraft draft) {
+            current(draft, field).ifPresent(value -> {
                 showing = true;
                 switch (value) {
                     case JsonValue.Int(long number) ->
@@ -418,8 +433,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            String value = current(config, field)
+        public void show(SettingsDraft draft) {
+            String value = current(draft, field)
                     .filter(JsonValue.Text.class::isInstance)
                     .map(v -> ((JsonValue.Text) v).value())
                     .orElse("");
@@ -482,9 +497,9 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
+        public void show(SettingsDraft draft) {
             List<String> values = new ArrayList<>();
-            current(config, field).ifPresent(value -> {
+            current(draft, field).ifPresent(value -> {
                 if (value instanceof JsonValue.Array(List<JsonValue> items)) {
                     for (JsonValue item : items) {
                         if (item instanceof JsonValue.Text(String line)) {
@@ -561,8 +576,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            chosen = current(config, field)
+        public void show(SettingsDraft draft) {
+            chosen = current(draft, field)
                     .filter(JsonValue.Text.class::isInstance)
                     .map(v -> ((JsonValue.Text) v).value())
                     .orElse("");
@@ -641,8 +656,8 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            override = SettingsValues.valueOf(config, field.key())
+        public void show(SettingsDraft draft) {
+            override = draft.valueOf(field.key())
                     .filter(JsonValue.Text.class::isInstance)
                     .map(v -> ((JsonValue.Text) v).value());
             input.setText(override.flatMap(Key::parse).map(Key::text).orElseGet(this::defaultText));
@@ -691,8 +706,10 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            Optional<String> chosen = config.defaultProfile().map(ProfileId::value);
+        public void show(SettingsDraft draft) {
+            Optional<String> chosen = draft.valueOf(field.key())
+                    .filter(JsonValue.Text.class::isInstance)
+                    .map(v -> ((JsonValue.Text) v).value());
             showing = true;
             combo.removeAllItems();
             ids.clear();
@@ -740,13 +757,13 @@ final class FieldEditors {
             return ConfigPath.of("profiles", id, property);
         }
 
-        private void rebuild(AppConfig config) {
+        private void rebuild(SettingsDraft draft) {
             Map<String, String> rows = new LinkedHashMap<>();
             for (ShellProfile shell : context.shells()) {
                 rows.put(shell.id().value(), shell.name());
             }
-            for (ProfileId id : config.profiles().keySet()) {
-                rows.putIfAbsent(id.value(), id.value());
+            for (String id : draft.profileIds()) {
+                rows.putIfAbsent(id, id);
             }
             if (rows.keySet().equals(cells.keySet())) {
                 return;
@@ -798,10 +815,10 @@ final class FieldEditors {
         }
 
         @Override
-        public void show(AppConfig config) {
-            rebuild(config);
+        public void show(SettingsDraft draft) {
+            rebuild(draft);
             for (Map.Entry<String, JTextField> entry : cells.entrySet()) {
-                String value = SettingsValues.valueOf(config, cell(entry.getKey()))
+                String value = draft.valueOf(cell(entry.getKey()))
                         .filter(JsonValue.Text.class::isInstance)
                         .map(v -> ((JsonValue.Text) v).value())
                         .orElse("");

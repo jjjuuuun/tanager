@@ -18,10 +18,8 @@ import tanager.ui.i18n.Msg;
 final class SidebarText {
     static final String PINNED_SECTION = Msg.SIDEBAR_PINNED.text();
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-    // 툴팁에 보일 세션 ID 앞부분 · 요약이 이보다 길면 툴팁 폭을 묶어 줄바꿈한다(시안 B: 최대 폭 320)
+    // 툴팁에 보일 세션 ID 앞부분
     private static final int ID_PREFIX = 8;
-    private static final int WRAP_AFTER = 40;
-    private static final int TOOLTIP_WIDTH = 320;
 
     private SidebarText() {}
 
@@ -61,14 +59,18 @@ final class SidebarText {
     }
 
     /**
-     * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 최대 폭 320) · 절대 시각과 세션 ID 앞 8자 · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
+     * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 툴팁 기준 폭 — {@link tanager.ui.theme.Spacing#TOOLTIP_WIDTH}) · 절대 시각과 세션 ID 앞 8자 · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
      */
     static String conversationTooltip(PastConversation conversation, ZoneId zone, Locale locale) {
         String summary = ConversationText.summary(conversation);
         String id = conversation.id().value();
         String shortId = id.substring(0, Math.min(ID_PREFIX, id.length()));
-        String width = summary.length() > WRAP_AFTER ? " style=\"width: " + TOOLTIP_WIDTH + "px\"" : "";
-        return "<html><div" + width + ">" + Html.escape(summary) + "</div>"
+        // 긴 요약은 툴팁 기준 폭에서 낱말 사이로 줄을 바꾼다(#306 — 전의 <div style="width"> 는 한글을 글자마다 끊었다)
+        StringBuilder html = new StringBuilder("<html>");
+        for (String line : Html.tooltipLines(summary)) {
+            html.append(Html.escape(line)).append("<br>");
+        }
+        return html
                 + Html.escape(ConversationDates.full(conversation.lastActive(), zone, locale)) + " · "
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";

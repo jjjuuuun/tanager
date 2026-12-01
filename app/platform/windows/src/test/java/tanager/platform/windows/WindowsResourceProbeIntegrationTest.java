@@ -37,15 +37,14 @@ class WindowsResourceProbeIntegrationTest {
     @DisplayName("C:\\ 의 디스크를 잰다")
     void systemDrive() {
         // when / then
-        assertThat(probe.disk(WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\")
-                        .value()
-                        .orElseThrow()))
+        assertThat(probe.disk(
+                        WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\").value()))
                 .hasValueSatisfying(disk -> assertThat(disk.usage().total()).isPositive());
     }
 
     @Test
     @Tag("wsl")
-    @DisplayName("기본 배포판의 VM 메모리와 / 디스크를 5초 안에 읽는다")
+    @DisplayName("기본 배포판의 VM CPU · 메모리와 / 디스크를 5초 안에 읽는다")
     void wsl() {
         // given
         String distro = new WindowsPlatformModule()
@@ -56,9 +55,15 @@ class WindowsResourceProbeIntegrationTest {
                         .findFirst()
                         .orElseThrow();
 
-        // when / then
-        assertThat(probe.wsl(distro, Duration.ofSeconds(5)).value())
-                .hasValueSatisfying(
-                        usage -> assertThat(usage.vmMemory().total()).isPositive());
+        // when
+        probe.wsl(distro, Duration.ofSeconds(5));
+        var second = probe.wsl(distro, Duration.ofSeconds(5));
+
+        // then: 두 번째는 앞 표본과의 틱 차이로 CPU 가 있다(#295)
+        assertThat(second.value()).hasValueSatisfying(usage -> {
+            assertThat(usage.vmMemory().total()).isPositive();
+            assertThat(usage.cpuLoad())
+                    .hasValueSatisfying(load -> assertThat(load).isBetween(0.0, 1.0));
+        });
     }
 }

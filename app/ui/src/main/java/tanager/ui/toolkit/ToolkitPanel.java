@@ -18,6 +18,7 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.Duration;
 import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -55,9 +56,11 @@ import tanager.domain.toolkit.ToolkitView;
 import tanager.domain.toolkit.ToolkitWarning;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
+import tanager.ui.motion.Spin;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
@@ -84,6 +87,9 @@ public final class ToolkitPanel {
     static final int SECTION_INDENT = 8;
     static final int ITEM_INDENT = 24;
     static final int PROGRESS_HEIGHT = 2;
+    /** 경로 복사 버튼이 ✓ · 복사됨으로 있는 시간(#312). */
+    static final Duration COPIED_FOR = Duration.ofMillis(1200);
+
     private static final int SKELETON_ROWS = 6;
     private static final int SPIN_MILLIS = 50;
     private static final float SMALL_FONT = 12f;
@@ -97,13 +103,14 @@ public final class ToolkitPanel {
     private final Supplier<Motion> motion;
     private final InstantSource clock;
     private final ZoneId zone;
+    private final ToolkitController.Delay delay;
     private final JPanel panel = new JPanel(new BorderLayout());
     private final JLabel title = new JLabel(Msg.TOOLKIT_TITLE.text());
     private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, 14);
     private final JButton refresh = new JButton(refreshIcon);
-    // 패널 머리 » 접기(#273, ADR-0006 개정 창 구성 A "패널 접기 · 펴기")
+    // 패널 머리 « 접기 — 왼쪽 사이드바를 접는다(#273 · #287, ADR-0006 개정 2026-12-01)
     private final ChromeButton collapse =
-            new ChromeButton(ChromeIcon.Shape.COLLAPSE_RIGHT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
+            new ChromeButton(ChromeIcon.Shape.COLLAPSE_LEFT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
     private Runnable onCollapse = () -> {};
     private final ProgressLine progress = new ProgressLine();
     private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
@@ -118,6 +125,8 @@ public final class ToolkitPanel {
     private final JButton reread = new JButton(Msg.TOOLKIT_REREAD.text());
     private final JPanel body = new JPanel(new BorderLayout());
     private final Timer spinner = new Timer(SPIN_MILLIS, e -> spin());
+    // 새로고침 ↻ 가 한 바퀴 돈다(#308) — 누르면 바로, 진행 표시가 뜨면 끝날 때까지
+    private final Spin refreshSpin;
     private ToolkitRows.State state;
     private ToolkitScreen screen = ToolkitScreen.NONE;
     private List<Row> shown = List.of();
@@ -131,6 +140,10 @@ public final class ToolkitPanel {
     private Runnable onRefresh = () -> {};
     private Runnable onCollapsedChanged = () -> {};
     private double spin;
+    // 경로 복사의 ✓ 표시(#312): 복사한 항목 · 누를 때마다 올리는 세대(지난 타이머를 가린다) · 지금 상세의 복사 버튼
+    private Optional<ToolkitItem> copied = Optional.empty();
+    private long copiedGeneration;
+    private Optional<JButton> copyButton = Optional.empty();
 
     /**
      * @param query 가린 항목 · 수정 시각을 묻는다(순수 · 빠름 — EDT 에서 부른다)
@@ -143,13 +156,43 @@ public final class ToolkitPanel {
             Set<ToolkitSection> collapsed,
             InstantSource clock,
             ZoneId zone) {
+        this(query, motion, collapsed, clock, zone, ToolkitPanel::swingDelay);
+    }
+
+    /**
+     * 타이머를 고르는 생성자.
+     *
+     * @param delay 경로 복사 ✓ 표시를 되돌리는 일회용 타이머(테스트는 손으로 돌린다)
+     */
+    ToolkitPanel(
+            QueryToolkitUseCase query,
+            Supplier<Motion> motion,
+            Set<ToolkitSection> collapsed,
+            InstantSource clock,
+            ZoneId zone,
+            ToolkitController.Delay delay) {
+        this.delay = Objects.requireNonNull(delay, "delay");
         this.query = Objects.requireNonNull(query, "query");
         this.motion = Objects.requireNonNull(motion, "motion");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.zone = Objects.requireNonNull(zone, "zone");
         this.state = ToolkitRows.State.initial(collapsed);
+        this.refreshSpin = new Spin(motion, new Spin.Face() {
+            @Override
+            public void turn(double fraction) {
+                refreshIcon.turn(fraction);
+                refresh.repaint();
+            }
+
+            @Override
+            public void highlight(boolean on) {
+                refreshIcon.color(on ? ColorToken.ACCENT : ColorToken.MUTED);
+                refresh.repaint();
+            }
+        });
         Themed.background(panel, ColorToken.SIDEBAR);
-        panel.setBorder(Themed.line(0, 1, 0, 0, ColorToken.BORDER));
+        // 왼쪽 사이드바 자리(#287)라 작업 폴더와 같이 오른쪽 경계 선 — 끌어 폭을 바꾸는 곳(#294)
+        panel.setBorder(Themed.line(0, 0, 0, 1, ColorToken.BORDER));
         panel.add(top(), BorderLayout.NORTH);
         body.setOpaque(false);
         panel.add(body, BorderLayout.CENTER);
@@ -181,12 +224,12 @@ public final class ToolkitPanel {
         this.onRefresh = Objects.requireNonNull(action, "action");
     }
 
-    /** 패널 머리의 » 를 누르면 부른다(도구함 접기, #273). */
+    /** 패널 머리의 « 를 누르면 부른다(사이드바 접기, #273 · #287). */
     public void onCollapse(Runnable action) {
         this.onCollapse = Objects.requireNonNull(action, "action");
     }
 
-    /** 패널 머리의 » (테스트용). */
+    /** 패널 머리의 « (테스트용). */
     ChromeButton collapseButton() {
         return collapse;
     }
@@ -247,7 +290,7 @@ public final class ToolkitPanel {
         header.add(title, BorderLayout.CENTER);
         flat(refresh);
         refresh.setToolTipText(Msg.TOOLKIT_REFRESH.text());
-        refresh.addActionListener(e -> onRefresh.run());
+        refresh.addActionListener(e -> refreshClicked());
         collapse.setToolTipText(Msg.PANEL_COLLAPSE.text());
         collapse.addActionListener(e -> onCollapse.run());
         JPanel buttons = new JPanel(new java.awt.GridBagLayout());
@@ -305,7 +348,7 @@ public final class ToolkitPanel {
         message.setBorder(new EmptyBorder(24, 16, 16, 16));
         Themed.foreground(messageText, ColorToken.TEXT);
         Themed.foreground(messageDetail, ColorToken.MUTED);
-        reread.addActionListener(e -> onRefresh.run());
+        reread.addActionListener(e -> refreshClicked());
         for (JComponent part : List.<JComponent>of(messageText, messageDetail, reread)) {
             part.setAlignmentX(Component.CENTER_ALIGNMENT);
         }
@@ -341,7 +384,7 @@ public final class ToolkitPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (actions != ToolkitActions.NONE) {
-                    state.expanded().ifPresent(actions::copyPath);
+                    state.expanded().ifPresent(ToolkitPanel.this::copy);
                 }
             }
         });
@@ -359,8 +402,12 @@ public final class ToolkitPanel {
             spinner.start();
         } else {
             spinner.stop();
-            refreshIcon.turn(0);
             progress.at(0);
+        }
+        if (spinning) {
+            refreshSpin.start();
+        } else if (!screen.loading()) {
+            refreshSpin.finish();
         }
         Optional<ToolkitView> view = screen.view();
         boolean empty = view.map(v -> v.items().isEmpty()).orElse(false);
@@ -429,6 +476,7 @@ public final class ToolkitPanel {
         rowComponents.clear();
         openDetail = Optional.empty();
         openClip = Optional.empty();
+        copyButton = Optional.empty();
         Optional<ToolkitView> view = screen.view().filter(v -> !v.items().isEmpty());
         if (view.isEmpty()) {
             shown = List.of();
@@ -526,7 +574,8 @@ public final class ToolkitPanel {
     }
 
     private static String tooltip(ToolkitItem item) {
-        return item.description().map(d -> item.name() + " — " + d).orElse(item.name());
+        // 설명이 길면(스킬 설명은 수백 자) 한 줄 툴팁이 화면 밖까지 늘어난다 — 기준 폭에서 낱말 사이로 줄을 바꾼다(#306)
+        return Html.tooltip(item.description().map(d -> item.name() + " — " + d).orElse(item.name()));
     }
 
     private JComponent noMatchRow() {
@@ -594,8 +643,47 @@ public final class ToolkitPanel {
         }
         row.add(actionButton(
                 Msg.TOOLKIT_ACTION_OPEN, ToolkitIcon.Shape.OPEN_FILE, enabled, () -> actions.openFile(item)));
-        row.add(actionButton(Msg.TOOLKIT_ACTION_COPY, ToolkitIcon.Shape.COPY, enabled, () -> actions.copyPath(item)));
+        JButton copyAction = actionButton(Msg.TOOLKIT_ACTION_COPY, ToolkitIcon.Shape.COPY, enabled, () -> copy(item));
+        showCopied(copyAction, copied.equals(Optional.of(item)));
+        copyButton = Optional.of(copyAction);
+        row.add(copyAction);
         return row;
+    }
+
+    // 상태 표시라 애니메이션 설정과 상관없이 바로 바꾼다. 다시 누르면 시간을 새로 잰다 — 지난 타이머는 세대가 달라 아무것도 하지 않는다
+    private void copy(ToolkitItem item) {
+        actions.copyPath(item);
+        copied = Optional.of(item);
+        long armed = ++copiedGeneration;
+        copyButton.ifPresent(button -> showCopied(button, true));
+        delay.after(COPIED_FOR, () -> copiedEnded(armed));
+    }
+
+    private void copiedEnded(long armed) {
+        if (armed != copiedGeneration) {
+            return;
+        }
+        copied = Optional.empty();
+        copyButton.ifPresent(button -> showCopied(button, false));
+    }
+
+    private void showCopied(JButton button, boolean on) {
+        Msg label = on ? Msg.TOOLKIT_ACTION_COPIED : Msg.TOOLKIT_ACTION_COPY;
+        button.setToolTipText(label.text());
+        if (actionLayout == ActionLayout.TEXT) {
+            button.setText(label.text());
+        } else {
+            button.setIcon(
+                    on
+                            ? new ToolkitIcon(ToolkitIcon.Shape.CHECK, ColorToken.OK, 14)
+                            : new ToolkitIcon(ToolkitIcon.Shape.COPY, ColorToken.MUTED, 14));
+        }
+    }
+
+    private static void swingDelay(Duration delay, Runnable task) {
+        Timer timer = new Timer((int) Math.max(1, delay.toMillis()), e -> task.run());
+        timer.setRepeats(false);
+        timer.start();
     }
 
     private JButton actionButton(Msg label, ToolkitIcon.Shape icon, boolean enabled, Runnable action) {
@@ -694,10 +782,20 @@ public final class ToolkitPanel {
 
     private void spin() {
         spin = (spin + SPIN_MILLIS / 1000.0) % 1.0;
-        refreshIcon.turn(spin);
         progress.at(spin);
-        refresh.repaint();
         progress.repaint();
+    }
+
+    // 새로고침 · 다시 읽기: 누르면 ↻ 가 바로 돈다. 도는 중에 또 누르면 다시 읽지 않는다. 대상이 없거나 조회가 바로 끝나 읽는 중이 아니면 이
+    // 바퀴만 돌고 멈춘다
+    private void refreshClicked() {
+        if (!refreshSpin.start()) {
+            return;
+        }
+        onRefresh.run();
+        if (!screen.loading()) {
+            refreshSpin.finish();
+        }
     }
 
     // ---- 테스트용 ----
@@ -753,6 +851,17 @@ public final class ToolkitPanel {
     /** 펼친 상세의 동작 버튼 중 툴팁이 {@code tooltip} 인 것을 누른다. */
     void clickAction(String tooltip) {
         shownAction(tooltip).doClick();
+    }
+
+    /** 툴팁이 {@code tooltip} 인 동작 버튼의 아이콘. 그런 버튼이 없거나 글자 버튼이면 empty. */
+    Optional<ToolkitIcon> actionIcon(String tooltip) {
+        List<JButton> found = new ArrayList<>();
+        openClip.ifPresent(clip -> collectButtons(clip, tooltip, found));
+        return found.stream()
+                .findFirst()
+                .map(JButton::getIcon)
+                .filter(ToolkitIcon.class::isInstance)
+                .map(ToolkitIcon.class::cast);
     }
 
     boolean actionEnabled(String tooltip) {
@@ -831,6 +940,26 @@ public final class ToolkitPanel {
     /** 진행 표시가 도는 중인가(스피너 타이머). */
     boolean spinning() {
         return spinner.isRunning();
+    }
+
+    /** 머리줄 ↻ (테스트용). */
+    JButton refreshButton() {
+        return refresh;
+    }
+
+    /** ↻ 가 도는(애니메이션을 껐으면 강조한) 중인가. */
+    boolean refreshTurning() {
+        return refreshSpin.active();
+    }
+
+    /** ↻ 의 지금 각도(0..1 바퀴). */
+    double refreshAngle() {
+        return refreshIcon.turn();
+    }
+
+    /** ↻ 를 강조색으로 그리는가. */
+    boolean refreshHighlighted() {
+        return refreshIcon.color() == ColorToken.ACCENT;
     }
 
     // ---- 부품 ----

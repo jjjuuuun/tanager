@@ -32,13 +32,14 @@ final class ToolkitIcon implements Icon {
         REFRESH,
         OPEN_FILE,
         COPY,
+        CHECK,
         WARN,
         CHEVRON_RIGHT,
         CHEVRON_DOWN
     }
 
     private final Shape shape;
-    private final ColorToken color;
+    private ColorToken color;
     private final int size;
     // 도는 표시(읽는 중)의 각도 — REFRESH 만 쓴다
     private double turn;
@@ -64,6 +65,26 @@ final class ToolkitIcon implements Icon {
     /** 도는 표시의 각도(0..1 바퀴). */
     void turn(double fraction) {
         this.turn = fraction;
+    }
+
+    /** 지금 각도(0..1 바퀴). */
+    double turn() {
+        return turn;
+    }
+
+    /** 색 토큰을 바꾼다(애니메이션을 껐을 때 도는 대신 강조, #308). */
+    void color(ColorToken next) {
+        this.color = Objects.requireNonNull(next, "next");
+    }
+
+    /** 그리는 모양. */
+    Shape shape() {
+        return shape;
+    }
+
+    /** 지금 색 토큰. */
+    ColorToken color() {
+        return color;
     }
 
     @Override
@@ -115,10 +136,7 @@ final class ToolkitIcon implements Icon {
                     g2.draw(new Arc2D.Float(
                             pad + span * 0.2f, pad + span * 0.3f, span * 0.4f, span * 0.6f, 180, 180, Arc2D.OPEN));
                 }
-                case REFRESH -> {
-                    double start = 60 - turn * 360;
-                    g2.draw(new Arc2D.Float(pad, pad, span, span, (float) start, 280, Arc2D.OPEN));
-                }
+                case REFRESH -> refresh(g2, pad, span);
                 case OPEN_FILE -> {
                     g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.2f, span * 0.8f, span * 0.8f, 3, 3));
                     g2.draw(new Line2D.Float(pad + span * 0.45f, pad + span * 0.55f, pad + span, pad));
@@ -128,6 +146,14 @@ final class ToolkitIcon implements Icon {
                 case COPY -> {
                     g2.draw(new RoundRectangle2D.Float(pad, pad + span * 0.3f, span * 0.7f, span * 0.7f, 3, 3));
                     g2.draw(new RoundRectangle2D.Float(pad + span * 0.3f, pad, span * 0.7f, span * 0.7f, 3, 3));
+                }
+                case CHECK -> {
+                    // ✓ — 경로 복사의 복사됨 표시(#312)
+                    Path2D tick = new Path2D.Float();
+                    tick.moveTo(pad + span * 0.1f, pad + span * 0.55f);
+                    tick.lineTo(pad + span * 0.4f, pad + span * 0.85f);
+                    tick.lineTo(pad + span * 0.95f, pad + span * 0.2f);
+                    g2.draw(tick);
                 }
                 case WARN -> {
                     Path2D triangle = new Path2D.Float();
@@ -155,6 +181,29 @@ final class ToolkitIcon implements Icon {
         } finally {
             g2.dispose();
         }
+    }
+
+    // ↻(#302 의견 C — "C 모양 원호만 보여 새로고침 같지 않다"): 오른쪽에서 시계 방향으로 270° 돌아 위쪽에서 끝나는 원호 + 그 끝에서 진행 방향을
+    // 가리키는 채운 삼각 화살촉. 오른쪽 위 사분면이 비어 화살표로 읽힌다. 읽는 중에는 통째로 돈다(turn)
+    private void refresh(Graphics2D g2, float pad, float span) {
+        double end = Math.toRadians(90 - turn * 360);
+        g2.draw(new Arc2D.Float(pad, pad, span, span, (float) Math.toDegrees(end) - 90, -270, Arc2D.OPEN));
+        double radius = span / 2;
+        double cx = pad + radius;
+        double cy = pad + radius;
+        // 끝점과 시계 방향 접선(화면 좌표, y 아래)
+        double ex = cx + radius * Math.cos(end);
+        double ey = cy - radius * Math.sin(end);
+        double dx = Math.sin(end);
+        double dy = Math.cos(end);
+        double length = span * 0.42;
+        double half = span * 0.24;
+        Path2D head = new Path2D.Double();
+        head.moveTo(ex + dx * length * 0.6, ey + dy * length * 0.6);
+        head.lineTo(ex - dx * length * 0.4 - dy * half, ey - dy * length * 0.4 + dx * half);
+        head.lineTo(ex - dx * length * 0.4 + dy * half, ey - dy * length * 0.4 - dx * half);
+        head.closePath();
+        g2.fill(head);
     }
 
     @Override

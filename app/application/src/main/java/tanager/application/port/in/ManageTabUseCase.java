@@ -16,8 +16,8 @@ public interface ManageTabUseCase {
     CompletionStage<Result<Workspace, TabError>> create();
 
     /**
-     * 탭을 닫는다. 그 탭 창들의 세션을 트리에서 빼고 {@code LayoutChanged} 다음 {@code SessionsChanged} 를 낸다. 마지막 탭이면 작업 공간은 그대로
-     * 두고 {@code LastPaneClosed} 를 낸다(응답 {@link TabError.LastTab}) — 마지막 창 닫기와 같다. 실행 중 셸이 여럿일 때의 확인은 UI 몫이다.
+     * 탭을 닫는다. 그 탭 창들의 세션을 트리에서 빼고 {@code LayoutChanged} 다음 {@code SessionsChanged} 를 낸다. 마지막 탭이면 마지막 창 닫기와
+     * 같다 — 빈 화면이 되고 {@code LastPaneClosed} 를 낸다(응답 {@link TabError.LastTab}, #291).
      */
     CompletionStage<Result<Workspace, TabError>> close(TabId tab);
 

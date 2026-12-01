@@ -26,8 +26,9 @@ final class TabCommands {
     }
 
     /**
-     * 탭을 닫고 그 탭 창들의 세션을 뺀다 — 한 전이 안에서 {@code LayoutChanged} 다음 {@code SessionsChanged}. 마지막 탭이면 작업 공간은 그대로
-     * 두고 {@code LastPaneClosed} 만 낸다(마지막 창 닫기와 같다).
+     * 탭을 닫고 그 탭 창들의 세션을 뺀다 — 한 전이 안에서 {@code LayoutChanged} 다음 {@code SessionsChanged}. 마지막 탭이면 마지막 창 닫기와
+     * 같다 — 나뉘어 있어도 모든 창의 세션을 빼고 포커스 창 하나로 줄여 빈 화면이 되고 {@code LastPaneClosed} 를 낸다(#291, {@link
+     * WorkspaceChange#vacate}).
      */
     static Command<Result<Workspace, TabError>> close(TabId tab) {
         Objects.requireNonNull(tab, "tab");
@@ -35,7 +36,7 @@ final class TabCommands {
             Result<Workspace, TabError> closed = current.workspace().closeTab(tab);
             return switch (closed) {
                 case Result.Err<Workspace, TabError>(TabError.LastTab _) ->
-                    new Transition<>(current, List.of(new AppEvent.LastPaneClosed()), closed);
+                    WorkspaceChange.vacate(current, current.workspace().tab().focused(), closed);
                 case Result.Err<Workspace, TabError> _ -> new Transition<>(current, List.of(), closed);
                 case Result.Ok<Workspace, TabError>(Workspace next) -> {
                     LiveSessions sessions = current.sessions();

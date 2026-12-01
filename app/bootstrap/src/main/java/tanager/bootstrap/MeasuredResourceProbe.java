@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.out.ProbeError;
 import tanager.application.port.out.ResourceProbe;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.DiskUsage;
 import tanager.domain.monitor.HostUsage;
@@ -22,12 +23,17 @@ final class MeasuredResourceProbe implements ResourceProbe {
     }
 
     @Override
+    public OsFamily hostFamily() {
+        return delegate.hostFamily();
+    }
+
+    @Override
     public HostUsage host() {
         return delegate.host();
     }
 
     @Override
-    public Optional<DiskUsage> disk(WorkspacePath cwd) {
+    public Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
         return delegate.disk(cwd);
     }
 

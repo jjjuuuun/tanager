@@ -97,8 +97,8 @@ class WindowCaptureTest {
     @DisplayName("사이드바를 접으면 보이지 않음만 바꾸고 폭은 기억한다")
     void sidebarHiddenKeepsWidth() {
         // when
-        WindowState hidden = WindowCapture.sidebar(PLACED, false);
-        WindowState shownAgain = WindowCapture.sidebar(hidden, true);
+        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 236), SidebarSlot.View.FOLDERS);
+        WindowState shownAgain = WindowCapture.sidebar(hidden, new PanelState(true, 236), SidebarSlot.View.FOLDERS);
 
         // then
         assertThat(hidden.sidebar()).isEqualTo(new PanelState(false, 236));
@@ -108,13 +108,27 @@ class WindowCaptureTest {
     }
 
     @Test
-    @DisplayName("도구함을 접거나 폭을 바꾸면 표시 여부 · 폭 · 접은 섹션을 쓰고 나머지는 그대로다(#217)")
-    void toolkitRecordsPanelAndSections() {
+    @DisplayName("사이드바가 도구함을 보이면 sidebar 는 안 보임 · toolkit 은 보임으로 쓴다 — 스키마는 그대로, 두 폭은 기억한다(#287)")
+    void toolkitViewRecordsAsToolkitVisible() {
         // when
-        WindowState next = WindowCapture.toolkit(PLACED, new PanelState(true, 320), List.of("MEMORY"));
+        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 236), SidebarSlot.View.TOOLKIT);
+        WindowState hidden = WindowCapture.sidebar(toolkit, new PanelState(false, 236), SidebarSlot.View.TOOLKIT);
 
         // then
-        assertThat(next.toolkit()).isEqualTo(new PanelState(true, 320));
+        assertThat(toolkit.sidebar()).isEqualTo(new PanelState(false, 236));
+        assertThat(toolkit.toolkit()).isEqualTo(new PanelState(true, 300));
+        assertThat(hidden.sidebar()).isEqualTo(new PanelState(false, 236));
+        assertThat(hidden.toolkit()).isEqualTo(new PanelState(false, 300));
+    }
+
+    @Test
+    @DisplayName("도구함 섹션을 접거나 펴면 접은 섹션만 쓰고 나머지는 그대로다(#217 · #287)")
+    void toolkitRecordsSections() {
+        // when
+        WindowState next = WindowCapture.toolkit(PLACED, List.of("MEMORY"));
+
+        // then
+        assertThat(next.toolkit()).isEqualTo(PLACED.toolkit());
         assertThat(next.toolkitCollapsed()).containsExactly("MEMORY");
         assertThat(next.sidebar()).isEqualTo(PLACED.sidebar());
         assertThat(next.bounds()).isEqualTo(PLACED.bounds());
@@ -128,10 +142,25 @@ class WindowCaptureTest {
 
         // when
         WindowState moved = WindowCapture.framed(folded, new Rectangle(1, 2, 300, 200), Frame.NORMAL);
-        WindowState hidden = WindowCapture.sidebar(moved, false);
+        WindowState hidden = WindowCapture.sidebar(moved, new PanelState(false, 236), SidebarSlot.View.FOLDERS);
 
         // then
         assertThat(moved.toolkitCollapsed()).containsExactly("SKILL", "HOOK");
         assertThat(hidden.toolkitCollapsed()).containsExactly("SKILL", "HOOK");
+    }
+
+    @Test
+    @DisplayName("사이드바 폭을 끌어 바꾸면 sidebar.width 에 쓴다 - 스키마 그대로, 도구함 폭은 그대로다(#294)")
+    void sidebarRecordsWidth() {
+        // when
+        WindowState folders = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarSlot.View.FOLDERS);
+        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarSlot.View.TOOLKIT);
+        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 320), SidebarSlot.View.TOOLKIT);
+
+        // then
+        assertThat(folders.sidebar()).isEqualTo(new PanelState(true, 320));
+        assertThat(toolkit.sidebar()).isEqualTo(new PanelState(false, 320));
+        assertThat(toolkit.toolkit()).isEqualTo(new PanelState(true, 300));
+        assertThat(hidden.sidebar()).isEqualTo(new PanelState(false, 320));
     }
 }

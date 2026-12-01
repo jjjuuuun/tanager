@@ -36,9 +36,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.domain.toolkit.ToolkitView;
+import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitController.ToolkitScreen;
@@ -81,7 +83,9 @@ class ToolkitTargetLeakTest {
         onEdt(() -> {
             previous = UIManager.getLookAndFeel();
             UIManager.setLookAndFeel(new SoftDarkLaf());
-            panel = new ToolkitPanel(query, () -> ON, Set.of(), CLOCK, ZoneId.of("Asia/Seoul"));
+            // 상세의 경로 복사 ✓ 표시(#312)도 같은 손 타이머로 — 대상이 바뀐 뒤에 끝나는 표시까지 지나가게
+            panel = new ToolkitPanel(query, () -> ON, Set.of(), CLOCK, ZoneId.of("Asia/Seoul"), delay);
+            panel.actions(new CopyOnly());
             controller = new ToolkitController(query, ui, delay, panel::show);
             return null;
         });
@@ -116,11 +120,17 @@ class ToolkitTargetLeakTest {
         }
         assertThat(late).as("마지막 대상은 늦게 오지 않는다").isEmpty();
 
-        // then — 남은 일
+        // then — 남은 일. 마지막 대상에서 누른 경로 복사 ✓ 가 돌아올 때까지 지난다
+        onEdt(() -> {
+            delay.advance(ToolkitPanel.COPIED_FOR);
+            return null;
+        });
         assertThat(query.pendingCount()).as("진행 중 조회").isZero();
         assertThat(onEdt(ui::size)).as("EDT 에 돌아올 응답").isZero();
         assertThat(delay.pending()).as("진행 표시 타이머").isZero();
         assertThat(onEdt(panel::spinning)).as("도는 진행 표시").isFalse();
+        // 새로고침 아이콘은 진행 표시가 돌던 바퀴를 마저 돌고 멈춘다(#308) — 한 바퀴(600ms) 안에
+        await().atMost(Duration.ofSeconds(5)).until(() -> !onEdt(panel::refreshTurning));
         ToolkitScreen screen = onEdt(controller::current);
         assertThat(screen.target()).contains(last);
         assertThat(screen.view().map(ToolkitView::path)).contains(last);
@@ -141,7 +151,7 @@ class ToolkitTargetLeakTest {
 
     /**
      * {@code view} 의 경로로 바꾸고 {@code answer} 대로 응답한다. 지난 대상의 늦은 응답({@code late})은 바꾼 뒤에 준다. 이 대상의 도구함이
-     * 보이면 첫 항목을 펼친다. {@link Answer#LATE} 면 아직 주지 않은 응답을 돌려준다(다음 호출이 {@code late} 로 받는다).
+     * 보이면 첫 항목을 펼치고 경로 복사를 누른다(✓ 표시는 다음 대상으로 바뀐 뒤에 끝난다). {@link Answer#LATE} 면 아직 주지 않은 응답을 돌려준다(다음 호출이 {@code late} 로 받는다).
      */
     private Optional<ToolkitView> switchTo(ToolkitView view, Answer answer, Optional<ToolkitView> late) {
         WorkspacePath target = view.path();
@@ -166,6 +176,7 @@ class ToolkitTargetLeakTest {
             delay.advance(PAST_PROGRESS);
             if (controller.current().view().equals(Optional.of(view))) {
                 panel.clickItem(view.items().getFirst());
+                panel.clickAction(Msg.TOOLKIT_ACTION_COPY.text());
             }
             return answer == Answer.LATE ? Optional.of(view) : Optional.<ToolkitView>empty();
         });
@@ -297,5 +308,22 @@ class ToolkitTargetLeakTest {
         int size() {
             return tasks.size();
         }
+    }
+
+    /** 경로 복사만 켠 동작(클립보드 없이). */
+    private static final class CopyOnly implements ToolkitActions {
+        @Override
+        public boolean canType(ToolkitItem item) {
+            return false;
+        }
+
+        @Override
+        public void typeIntoTerminal(ToolkitItem item) {}
+
+        @Override
+        public void openFile(ToolkitItem item) {}
+
+        @Override
+        public void copyPath(ToolkitItem item) {}
     }
 }

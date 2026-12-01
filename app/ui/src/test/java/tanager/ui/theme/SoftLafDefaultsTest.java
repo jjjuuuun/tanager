@@ -154,6 +154,18 @@ class SoftLafDefaultsTest {
 
     @ParameterizedTest
     @EnumSource(SoftTheme.class)
+    @DisplayName("새로고침 한 바퀴 토큰은 약 600ms 다(#308)")
+    void spinTurnInRange(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+
+        // then
+        assertThat(d.get("Tanager.motion.spin")).isInstanceOf(Integer.class);
+        assertThat(d.getInt("Tanager.motion.spin")).isBetween(500, 700);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
     @DisplayName("스크롤바는 소프트 스크롤바 UI 를 쓴다(#63)")
     void scrollBarUsesSoftUi(SoftTheme theme) {
         assertThat(defaults(theme).getString("ScrollBarUI")).isEqualTo(SoftScrollBarUI.class.getName());
@@ -205,6 +217,25 @@ class SoftLafDefaultsTest {
         // then
         ColorToken expected = theme == SoftTheme.DARK ? ColorToken.SIDEBAR : ColorToken.WINDOW;
         assertThat(rgb(d.getColor("Tanager.tabRow.background"))).isEqualTo(t.get(expected));
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
+    @DisplayName("상태줄 묶음 구분선 색은 상태줄 바탕 위 대비 3 이상으로 border 보다 진하고 보조 글자보다는 옅다(#295)")
+    void statusDividerStandsOut(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+        ThemeTokens t = theme.load().tokens();
+        Rgb header = t.get(ColorToken.HEADER);
+
+        // when
+        double line = Contrast.ratio(rgb(d.getColor("Tanager.status.divider")), header);
+
+        // then
+        assertThat(line)
+                .isGreaterThanOrEqualTo(3.0)
+                .isGreaterThan(Contrast.ratio(t.get(ColorToken.BORDER), header))
+                .isLessThan(Contrast.ratio(t.get(ColorToken.MUTED), header));
     }
 
     @ParameterizedTest

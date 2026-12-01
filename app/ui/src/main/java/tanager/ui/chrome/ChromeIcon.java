@@ -5,10 +5,10 @@ import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
-import java.awt.geom.Rectangle2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Objects;
 import javax.swing.AbstractButton;
@@ -18,32 +18,27 @@ import tanager.ui.theme.ThemeColors;
 
 /**
  * 창 구성 A 의 아이콘(#273, ADR-0006 개정 공통 규칙 "아이콘 (16px 선 1.5)"). 글꼴 · 이모지에 기대지 않게 Java2D 로 그린다({@code HeaderIcon}
- * · {@code ToolkitIcon} 과 같은 방식). 색은 테마 토큰 — 버튼이 눌린(켜진) 상태거나 마우스를 올리면 {@code text}, 아니면 {@code muted}. 패널 토글은
- * 켜지면 패널 쪽을 채운다.
+ * · {@code ToolkitIcon} 과 같은 방식). 색은 테마 토큰 — 버튼이 눌린(켜진) 상태거나 마우스를 올리면 {@code text}, 아니면 {@code muted}.
  */
 public final class ChromeIcon implements Icon {
     private static final float STROKE = 1.5f;
 
     /** 모양. */
     public enum Shape {
-        /** ◧ 왼쪽 패널. */
-        PANEL_LEFT,
-        /** ◨ 오른쪽 패널. */
-        PANEL_RIGHT,
         /** 작업 폴더(레일). */
         FOLDERS,
         /** 도구함(레일). */
         TOOLKIT,
-        /** ⚙ 설정. */
-        GEAR,
+        /** 해 — 라이트 테마(레일 테마 버튼, #302). */
+        SUN,
+        /** 달 — 다크 테마(레일 테마 버튼, #302). */
+        MOON,
         /** ⋯ 더 보기. */
         MORE,
         /** ▾ 목록 열기. */
         CHEVRON_DOWN,
         /** « 왼쪽으로 접기. */
-        COLLAPSE_LEFT,
-        /** » 오른쪽으로 접기. */
-        COLLAPSE_RIGHT
+        COLLAPSE_LEFT
     }
 
     private final Shape shape;
@@ -58,7 +53,6 @@ public final class ChromeIcon implements Icon {
     public void paintIcon(Component c, Graphics g, int x, int y) {
         boolean hot = c instanceof AbstractButton button
                 && (button.isSelected() || button.getModel().isRollover());
-        boolean on = c instanceof AbstractButton button && button.isSelected();
         Graphics2D g2 = (Graphics2D) g.create();
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
@@ -67,17 +61,15 @@ public final class ChromeIcon implements Icon {
             g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.translate(x, y);
             g2.scale(size / 16.0, size / 16.0);
-            paint(g2, on);
+            paint(g2);
         } finally {
             g2.dispose();
         }
     }
 
     // 16×16 좌표에서 그린다
-    private void paint(Graphics2D g, boolean on) {
+    private void paint(Graphics2D g) {
         switch (shape) {
-            case PANEL_LEFT -> panel(g, on, true);
-            case PANEL_RIGHT -> panel(g, on, false);
             case FOLDERS -> {
                 Path2D folder = new Path2D.Float();
                 folder.moveTo(2, 4);
@@ -96,16 +88,22 @@ public final class ChromeIcon implements Icon {
                 g.draw(new Line2D.Float(10, 3.5f, 10, 5.5f));
                 g.draw(new Line2D.Float(2, 9, 14, 9));
             }
-            case GEAR -> {
-                g.draw(new Ellipse2D.Float(5.5f, 5.5f, 5, 5));
+            case SUN -> {
+                g.draw(new Ellipse2D.Float(5, 5, 6, 6));
                 for (int i = 0; i < 8; i++) {
                     double angle = Math.PI / 4 * i;
-                    float cx = 8 + (float) (Math.cos(angle) * 4.5);
-                    float cy = 8 + (float) (Math.sin(angle) * 4.5);
-                    float ox = 8 + (float) (Math.cos(angle) * 6.5);
-                    float oy = 8 + (float) (Math.sin(angle) * 6.5);
+                    float cx = 8 + (float) (Math.cos(angle) * 5);
+                    float cy = 8 + (float) (Math.sin(angle) * 5);
+                    float ox = 8 + (float) (Math.cos(angle) * 6.8);
+                    float oy = 8 + (float) (Math.sin(angle) * 6.8);
                     g.draw(new Line2D.Float(cx, cy, ox, oy));
                 }
+            }
+            case MOON -> {
+                // 초승달: 큰 원에서 오른쪽 위로 비킨 원을 뺀 모양
+                Area moon = new Area(new Ellipse2D.Float(2.5f, 2.5f, 11, 11));
+                moon.subtract(new Area(new Ellipse2D.Float(6, 0.5f, 10, 10)));
+                g.draw(moon);
             }
             case MORE -> {
                 for (int i = 0; i < 3; i++) {
@@ -120,19 +118,6 @@ public final class ChromeIcon implements Icon {
                 chevron(g, 8.5f, -1);
                 chevron(g, 12.5f, -1);
             }
-            case COLLAPSE_RIGHT -> {
-                chevron(g, 3.5f, 1);
-                chevron(g, 7.5f, 1);
-            }
-        }
-    }
-
-    private static void panel(Graphics2D g, boolean on, boolean left) {
-        g.draw(new RoundRectangle2D.Float(2, 3, 12, 10, 3, 3));
-        float edge = left ? 6.5f : 9.5f;
-        g.draw(new Line2D.Float(edge, 3, edge, 13));
-        if (on) {
-            g.fill(left ? new Rectangle2D.Float(2.5f, 3.5f, 4, 9) : new Rectangle2D.Float(9.5f, 3.5f, 4, 9));
         }
     }
 
@@ -141,6 +126,11 @@ public final class ChromeIcon implements Icon {
         float tip = x + 3 * direction;
         g.draw(new Line2D.Float(direction > 0 ? x : x, 4.5f, tip, 8));
         g.draw(new Line2D.Float(tip, 8, x, 11.5f));
+    }
+
+    /** 그리는 모양. */
+    public Shape shape() {
+        return shape;
     }
 
     @Override

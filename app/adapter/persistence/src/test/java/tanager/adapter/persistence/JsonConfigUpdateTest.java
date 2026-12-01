@@ -22,6 +22,7 @@ import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.ThemeMode;
+import tanager.application.port.out.UiLanguage;
 import tanager.domain.session.ProfileId;
 import tanager.domain.shared.Result;
 
@@ -79,6 +80,22 @@ class JsonConfigUpdateTest {
         // then
         assertThat(read()).isEqualTo(COMMENTED.replace("\"light\"", "\"dark\""));
         assertThat(updated.value().orElseThrow().config().appearance().theme()).isEqualTo(ThemeMode.DARK);
+    }
+
+    @Test
+    @DisplayName("설정 창에서 언어를 한국어로 고르면 appearance 안에 language 가 들어가고 주석은 그대로다(#302)")
+    void writesLanguage() throws IOException {
+        // given
+        write(COMMENTED);
+
+        // when
+        Result<LoadedConfig, ConfigError> updated =
+                repository().update(set(ConfigPath.of("appearance", "language"), new JsonValue.Text("KO")));
+
+        // then
+        assertThat(read()).contains("// 낮에는 밝게", "// 내 설정 — 손으로 고친다", "\"language\": \"KO\"");
+        assertThat(updated.value().orElseThrow().config().appearance().language())
+                .isEqualTo(UiLanguage.KO);
     }
 
     @Test

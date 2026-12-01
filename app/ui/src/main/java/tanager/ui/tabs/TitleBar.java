@@ -23,12 +23,13 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
 /**
- * 제목 표시줄 한 줄(#273, ADR-0006 개정 창 구성 A): 로고 칸 {@value #LOGO_SLOT} → 메뉴 단어 → (창 가운데) 찾기 상자 → 패널 토글 → 창 버튼 앞
- * {@value #CAPTION_GAP}. 탭은 터미널 영역 위 탭 줄로 내려갔고, "Tanager" 글자는 OS 창 제목(작업 표시줄 · Alt+Tab)에만 남는다. FlatLaf 창
- * 장식이 이 메뉴 막대를 제목 표시줄 안에 끼우고, 가로 글루가 있어 막대를 창 버튼까지 늘린다.
+ * 제목 표시줄 한 줄(#273, ADR-0006 개정 창 구성 A · #287): 로고 칸 {@value #LOGO_SLOT} → 메뉴 단어 → (창 가운데) 찾기 상자 → 창 버튼 앞
+ * {@value #CAPTION_GAP}. 탭은 터미널 영역 위 탭 줄로 내려갔고, 패널 토글은 없앴다(레일이 사이드바 화면을 바꾼다). "Tanager" 글자는 OS 창
+ * 제목(작업 표시줄 · Alt+Tab)에만 남는다({@link #hideWindowTitle}). FlatLaf 창 장식이 이 메뉴 막대를 제목 표시줄 안에 끼우고, 가로 글루가 있어
+ * 막대를 창 버튼까지 늘린다.
  *
- * <p>찾기 상자는 창 가운데에 둔다. 메뉴가 밀고 들어오면 오른쪽으로 비켜나고, 토글 앞 {@value #SEARCH_GAP} 은 늘 남긴다. 빈 곳은 모두 창을 끄는
- * 제목 표시줄이다. EDT 에서만 만진다.
+ * <p>찾기 상자는 창 가운데에 둔다. 메뉴가 밀고 들어오면 오른쪽으로 비켜나고, 창 버튼 앞 끌 곳 {@value #SEARCH_GAP} 은 늘 남긴다. 빈 곳은 모두 창을
+ * 끄는 제목 표시줄이다. EDT 에서만 만진다.
  */
 public final class TitleBar {
     /** 제목 표시줄 높이. */
@@ -37,7 +38,7 @@ public final class TitleBar {
     static final int LOGO_SLOT = TitleBarLogo.SLOT_WIDTH;
     /** 찾기 상자 양옆에 늘 비워 두는 끌 곳. */
     static final int SEARCH_GAP = 8;
-    /** 패널 토글과 창 버튼 사이. */
+    /** 창 버튼 앞 빈칸. */
     static final int CAPTION_GAP = 8;
     /** 메뉴 칸 높이. */
     static final int MENU_HEIGHT = 28;
@@ -49,22 +50,29 @@ public final class TitleBar {
         }
     }
 
-    /** 메뉴 · 찾기 · 토글의 자리. */
-    record Placement(Span menus, Span search, Span toggles) {}
+    /** 메뉴 · 찾기의 자리. */
+    record Placement(Span menus, Span search) {}
 
     private final List<JComponent> menus;
     private final TitleSearch search;
-    private final JComponent toggles;
     private final JComponent logo = logo();
     private final JComponent beforeSearch = glue();
     private final JComponent afterSearch = glue();
     private final JComponent reserve = captionSpace(CAPTION_GAP);
 
     /** @param menus 메뉴 단어(왼쪽부터) */
-    public TitleBar(List<JComponent> menus, TitleSearch search, JComponent toggles) {
+    public TitleBar(List<JComponent> menus, TitleSearch search) {
         this.menus = List.copyOf(menus);
         this.search = Objects.requireNonNull(search, "search");
-        this.toggles = Objects.requireNonNull(toggles, "toggles");
+    }
+
+    /**
+     * FlatLaf 제목 표시줄이 창 제목을 그리지 않게 한다(#287). 그리면 메뉴 막대의 빈 글루 자리(찾기 상자가 돋보기로 줄면 더 넓다)에 "Tanager" 가
+     * 보인다. 창 제목 자체는 작업 표시줄 · Alt+Tab 용으로 남는다.
+     */
+    public static void hideWindowTitle(JRootPane root) {
+        Objects.requireNonNull(root, "root");
+        root.putClientProperty(FlatClientProperties.TITLE_BAR_SHOW_TITLE, false);
     }
 
     /** 창의 메뉴 막대로 놓을 제목 표시줄. 한 번 부른다. */
@@ -80,7 +88,6 @@ public final class TitleBar {
         bar.add(beforeSearch);
         bar.add(search.component());
         bar.add(afterSearch);
-        bar.add(toggles);
         bar.add(reserve);
         return bar;
     }
@@ -95,13 +102,12 @@ public final class TitleBar {
      *
      * @param center 창 가운데(막대 좌표)
      */
-    static Placement place(int width, int center, int menusWidth, int searchWidth, int togglesWidth) {
+    static Placement place(int width, int center, int menusWidth, int searchWidth) {
         Span menuSpan = new Span(LOGO_SLOT, menusWidth);
-        Span toggleSpan = new Span(width - CAPTION_GAP - togglesWidth, togglesWidth);
-        int searchMax = toggleSpan.x() - SEARCH_GAP - searchWidth;
-        // 가운데가 먼저, 그다음 토글 앞 끌 곳, 마지막으로 메뉴 끝 + 끌 곳(가장 강하다)
+        int searchMax = width - CAPTION_GAP - SEARCH_GAP - searchWidth;
+        // 가운데가 먼저, 그다음 창 버튼 앞 끌 곳, 마지막으로 메뉴 끝 + 끌 곳(가장 강하다)
         int searchX = Math.max(menuSpan.end() + SEARCH_GAP, Math.min(center - searchWidth / 2, searchMax));
-        return new Placement(menuSpan, new Span(searchX, searchWidth), toggleSpan);
+        return new Placement(menuSpan, new Span(searchX, searchWidth));
     }
 
     // 로고 칸도 빈칸처럼 창을 끌 수 있다
@@ -148,7 +154,6 @@ public final class TitleBar {
                     + SEARCH_GAP
                     + search.component().getPreferredSize().width
                     + SEARCH_GAP
-                    + toggles.getPreferredSize().width
                     + CAPTION_GAP;
             Insets in = parent.getInsets();
             return new Dimension(width + in.left + in.right, HEIGHT + in.top + in.bottom);
@@ -165,9 +170,8 @@ public final class TitleBar {
             search.fit(Optional.ofNullable(SwingUtilities.getWindowAncestor(parent))
                     .map(Window::getWidth)
                     .orElse(width));
-            Dimension toggleSize = toggles.getPreferredSize();
             Placement at = place(
-                    width, center(parent), menusWidth(), search.component().getPreferredSize().width, toggleSize.width);
+                    width, center(parent), menusWidth(), search.component().getPreferredSize().width);
             logo.setBounds(0, 0, LOGO_SLOT, HEIGHT);
             int x = at.menus().x();
             int menuY = (HEIGHT - MENU_HEIGHT) / 2;
@@ -184,14 +188,9 @@ public final class TitleBar {
                             (HEIGHT - TitleSearch.HEIGHT) / 2,
                             at.search().width(),
                             TitleSearch.HEIGHT);
-            afterSearch.setBounds(
-                    at.search().end(), 0, at.toggles().x() - at.search().end(), HEIGHT);
-            toggles.setBounds(
-                    at.toggles().x(),
-                    (HEIGHT - toggleSize.height) / 2,
-                    at.toggles().width(),
-                    toggleSize.height);
-            reserve.setBounds(at.toggles().end(), 0, CAPTION_GAP, HEIGHT);
+            int reserveX = width - CAPTION_GAP;
+            afterSearch.setBounds(at.search().end(), 0, reserveX - at.search().end(), HEIGHT);
+            reserve.setBounds(reserveX, 0, CAPTION_GAP, HEIGHT);
         }
 
         // 막대는 창 왼쪽(아이콘 칸)에서 조금 떨어져 시작한다 — 창 가운데를 막대 좌표로 바꾼다

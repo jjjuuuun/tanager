@@ -4,12 +4,15 @@ import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedSet;
+import java.util.TreeSet;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
@@ -28,6 +31,7 @@ import tanager.application.port.out.SystemTools;
 import tanager.application.port.out.UiDispatcher;
 import tanager.application.state.AppState;
 import tanager.application.state.StateActor;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.CpuWindow;
@@ -47,8 +51,10 @@ import tanager.domain.shared.Result;
  * — 앞 표본이 끝난 뒤에 다음 주기를 예약하므로 수집이 겹치지 않는다. 결과는 저장 상태가 아니라 StateActor 를 거치지 않고, 포커스 창 · 세션 ·
  * 설정은 {@link StateActor#snapshot()} 과 {@code SettingsChanged} 로만 읽는다.
  *
- * <p>WSL 은 포커스 창이 WSL 이고 그 배포판에 실행 중인 세션이 있을 때만, {@value #WSL_GAP_SECONDS}초 이상 간격으로 잰다 — 세션이 없을 때
- * wsl.exe 를 부르면 멈춘 VM 이 깨어난다(FR-MON-02 · NFR-10 · R9). 그 사이 주기는 마지막 결과(값 또는 실패 이유)를 쓴다.
+ * <p>WSL 은 실행 중인 WSL 세션이 하나라도 있을 때만, {@value #WSL_GAP_SECONDS}초 이상 간격으로 잰다 — 세션이 없을 때 wsl.exe 를 부르면
+ * 멈춘 VM 이 깨어난다(FR-MON-02 · NFR-10 · R9). 그 사이 주기는 마지막 결과(값 또는 실패 이유)를 쓰고 보고에 새로 잰 값이 아니라고 적는다
+ * ({@link ResourceReport#wslFresh()}). 잴 배포판은 포커스 창의 배포판, 포커스 창이
+ * WSL 이 아니면 마지막으로 포커스한 배포판, 그것도 없으면 이름 순 첫 배포판이다 — 상태줄의 WSL 줄은 WSL 창이 열려 있는 동안 보인다(#286).
  *
  * <p>상태는 모두 {@link #monitor} 로 지킨다. 구독 · 항목 토글(EDT) · 설정 이벤트(actor 스레드) · 예약(스케줄러 스레드) · 표본(I/O 스레드)이
  * 함께 만진다. 출력 포트의 일정을 조율하는 가변 상태라 규칙 8 의 예외로 application 에 둔다(ADR-0013, {@link HistorySaver} 와 같다).
@@ -82,9 +88,11 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
     private CpuWindow window = CpuWindow.empty();
     private Optional<Instant> lastWslAttempt = Optional.empty();
     private Optional<WslResult> lastWsl = Optional.empty();
+    private Optional<String> lastFocusedDistro = Optional.empty();
 
-    /** 판정 전의 표본 하나. */
-    private record Measured(ResourceSample sample, Set<MonitorItem> items, Optional<ProbeError> wslUnavailable) {}
+    /** 판정 전의 표본 하나. {@code wslFresh} 는 WSL 을 이번 주기에 새로 쟀는가. */
+    private record Measured(
+            ResourceSample sample, Set<MonitorItem> items, Optional<ProbeError> wslUnavailable, boolean wslFresh) {}
 
     /** 배포판 하나의 마지막 WSL 결과. */
     private record WslResult(String distro, Result<WslUsage, ProbeError> result) {}
@@ -93,6 +101,7 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
     private record Plan(
             Instant at,
             Set<MonitorItem> items,
+            boolean measureDisk,
             Optional<WorkspacePath> diskPath,
             Optional<String> wslDistro,
             boolean queryWsl) {}
@@ -158,6 +167,11 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
                 LOG.log(Level.WARNING, "OS 도구를 열지 못했다: " + item, e);
             }
         });
+    }
+
+    @Override
+    public OsFamily hostFamily() {
+        return probe.hostFamily();
     }
 
     // actor 스레드. 설정의 항목이 바뀌었을 때만 상태줄에서 끄고 켠 것을 덮는다 — 다른 설정을 바꿨다고 되살리지 않는다
@@ -229,14 +243,21 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
                 return Optional.empty();
             }
             Set<MonitorItem> items = copy(visible);
-            Optional<WorkspacePath> diskPath = items.contains(MonitorItem.DISK) ? focus.cwd() : Optional.empty();
-            Optional<String> wslDistro = items.contains(MonitorItem.WSL) ? focus.runningDistro() : Optional.empty();
+            boolean measureDisk = items.contains(MonitorItem.DISK);
+            focus.focusedDistro().ifPresent(distro -> lastFocusedDistro = Optional.of(distro));
+            Optional<String> wslDistro = items.contains(MonitorItem.WSL) ? wslDistro(focus) : Optional.empty();
             boolean queryWsl = wslDistro.isPresent() && wslDue(now);
             if (queryWsl) {
                 lastWslAttempt = Optional.of(now);
             }
-            return Optional.of(new Plan(now, items, diskPath, wslDistro, queryWsl));
+            return Optional.of(new Plan(now, items, measureDisk, focus.cwd(), wslDistro, queryWsl));
         }
+    }
+
+    // monitor 안. 포커스 창 → 마지막으로 포커스한 → 이름 순 첫 배포판. 모두 실행 중인 세션이 있는 배포판만
+    private Optional<String> wslDistro(Focus focus) {
+        Optional<String> remembered = lastFocusedDistro.filter(focus.runningDistros()::contains);
+        return remembered.or(() -> focus.runningDistros().stream().findFirst());
     }
 
     // monitor 안. 마지막 시도에서 WSL_GAP 이 지났는가(배포판과 상관없이 wsl.exe 호출 전체에 건다)
@@ -250,23 +271,31 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
      * 포커스 창에서 읽는 것(순수).
      *
      * @param cwd 포커스 창 셸의 알려진 경로. 세션이 없거나(아직 안 뜸) 홈이면 비어 있다
-     * @param runningDistro 포커스 창이 WSL 이고 그 배포판에 Running 세션이 하나라도 있을 때의 배포판 — 포커스 창이 끝났어도 같은 배포판의
+     * @param focusedDistro 포커스 창이 WSL 이고 그 배포판에 Running 세션이 하나라도 있을 때의 배포판 — 포커스 창이 끝났어도 같은 배포판의
      *     다른 창이 돌면 VM 은 깨어 있다
+     * @param runningDistros Running 세션이 하나라도 있는 WSL 배포판(이름 순)
      */
-    private record Focus(Optional<WorkspacePath> cwd, Optional<String> runningDistro) {
+    private record Focus(
+            Optional<WorkspacePath> cwd, Optional<String> focusedDistro, SortedSet<String> runningDistros) {
         static Focus of(AppState snapshot) {
             Map<PaneId, LiveSession> byPane = snapshot.sessions().byPane();
             Optional<LiveSession> focused =
                     Optional.ofNullable(byPane.get(snapshot.workspace().tab().focused()));
+            SortedSet<String> running = new TreeSet<>();
+            for (LiveSession live : byPane.values()) {
+                if (live.session().state() instanceof SessionState.Running
+                        && live.session().profile().env() instanceof ShellEnvironment.Wsl(String name)) {
+                    running.add(name);
+                }
+            }
             Optional<String> distro =
                     focused.flatMap(live -> live.session().profile().env() instanceof ShellEnvironment.Wsl(String name)
                             ? Optional.of(name)
                             : Optional.empty());
-            boolean running = distro.isPresent()
-                    && byPane.values().stream()
-                            .anyMatch(live -> live.session().state() instanceof SessionState.Running
-                                    && live.session().profile().env().equals(new ShellEnvironment.Wsl(distro.get())));
-            return new Focus(focused.flatMap(live -> live.session().knownCwd()), distro.filter(_ -> running));
+            return new Focus(
+                    focused.flatMap(live -> live.session().knownCwd()),
+                    distro.filter(running::contains),
+                    Collections.unmodifiableSortedSet(running));
         }
     }
 
@@ -279,15 +308,16 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
             LOG.log(Level.WARNING, "호스트 리소스를 재지 못했다 — 이 주기는 건너뛴다", e);
             return Optional.empty();
         }
-        Optional<DiskUsage> disk = plan.diskPath().flatMap(this::disk);
+        Optional<DiskUsage> disk = plan.measureDisk() ? disk(plan.diskPath()) : Optional.empty();
         Optional<Result<WslUsage, ProbeError>> wsl = wsl(plan);
         Optional<WslUsage> wslUsage = wsl.flatMap(Result::value);
         Optional<ProbeError> wslError = wsl.flatMap(Result::error);
         ResourceSample sample = ResourceSample.of(plan.at(), host, disk, wslUsage);
-        return Optional.of(new Measured(sample, plan.items(), wslError));
+        return Optional.of(new Measured(sample, plan.items(), wslError, plan.queryWsl()));
     }
 
-    private Optional<DiskUsage> disk(WorkspacePath cwd) {
+    // 포커스 창이 없거나 경로를 몰라도 부른다 — 어느 디스크를 잴지는 probe 가 정한다(#290)
+    private Optional<DiskUsage> disk(Optional<WorkspacePath> cwd) {
         try {
             return probe.disk(cwd);
         } catch (RuntimeException e) {
@@ -327,7 +357,13 @@ public final class ResourceWatcher implements WatchResourcesUseCase {
         Thresholds thresholds = thresholds();
         window = window.push(measured.sample().cpuLoad(), thresholds.cpuSamplesNeeded(interval));
         ResourceLevels levels = ResourceLevels.of(measured.sample(), window, thresholds, interval);
-        return new ResourceReport(measured.sample(), levels, measured.items(), measured.wslUnavailable());
+        return new ResourceReport(
+                measured.sample(),
+                levels,
+                measured.items(),
+                measured.wslUnavailable(),
+                thresholds,
+                measured.wslFresh());
     }
 
     private void deliver(ResourceReport report) {

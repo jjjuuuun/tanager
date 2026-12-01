@@ -5,15 +5,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.swing.JPanel;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.workspace.PanelState;
+import tanager.domain.workspace.WindowState;
 import tanager.ui.motion.Motion;
 
-/** 사이드바 자리(#152). 화면 없이 배치만 본다. 전환 진행은 AnimatorTest 가 본다. */
+/** 사이드바 자리(#152 · #287). 화면 없이 배치만 본다. 전환 진행은 AnimatorTest 가 본다. */
 class SidebarSlotTest {
     private static final int WIDTH = 240;
     private static final Motion OFF = new Motion(Duration.ofMillis(180), false);
@@ -23,6 +26,19 @@ class SidebarSlotTest {
         JPanel sidebar = new JPanel();
         sidebar.setPreferredSize(new Dimension(WIDTH, 0));
         return sidebar;
+    }
+
+    // 작업 폴더 화면으로, 사이드바의 지금 선호 너비로 보이는 자리
+    private static SidebarSlot slot(JPanel sidebar, Supplier<Motion> motion) {
+        return slot(sidebar, motion, new PanelState(true, sidebar.getPreferredSize().width));
+    }
+
+    private static SidebarSlot slot(JPanel sidebar, Supplier<Motion> motion, PanelState state) {
+        return new SidebarSlot(sidebar, new JPanel(), motion, state, SidebarSlot.View.FOLDERS);
+    }
+
+    private static WindowState saved(boolean folders, boolean toolkit) {
+        return new WindowState(Optional.empty(), false, new PanelState(folders, 250), new PanelState(toolkit, 300));
     }
 
     private static void onEdt(Runnable action) throws Exception {
@@ -35,7 +51,7 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             JPanel sidebar = sidebar();
-            SidebarSlot slot = new SidebarSlot(sidebar, () -> OFF);
+            SidebarSlot slot = slot(sidebar, () -> OFF);
 
             // when
             slot.component().setSize(WIDTH, 100);
@@ -54,7 +70,7 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             JPanel sidebar = sidebar();
-            SidebarSlot slot = new SidebarSlot(sidebar, () -> OFF);
+            SidebarSlot slot = slot(sidebar, () -> OFF);
             slot.component().setSize(WIDTH, 100);
 
             // when
@@ -71,7 +87,7 @@ class SidebarSlotTest {
     void hideInstantly() throws Exception {
         onEdt(() -> {
             // given
-            SidebarSlot slot = new SidebarSlot(sidebar(), () -> OFF);
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
 
             // when
             slot.hide();
@@ -88,7 +104,7 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             JPanel sidebar = sidebar();
-            SidebarSlot slot = new SidebarSlot(sidebar, () -> OFF);
+            SidebarSlot slot = slot(sidebar, () -> OFF);
             slot.hide();
 
             // when
@@ -111,7 +127,7 @@ class SidebarSlotTest {
             JPanel sidebar = sidebar();
 
             // when
-            SidebarSlot slot = new SidebarSlot(sidebar, () -> OFF, new PanelState(false, 300));
+            SidebarSlot slot = slot(sidebar, () -> OFF, new PanelState(false, 300));
 
             // then
             assertThat(slot.shown()).isFalse();
@@ -126,7 +142,7 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             JPanel sidebar = sidebar();
-            SidebarSlot slot = new SidebarSlot(sidebar, () -> OFF, new PanelState(false, 300));
+            SidebarSlot slot = slot(sidebar, () -> OFF, new PanelState(false, 300));
 
             // when
             slot.show();
@@ -145,7 +161,7 @@ class SidebarSlotTest {
     void savedWidthBecomesPreferredWidth() throws Exception {
         onEdt(() -> {
             // when
-            SidebarSlot slot = new SidebarSlot(sidebar(), () -> OFF, new PanelState(true, 236));
+            SidebarSlot slot = slot(sidebar(), () -> OFF, new PanelState(true, 236));
 
             // then
             assertThat(slot.component().getPreferredSize().width).isEqualTo(236);
@@ -158,8 +174,8 @@ class SidebarSlotTest {
     void absurdWidthIsClamped() throws Exception {
         onEdt(() -> {
             // when
-            SidebarSlot narrow = new SidebarSlot(sidebar(), () -> OFF, new PanelState(true, 0));
-            SidebarSlot wide = new SidebarSlot(sidebar(), () -> OFF, new PanelState(true, 5000));
+            SidebarSlot narrow = slot(sidebar(), () -> OFF, new PanelState(true, 0));
+            SidebarSlot wide = slot(sidebar(), () -> OFF, new PanelState(true, 5000));
 
             // then
             assertThat(narrow.state().width()).isEqualTo(SidebarSlot.MIN_WIDTH);
@@ -168,16 +184,16 @@ class SidebarSlotTest {
     }
 
     @Test
-    @DisplayName("toggle 은 보이면 숨기고 숨겼으면 보인다")
-    void toggle() throws Exception {
+    @DisplayName("보이는 화면(작업 폴더)을 누르면 접고, 다시 누르면 편다")
+    void pressSameViewToggles() throws Exception {
         onEdt(() -> {
             // given
-            SidebarSlot slot = new SidebarSlot(sidebar(), () -> OFF);
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
 
             // when / then
-            slot.toggle();
+            slot.press(SidebarSlot.View.FOLDERS);
             assertThat(slot.shown()).isFalse();
-            slot.toggle();
+            slot.press(SidebarSlot.View.FOLDERS);
             assertThat(slot.shown()).isTrue();
         });
     }
@@ -188,7 +204,7 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             AtomicReference<Motion> live = new AtomicReference<>(ON);
-            SidebarSlot slot = new SidebarSlot(sidebar(), live::get);
+            SidebarSlot slot = slot(sidebar(), live::get);
 
             // when
             live.set(OFF);
@@ -196,6 +212,156 @@ class SidebarSlotTest {
 
             // then
             assertThat(slot.component().isVisible()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("작업 폴더를 보이는 중 도구함을 누르면 같은 자리 · 같은 폭에 도구함이 보이고, 한 번 더 누르면 접힌다(#287)")
+    void pressSwitchesThenCollapses() throws Exception {
+        onEdt(() -> {
+            // given
+            JPanel folders = sidebar();
+            JPanel toolkit = new JPanel();
+            SidebarSlot slot =
+                    new SidebarSlot(folders, toolkit, () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.FOLDERS);
+
+            // when
+            slot.press(SidebarSlot.View.TOOLKIT);
+            slot.component().setSize(WIDTH, 100);
+            slot.component().doLayout();
+
+            // then
+            assertThat(slot.shown()).isTrue();
+            assertThat(slot.view()).isEqualTo(SidebarSlot.View.TOOLKIT);
+            assertThat(slot.showing(SidebarSlot.View.TOOLKIT)).isTrue();
+            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isFalse();
+            assertThat(toolkit.isVisible()).isTrue();
+            assertThat(folders.isVisible()).isFalse();
+            assertThat(toolkit.getBounds()).isEqualTo(new Rectangle(0, 0, WIDTH, 100));
+            assertThat(slot.component().getPreferredSize().width).isEqualTo(WIDTH);
+
+            // when - 보이는 화면의 버튼을 다시 누른다
+            slot.press(SidebarSlot.View.TOOLKIT);
+
+            // then
+            assertThat(slot.shown()).isFalse();
+            assertThat(slot.component().isVisible()).isFalse();
+            assertThat(slot.showing(SidebarSlot.View.TOOLKIT)).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("접혀 있을 때 작업 폴더를 누르면 작업 폴더 화면으로 펼친다 - 마지막 화면이 도구함이었어도(#287)")
+    void pressOpensCollapsed() throws Exception {
+        onEdt(() -> {
+            // given
+            JPanel folders = sidebar();
+            JPanel toolkit = new JPanel();
+            SidebarSlot slot = new SidebarSlot(
+                    folders, toolkit, () -> OFF, new PanelState(false, WIDTH), SidebarSlot.View.TOOLKIT);
+
+            // when
+            slot.press(SidebarSlot.View.FOLDERS);
+
+            // then
+            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(slot.component().isVisible()).isTrue();
+            assertThat(folders.isVisible()).isTrue();
+            assertThat(toolkit.isVisible()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("open 은 접혀 있거나 다른 화면이어도 그 화면을 보인다 - 이미 보이면 그대로다(폴더 찾기, #287)")
+    void openNeverCollapses() throws Exception {
+        onEdt(() -> {
+            // given
+            SidebarSlot slot = new SidebarSlot(
+                    sidebar(), new JPanel(), () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.TOOLKIT);
+
+            // when
+            slot.open(SidebarSlot.View.FOLDERS);
+            slot.open(SidebarSlot.View.FOLDERS);
+
+            // then
+            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isTrue();
+        });
+    }
+
+    @Test
+    @DisplayName("예전 state.json 을 스키마 그대로 읽는다: 도구함만 보였으면 도구함 화면, 둘 다면 작업 폴더, 둘 다 아니면 접힘 - 폭은 사이드바 폭(#287)")
+    void restoresFromSavedWindowState() throws Exception {
+        onEdt(() -> {
+            // when
+            SidebarSlot toolkitOnly = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(false, true));
+            SidebarSlot both = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(true, true));
+            SidebarSlot folders = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(true, false));
+            SidebarSlot none = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(false, false));
+
+            // then
+            assertThat(toolkitOnly.showing(SidebarSlot.View.TOOLKIT)).isTrue();
+            assertThat(both.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(folders.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(none.shown()).isFalse();
+            assertThat(none.view()).isEqualTo(SidebarSlot.View.FOLDERS);
+            assertThat(toolkitOnly.state()).isEqualTo(new PanelState(true, 250));
+        });
+    }
+
+    @Test
+    @DisplayName("폭을 바꾸면 저장할 폭과 선호 너비가 바뀌고, 작업 폴더 · 도구함 두 화면이 같은 폭이다(#294)")
+    void resizeAppliesToBothViews() throws Exception {
+        onEdt(() -> {
+            // given
+            JPanel folders = sidebar();
+            JPanel toolkit = new JPanel();
+            SidebarSlot slot =
+                    new SidebarSlot(folders, toolkit, () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.FOLDERS);
+
+            // when
+            boolean changed = slot.resize(320);
+            slot.press(SidebarSlot.View.TOOLKIT);
+
+            // then
+            assertThat(changed).isTrue();
+            assertThat(slot.width()).isEqualTo(320);
+            assertThat(slot.state()).isEqualTo(new PanelState(true, 320));
+            assertThat(slot.component().getPreferredSize().width).isEqualTo(320);
+            assertThat(folders.getPreferredSize().width).isEqualTo(320);
+            assertThat(toolkit.getPreferredSize().width).isEqualTo(320);
+        });
+    }
+
+    @Test
+    @DisplayName("같은 폭으로 바꾸면 아무 일도 없고, 범위 밖 폭은 160 ~ 640 으로 줄인다(#294)")
+    void resizeSameOrClamped() throws Exception {
+        onEdt(() -> {
+            // given
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
+
+            // when / then
+            assertThat(slot.resize(WIDTH)).isFalse();
+            slot.resize(10);
+            assertThat(slot.width()).isEqualTo(SidebarSlot.MIN_WIDTH);
+            slot.resize(5000);
+            assertThat(slot.width()).isEqualTo(SidebarSlot.MAX_WIDTH);
+        });
+    }
+
+    @Test
+    @DisplayName("접었다 다시 펴면 마지막으로 바꾼 폭이다(#294)")
+    void collapsedKeepsLastWidth() throws Exception {
+        onEdt(() -> {
+            // given
+            SidebarSlot slot = slot(sidebar(), () -> OFF);
+            slot.resize(300);
+
+            // when
+            slot.hide();
+            slot.show();
+
+            // then
+            assertThat(slot.state()).isEqualTo(new PanelState(true, 300));
         });
     }
 }

@@ -41,20 +41,30 @@ final class WindowCapture {
         return new WindowState(bounds, maximized, current.sidebar(), current.toolkit(), current.toolkitCollapsed());
     }
 
-    /** 사이드바를 보이거나 접었다. 폭은 기억한다. */
-    static WindowState sidebar(WindowState current, boolean visible) {
+    /**
+     * 사이드바를 보이거나 접었거나 화면 · 폭을 바꿨다. 스키마는 그대로 두고(#287) {@code sidebar.visible} = 작업 폴더를 보임, {@code
+     * toolkit.visible} = 도구함을 보임, {@code sidebar.width} = 두 화면이 같이 쓰는 사이드바 폭(#294)으로 쓴다. {@code toolkit.width} 는
+     * 그대로 둔다.
+     *
+     * @param slot 사이드바 자리의 표시 여부 · 폭({@link SidebarSlot#state()})
+     */
+    static WindowState sidebar(WindowState current, PanelState slot, SidebarSlot.View view) {
         Objects.requireNonNull(current, "current");
+        Objects.requireNonNull(slot, "slot");
+        Objects.requireNonNull(view, "view");
         return new WindowState(
                 current.bounds(),
                 current.maximized(),
-                new PanelState(visible, current.sidebar().width()),
-                current.toolkit(),
+                new PanelState(slot.visible() && view == SidebarSlot.View.FOLDERS, slot.width()),
+                new PanelState(
+                        slot.visible() && view == SidebarSlot.View.TOOLKIT,
+                        current.toolkit().width()),
                 current.toolkitCollapsed());
     }
 
-    /** 도구함을 접거나 폈거나 폭 · 접은 섹션이 바뀌었다(#217). */
-    static WindowState toolkit(WindowState current, PanelState toolkit, List<String> collapsed) {
+    /** 도구함의 접은 섹션이 바뀌었다(#217). */
+    static WindowState toolkit(WindowState current, List<String> collapsed) {
         Objects.requireNonNull(current, "current");
-        return new WindowState(current.bounds(), current.maximized(), current.sidebar(), toolkit, collapsed);
+        return current.withToolkitCollapsed(collapsed);
     }
 }

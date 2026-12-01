@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,10 +26,12 @@ import tanager.application.state.FakeClock;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
 import tanager.domain.history.HistoryPolicy;
+import tanager.domain.history.OsFamily;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.monitor.HostUsage;
+import tanager.domain.monitor.Thresholds;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -47,6 +50,10 @@ class ResourceWatcherTest {
     private static final PaneId P1 = new PaneId("p1");
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final ShellProfile UBUNTU_BASH = profile("ubuntu", ShellKind.BASH, UBUNTU, IntegrationMode.OSC7);
+    private static final PaneId P2 = new PaneId("p2");
+    private static final PaneId P3 = new PaneId("p3");
+    private static final ShellEnvironment DEBIAN = new ShellEnvironment.Wsl("Debian");
+    private static final ShellProfile DEBIAN_BASH = profile("debian", ShellKind.BASH, DEBIAN, IntegrationMode.OSC7);
     private static final ShellProfile POWERSHELL =
             profile("powershell", ShellKind.WINDOWS_POWERSHELL, new ShellEnvironment.Windows(), IntegrationMode.OSC9_9);
 
@@ -73,6 +80,10 @@ class ResourceWatcherTest {
     private void focusedRunning(ShellProfile profile, WorkspacePath cwd) {
         TerminalSession running = new TerminalSession(profile, new SessionState.Running(42, new WorkingDir.At(cwd)));
         setSessions(LiveSessions.empty().launched(P1, running));
+    }
+
+    private static TerminalSession running(ShellProfile profile, String cwd) {
+        return new TerminalSession(profile, new SessionState.Running(42, new WorkingDir.At(path(profile.env(), cwd))));
     }
 
     private void setSessions(LiveSessions sessions) {
@@ -163,6 +174,68 @@ class ResourceWatcherTest {
     }
 
     @Test
+    @DisplayName("포커스 창이 PowerShell 이어도 다른 창에 WSL 이 돌면 그 배포판을 잰다 — 상태줄 WSL 줄(#286)")
+    void wslRunningInOtherPane() {
+        // given: 포커스 p1 = PowerShell, p2 = Ubuntu
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(UBUNTU_BASH, "/home/u")));
+        subscribe();
+
+        // when
+        tick(Duration.ofSeconds(2));
+
+        // then
+        assertThat(probe.wslCalls()).containsOnly("Ubuntu");
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+    }
+
+    @Test
+    @DisplayName("WSL 창이 여럿이면 포커스한 배포판, 포커스가 WSL 밖으로 나가면 마지막으로 포커스한 배포판을 잰다(#286)")
+    void lastFocusedDistro() {
+        // given: 포커스 p1 = Ubuntu, p2 = Debian
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(UBUNTU_BASH, "/home/u"))
+                .launched(P2, running(DEBIAN_BASH, "/home/u")));
+        subscribe();
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+
+        // when: 포커스 창이 PowerShell 로 바뀜. Ubuntu 는 p3 에서 계속 돈다(이름 순이면 Debian 이 앞선다)
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(DEBIAN_BASH, "/home/u"))
+                .launched(P3, running(UBUNTU_BASH, "/home/u")));
+        tick(Duration.ofSeconds(10));
+
+        // then
+        assertThat(probe.wslCalls()).containsOnly("Ubuntu");
+        assertThat(last().sample().wsl())
+                .hasValueSatisfying(w -> assertThat(w.distro()).isEqualTo("Ubuntu"));
+    }
+
+    @Test
+    @DisplayName("WSL 창이 모두 닫히면 WSL 값이 사라지고 wsl() 을 더 부르지 않는다(#286)")
+    void wslGoneWhenAllClosed() {
+        // given
+        setSessions(LiveSessions.empty()
+                .launched(P1, running(POWERSHELL, "C:\\work"))
+                .launched(P2, running(UBUNTU_BASH, "/home/u")));
+        subscribe();
+        int calls = probe.wslCalls().size();
+
+        // when
+        setSessions(state.snapshot().sessions().exited(P2, 0));
+        tick(Duration.ofSeconds(10));
+
+        // then
+        assertThat(probe.wslCalls()).hasSize(calls);
+        assertThat(last().sample().wsl()).isEmpty();
+        assertThat(last().wslUnavailable()).isEmpty();
+    }
+
+    @Test
     @DisplayName("포커스 창이 WSL 이어도 그 세션이 끝났고 그 배포판에 도는 세션이 없으면 wsl() 을 부르지 않는다")
     void exitedWslSessionDoesNotCount() {
         // given
@@ -191,7 +264,26 @@ class ResourceWatcherTest {
         assertThat(probe.wslCalls()).hasSizeBetween(1, 2).containsOnly("Ubuntu");
         assertThat(probe.wslTimeouts()).containsOnly(Duration.ofSeconds(1));
         assertThat(reports).allSatisfy(r -> assertThat(r.sample().wsl()).isPresent());
-        assertThat(last().levels().wslMemory()).contains(UsageLevel.NORMAL);
+        assertThat(last().levels().wslMemory()).contains(UsageLevel.MODERATE);
+    }
+
+    @Test
+    @DisplayName("wsl() 을 부른 주기의 보고만 WSL 을 새로 쟀다고 알리고, 마지막 값을 다시 쓴 주기는 아니다 — 상태줄 그래프가 새 값만 쌓게")
+    void reportsWhetherWslIsFresh() {
+        // given: 주기 1초
+        settingsChanged(m -> withInterval(m, 1));
+        focusedRunning(UBUNTU_BASH, path(UBUNTU, "/home/u"));
+        subscribe();
+
+        // when: 0 · 1 · 2 · 3 · 4 · 5초
+        tick(Duration.ofSeconds(5));
+
+        // then: 0초와 5초만 새로 잰다
+        assertThat(reports)
+                .extracting(ResourceReport::wslFresh)
+                .containsExactly(true, false, false, false, false, true);
+        assertThat(reports).allSatisfy(r -> assertThat(r.sample().wsl()).isPresent());
+        assertThat(probe.wslCalls()).hasSize(2);
     }
 
     @Test
@@ -336,6 +428,16 @@ class ResourceWatcherTest {
     }
 
     @Test
+    @DisplayName("hostFamily() 는 수집기가 준 호스트 OS 계열이다 — 상태줄 호스트 태그 이름(#290)")
+    void hostFamilyFromProbe() {
+        // given
+        probe.withHostFamily(OsFamily.MACOS);
+
+        // when / then
+        assertThat(watcher.hostFamily()).isEqualTo(OsFamily.MACOS);
+    }
+
+    @Test
     @DisplayName("포커스 창 cwd 를 disk() 에 넘긴다 — WSL /mnt/d/x 도 그대로 넘기고 바꾸는 일은 probe 가 한다")
     void passesFocusedCwdToDisk() {
         // given
@@ -346,18 +448,34 @@ class ResourceWatcherTest {
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).containsExactly(mounted);
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(mounted));
     }
 
     @Test
-    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 디스크를 재지 않는다")
-    void unknownCwdHasNoDisk() {
+    @DisplayName("WSL 홈에 포커스해도 disk() 를 불러 디스크 항목이 남는다 — 어느 드라이브로 잴지는 probe 가 정한다(#290)")
+    void wslHomeStillHasDisk() {
+        // given
+        WorkspacePath home = path(UBUNTU, "/home/u");
+        focusedRunning(UBUNTU_BASH, home);
+
         // when
         subscribe();
 
         // then
-        assertThat(probe.diskCalls()).isEmpty();
-        assertThat(last().sample().disk()).isEmpty();
+        assertThat(probe.diskCalls()).containsExactly(Optional.of(home));
+        assertThat(last().sample().disk()).isPresent();
+    }
+
+    @Test
+    @DisplayName("포커스 창 세션을 모르면(아직 안 뜸) 경로 없이 disk() 를 불러 기본 디스크를 잰다(#290)")
+    void unknownCwdMeasuresDefaultDisk() {
+        // when
+        subscribe();
+
+        // then
+        assertThat(probe.diskCalls()).containsExactly(Optional.empty());
+        assertThat(last().sample().disk())
+                .hasValueSatisfying(disk -> assertThat(disk.root()).isEqualTo(FakeResourceProbe.DEFAULT_ROOT));
     }
 
     @Test
@@ -385,7 +503,7 @@ class ResourceWatcherTest {
     }
 
     @Test
-    @DisplayName("설정 임계값으로 판정한다 — CPU 가 지속 시간 동안 임계값 이상이면 WARN")
+    @DisplayName("설정 임계값으로 판정한다 — CPU 가 지속 시간 동안 임계값 이상이면 위험, 그 전에는 높음. 보고에 임계값이 실린다")
     void usesConfiguredThresholds() {
         // given: CPU 0.5 · 4초 지속, 주기 2초 → 2개 연속
         settingsChanged(m -> new MonitorConfig(true, 2, m.items(), 0.5, 4, 0.85, 0.90));
@@ -395,9 +513,10 @@ class ResourceWatcherTest {
         subscribe();
 
         // then
-        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.NORMAL);
+        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.HIGH);
+        assertThat(last().thresholds()).isEqualTo(new Thresholds(0.5, Duration.ofSeconds(4), 0.85, 0.90));
         tick(Duration.ofSeconds(2));
-        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.WARN);
+        assertThat(last().levels().cpu()).isEqualTo(UsageLevel.CRITICAL);
     }
 
     @Test

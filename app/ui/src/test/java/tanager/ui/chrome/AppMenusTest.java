@@ -42,21 +42,22 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("메뉴는 파일 · 편집 · 보기 · 터미널 · 도움말 다섯이고 밑줄 글자는 F E V T H, 밑줄 자리는 제목 안의 그 글자다")
-    void fiveMenusWithMnemonics() {
+    @DisplayName("메뉴는 파일 · 편집 · 보기 · 터미널 · 설정 · 도움말 여섯이고(설정은 도움말 앞, #302) 밑줄 글자는 F E V T S H 로 겹치지 않는다")
+    void sixMenusWithMnemonics() {
         // when
         List<AppMenus.Menu> menus = AppMenus.menus(Keymap.defaults(), ALL_SHOWN);
 
         // then
         assertThat(menus)
                 .extracting(AppMenus.Menu::title)
-                .containsExactly("파일(F)", "편집(E)", "보기(V)", "터미널(T)", "도움말(H)");
-        assertThat(menus).extracting(AppMenus.Menu::mnemonic).containsExactly('F', 'E', 'V', 'T', 'H');
-        assertThat(menus).extracting(AppMenus.Menu::mnemonicIndex).containsExactly(3, 3, 3, 4, 4);
+                .containsExactly("파일(F)", "편집(E)", "보기(V)", "터미널(T)", "설정(S)", "도움말(H)");
+        assertThat(menus).extracting(AppMenus.Menu::mnemonic).containsExactly('F', 'E', 'V', 'T', 'S', 'H');
+        assertThat(menus).extracting(AppMenus.Menu::mnemonic).doesNotHaveDuplicates();
+        assertThat(menus).extracting(AppMenus.Menu::mnemonicIndex).containsExactly(3, 3, 3, 4, 3, 4);
     }
 
     @Test
-    @DisplayName("파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 셸 골라 열기(#270) · 폴더에서 열기… Ctrl+Shift+O │ 설정 · 설정 파일 열기 (JSON) │ 끝내기")
+    @DisplayName("파일: 새 탭 (기본 셸) · 새 탭 (셸 고르기) ▸ · 셸 골라 열기(#270) · 폴더에서 열기… Ctrl+Shift+O │ 끝내기 — 설정은 설정 메뉴로 갔다(#302)")
     void fileMenu() {
         // when
         AppMenus.Menu file = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'F');
@@ -68,9 +69,6 @@ class AppMenusTest {
                         "새 탭 (셸 고르기) ▸",
                         "셸 골라 열기 Ctrl+Shift+Space",
                         "폴더에서 열기… Ctrl+Shift+O",
-                        "─",
-                        "설정 Ctrl+,",
-                        "설정 파일 열기 (JSON)",
                         "─",
                         "끝내기 Alt+F4");
     }
@@ -87,7 +85,8 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("보기: 사이드바 · 도구함 · 상태줄 켜고 끄기(✓) │ 테마 ▸ · 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트")
+    @DisplayName(
+            "보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 사이드바 넓게 · 좁게(#294) · 상태줄 켜고 끄기(✓) │ 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트 — 테마는 설정 메뉴로(#302)")
     void viewMenu() {
         // when
         AppMenus.Menu view =
@@ -96,11 +95,12 @@ class AppMenusTest {
         // then
         assertThat(lines(view.entries()))
                 .containsExactly(
-                        "사이드바 Ctrl+Shift+E ✓",
+                        "작업 폴더 Ctrl+Shift+E ✓",
                         "도구함 Ctrl+Shift+K ☐",
+                        "사이드바 넓게",
+                        "사이드바 좁게",
                         "상태줄 ✓",
                         "─",
-                        "테마 ▸",
                         "글자 크게 Ctrl+=",
                         "글자 작게 Ctrl+-",
                         "원래 크기 Ctrl+0",
@@ -109,19 +109,50 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("보기 › 테마 ▸ 는 시스템 · 다크 · 라이트이고 설정의 테마에 ✓")
+    @DisplayName("보기의 사이드바 넓게 · 좁게는 메뉴에만 있는 일이다(#294)")
+    void sidebarWidthCommands() {
+        // when
+        AppMenus.Menu view = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'V');
+
+        // then
+        assertThat(view.entries())
+                .filteredOn(AppMenus.Item.class::isInstance)
+                .extracting(entry -> ((AppMenus.Item) entry).command())
+                .contains(new AppMenus.Command.SidebarWider(), new AppMenus.Command.SidebarNarrower());
+    }
+
+    @Test
+    @DisplayName("설정: 설정… Ctrl+, │ 테마 ▸ · 터미널 색 구성표… · 키보드 단축키…(#302)")
+    void settingsMenu() {
+        // when
+        AppMenus.Menu settings = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'S');
+
+        // then
+        assertThat(lines(settings.entries())).containsExactly("설정… Ctrl+,", "─", "테마 ▸", "터미널 색 구성표…", "키보드 단축키…");
+        assertThat(settings.entries())
+                .filteredOn(AppMenus.Item.class::isInstance)
+                .extracting(entry -> ((AppMenus.Item) entry).command())
+                .containsExactly(
+                        new AppMenus.Command.Run(new KeyAction.OpenSettings()),
+                        new AppMenus.Command.ColorSchemes(),
+                        new AppMenus.Command.KeySettings());
+    }
+
+    @Test
+    @DisplayName("설정 › 테마 ▸ 는 시스템 · 다크 · 라이트이고 설정의 테마에 ✓ — 보기 메뉴에는 없다(#302)")
     void themeSubmenu() {
         // when
-        AppMenus.Menu view =
-                menu(AppMenus.menus(Keymap.defaults(), new AppMenus.State(true, true, true, ThemeMode.LIGHT)), 'V');
-        AppMenus.Submenu theme = view.entries().stream()
+        List<AppMenus.Menu> menus =
+                AppMenus.menus(Keymap.defaults(), new AppMenus.State(true, true, true, ThemeMode.LIGHT));
+        AppMenus.Submenu theme = menu(menus, 'S').entries().stream()
                 .filter(AppMenus.Submenu.class::isInstance)
                 .map(AppMenus.Submenu.class::cast)
                 .findFirst()
                 .orElseThrow();
 
         // then
-        assertThat(lines(List.copyOf(theme.items()))).containsExactly("시스템 설정 따르기 ☐", "다크 ☐", "라이트 ✓");
+        assertThat(lines(List.copyOf(theme.items()))).containsExactly("시스템 ☐", "다크 ☐", "라이트 ✓");
+        assertThat(menu(menus, 'V').entries()).noneMatch(AppMenus.Submenu.class::isInstance);
         assertThat(theme.items())
                 .extracting(AppMenus.Item::command)
                 .containsExactly(
@@ -180,19 +211,18 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("레일의 ⚙ 메뉴: 설정 Ctrl+, · 설정 파일 열기 (JSON) · 키 바로 가기 · 색 구성표…")
-    void gearMenu() {
+    @DisplayName("레일 맨 아래 테마 버튼의 메뉴: 다크 · 라이트 · 시스템, 지금 설정에 ✓(#302)")
+    void railThemeMenu() {
         // when
-        List<AppMenus.Entry> gear = AppMenus.gear(Keymap.defaults());
+        List<AppMenus.Entry> entries = AppMenus.themeChoices(ThemeMode.DARK);
 
         // then
-        assertThat(lines(gear)).containsExactly("설정 Ctrl+,", "설정 파일 열기 (JSON)", "키 바로 가기", "색 구성표…");
-        assertThat(gear)
+        assertThat(lines(entries)).containsExactly("다크 ✓", "라이트 ☐", "시스템 ☐");
+        assertThat(entries)
                 .extracting(entry -> ((AppMenus.Item) entry).command())
                 .containsExactly(
-                        new AppMenus.Command.Run(new KeyAction.OpenSettings()),
-                        new AppMenus.Command.Run(new KeyAction.OpenSettingsFile()),
-                        new AppMenus.Command.ShowKeys(),
-                        new AppMenus.Command.ColorSchemes());
+                        new AppMenus.Command.Theme(ThemeMode.DARK),
+                        new AppMenus.Command.Theme(ThemeMode.LIGHT),
+                        new AppMenus.Command.Theme(ThemeMode.SYSTEM));
     }
 }

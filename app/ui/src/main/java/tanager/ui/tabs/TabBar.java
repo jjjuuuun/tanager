@@ -156,9 +156,8 @@ public final class TabBar {
             strip.revalidate();
             strip.repaint();
         });
-        // 탭 줄 바탕(새 별칭, #273). 테마를 바꾸면 FlatLaf 가 UIResource 색을 새 값으로 바꾼다
+        // 탭 줄 바탕(새 별칭, #273)은 Strip.getBackground 가 그릴 때마다 읽는다
         strip.setOpaque(true);
-        strip.setBackground(UIManager.getColor(ROW_FACE));
         strip.setLayout(null);
         strip.setFont(UIManager.getFont("Label.font"));
         strip.add(left);
@@ -482,6 +481,13 @@ public final class TabBar {
 
     /** 탭을 그리고 마우스를 받는 막대. 자식은 ‹ › + 와 이름 칸이다. */
     private final class Strip extends JComponent {
+        // UI 위임자가 없는 JComponent 라 updateUI 가 색을 다시 깔지 않는다 — 만들 때 한 번 칠해 두면 테마를 바꿔도 옛 바탕이 남았다(#296)
+        @Override
+        public Color getBackground() {
+            Color face = UIManager.getColor(ROW_FACE);
+            return face != null ? face : super.getBackground();
+        }
+
         @Override
         public Dimension getPreferredSize() {
             int width = TabStrip.layout(labels(), Integer.MAX_VALUE, TabBar.this::textWidth)
@@ -547,6 +553,9 @@ public final class TabBar {
             try {
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
                 g2.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB);
+                // 불투명이라 Swing 은 뒤를 칠하지 않는다 — 비워 두면 + · ▾ (투명 버튼) 자리에 다른 화면 조각이 비친다(#287)
+                g2.setColor(getBackground());
+                g2.fillRect(0, 0, getWidth(), getHeight());
                 TabStrip.Row row = row();
                 paintPlusTarget(g2, row);
                 g2.clipRect(row.viewportX(), 0, row.viewportWidth(), getHeight());

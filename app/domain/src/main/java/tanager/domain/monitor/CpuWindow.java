@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * CPU 지속 판정용 이동 창(순수, FR-MON-03). 최근 {@code ceil(cpuSustain ÷ interval)} 개가 모두 임계값 이상이면 경고다 — 잠깐 치솟은 부하로
- * 경고색이 깜빡이지 않게.
+ * CPU 지속 판정용 이동 창(순수, FR-MON-03). 최근 {@code ceil(cpuSustain ÷ interval)} 개가 모두 임계값 이상이어야 위험이다 — 잠깐 치솟은
+ * 부하로 경고색이 깜빡이지 않게. 그 전에는 높음에 머문다(#295).
  *
  * <p>불변식: 값은 모두 0~1, 오래된 것부터.
  */
@@ -36,18 +36,29 @@ public record CpuWindow(List<Double> recent) {
         return new CpuWindow(next.subList(Math.max(0, next.size() - max), next.size()));
     }
 
-    /** 최근 {@link Thresholds#cpuSamplesNeeded} 개가 모두 {@code t.cpu()} 이상이면 {@link UsageLevel#WARN}. 모자라면 NORMAL. */
+    /**
+     * 가장 최근 표본의 단계. 단 위험은 최근 {@link Thresholds#cpuSamplesNeeded} 개가 모두 {@code t.cpu()} 이상일 때만이고, 그 전에는 높음에
+     * 머문다. 비어 있으면 낮음.
+     */
     public UsageLevel level(Thresholds t, Duration interval) {
+        if (recent.isEmpty()) {
+            return UsageLevel.LOW;
+        }
+        UsageLevel latest = UsageLevel.of(recent.getLast(), t.cpu());
+        return sustained(t, interval) ? latest : latest.atMost(UsageLevel.HIGH);
+    }
+
+    private boolean sustained(Thresholds t, Duration interval) {
         int needed = t.cpuSamplesNeeded(interval);
         if (recent.size() < needed) {
-            return UsageLevel.NORMAL;
+            return false;
         }
         for (double load : recent.subList(recent.size() - needed, recent.size())) {
-            if (UsageLevel.of(load, t.cpu()) == UsageLevel.NORMAL) {
-                return UsageLevel.NORMAL;
+            if (load < t.cpu()) {
+                return false;
             }
         }
-        return UsageLevel.WARN;
+        return true;
     }
 
     static void requireLoad(double load) {

@@ -12,8 +12,9 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
 /**
- * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일"): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업 폴더 · 도구함
- * (누르면 그 패널을 접고 편다, 켜진 동안 왼쪽 2px {@code accent} 막대), 맨 아래 ⚙(작은 메뉴). EDT 에서만 만진다.
+ * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업
+ * 폴더 · 도구함(누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
+ * 막대), 맨 아래 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 — #302). EDT 에서만 만진다.
  */
 public final class ActivityRail {
     /** 레일 폭. */
@@ -26,14 +27,14 @@ public final class ActivityRail {
 
     /** 레일이 부르는 일. EDT 에서 불린다. */
     public interface Actions {
-        /** 작업 폴더(사이드바)를 접고 편다. */
+        /** 사이드바에 작업 폴더를 보인다. 이미 보이면 사이드바를 접는다. */
         void toggleSidebar();
 
-        /** 도구함을 접고 편다. */
+        /** 사이드바에 도구함을 보인다. 이미 보이면 사이드바를 접는다. */
         void toggleToolkit();
 
-        /** ⚙ 를 눌렀다 — {@code invoker} 옆에 작은 메뉴를 띄운다. */
-        void gear(JComponent invoker);
+        /** 테마 버튼을 눌렀다 — {@code invoker} 옆에 테마 메뉴를 띄운다. */
+        void theme(JComponent invoker);
     }
 
     private final JPanel panel = new JPanel() {
@@ -44,7 +45,7 @@ public final class ActivityRail {
     };
     private final ChromeButton folders = button(ChromeIcon.Shape.FOLDERS, ChromeButton.Mark.ACCENT_BAR);
     private final ChromeButton toolkit = button(ChromeIcon.Shape.TOOLKIT, ChromeButton.Mark.ACCENT_BAR);
-    private final ChromeButton gear = button(ChromeIcon.Shape.GEAR, ChromeButton.Mark.NONE);
+    private final ChromeButton theme = button(ChromeIcon.Shape.MOON, ChromeButton.Mark.NONE);
 
     public ActivityRail(Actions actions) {
         Objects.requireNonNull(actions, "actions");
@@ -53,14 +54,14 @@ public final class ActivityRail {
         panel.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
         folders.setToolTipText(Msg.SIDEBAR_TITLE.text());
         toolkit.setToolTipText(Msg.TOOLKIT_TITLE.text());
-        gear.setToolTipText(Msg.MENU_SETTINGS.text());
+        theme.setToolTipText(Msg.MENU_THEME.text());
         folders.addActionListener(e -> actions.toggleSidebar());
         toolkit.addActionListener(e -> actions.toggleToolkit());
-        gear.addActionListener(e -> actions.gear(gear));
+        theme.addActionListener(e -> actions.theme(theme));
         panel.add(folders);
         panel.add(toolkit);
         panel.add(Box.createVerticalGlue());
-        panel.add(gear);
+        panel.add(theme);
     }
 
     /** 창에 놓을 컴포넌트. */
@@ -68,10 +69,15 @@ public final class ActivityRail {
         return panel;
     }
 
-    /** 패널이 보이는지에 맞춰 켜짐 표시를 바꾼다. */
+    /** 사이드바가 보이는 화면에 맞춰 켜짐 표시를 바꾼다. */
     public void shown(boolean sidebar, boolean toolkitShown) {
         folders.setSelected(sidebar);
         toolkit.setSelected(toolkitShown);
+    }
+
+    /** 지금 깔린 테마에 맞춰 테마 버튼 아이콘을 바꾼다 — 다크면 달, 라이트면 해. */
+    public void themeShown(boolean dark) {
+        theme.setIcon(new ChromeIcon(dark ? ChromeIcon.Shape.MOON : ChromeIcon.Shape.SUN, ICON));
     }
 
     ChromeButton foldersButton() {
@@ -82,8 +88,8 @@ public final class ActivityRail {
         return toolkit;
     }
 
-    ChromeButton gearButton() {
-        return gear;
+    ChromeButton themeButton() {
+        return theme;
     }
 
     private static ChromeButton button(ChromeIcon.Shape shape, ChromeButton.Mark mark) {
