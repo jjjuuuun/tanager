@@ -10,7 +10,7 @@ import java.util.List;
  * @param values 오래된 것부터 0~1, 최대 {@link #CAPACITY} 개
  */
 record UsageTrend(List<Double> values) {
-    /** 남길 표본 수. 수집 주기가 기본 2초면 최근 2분이다. */
+    /** 남길 표본 수. 수집 주기가 기본 2초면 호스트는 최근 2분, 새로 잰 값만 쌓는 WSL 은 6초 간격이라 최근 6분쯤이다. */
     static final int CAPACITY = 60;
 
     UsageTrend {
