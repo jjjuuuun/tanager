@@ -9,7 +9,10 @@ import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.text.AttributedString;
 import java.util.Objects;
 import java.util.Optional;
 import javax.swing.JScrollBar;
@@ -103,7 +106,8 @@ public final class TanagerTermWidget extends JediTermWidget {
 
     /**
      * 굵은 글자를 합성 굵게({@code deriveFont(BOLD)}) 대신 설정의 굵은 글꼴(번들 Bold)로 그린다. 글꼴이 바뀌면 그때 다시 고른다. 상자
-     * 그림 · 블록 문자는 글꼴 대신 칸에 맞춰 그린다({@link CellGraphics}, #321). 테스트가 글꼴 선택을 보려고 패키지 전용.
+     * 그림 · 블록 문자는 글꼴 대신 칸에 맞춰 그리고({@link CellGraphics}, #321), IME 조합 글자는 확정 뒤와 같은 자리에 그린다
+     * ({@link ImeComposition}, #320). 테스트가 글꼴 선택을 보려고 패키지 전용.
      */
     static final class BundledBoldPanel extends TerminalPanel {
         private final TerminalSettings settings;
@@ -111,6 +115,13 @@ public final class TanagerTermWidget extends JediTermWidget {
         private Font boldItalic;
         // EDT 전용. 위젯 생성자가 상위 생성자 뒤에 넣는다
         private PaneMeter meter = PaneMeter.OFF;
+        // 조합 중인 글자(EDT 전용)와, JediTerm 도 조합 중으로 알고 있는지
+        private ImeComposition composition = ImeComposition.NONE;
+        private boolean jediTermComposing;
+        private int spaceBelow;
+        // 커서 칸(0부터)과 줄(1부터) — JediTerm 의 커서는 private 이라 따로 기억한다
+        private volatile int cursorColumn;
+        private volatile int cursorLine;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
@@ -139,9 +150,85 @@ public final class TanagerTermWidget extends JediTermWidget {
         }
 
         @Override
+        protected void processInputMethodEvent(InputMethodEvent e) {
+            super.processInputMethodEvent(e);
+            composition = ImeComposition.of(e);
+            // 확정이 섞인 이벤트는 JediTerm 이 조합 중으로 보지 않는다
+            jediTermComposing = e.getCommittedCharacterCount() == 0 && !composition.isEmpty();
+            // JediTerm 은 조합이 바뀌어도 다시 그리지 않는다(커서가 깜빡일 때에야 보인다)
+            repaint();
+        }
+
+        // 에뮬레이터 스레드가 부른다
+        @Override
+        public void setCursor(int x, int y) {
+            super.setCursor(x, y);
+            cursorColumn = x;
+            cursorLine = y;
+        }
+
+        @Override
+        protected void initFont() {
+            super.initFont();
+            // JediTerm 이 줄 간격을 위아래로 나누는 식과 같다(establishFontMetrics)
+            Graphics2D g = createBufferedImage(1, 1).createGraphics();
+            int textHeight = g.getFontMetrics(settings.getTerminalFont()).getHeight();
+            g.dispose();
+            spaceBelow = Math.max(0, (myCharSize.height - textHeight) / 2);
+        }
+
+        @Override
         public void paintComponent(Graphics g) {
-            super.paintComponent(new CellGraphics((Graphics2D) g, myCharSize));
+            Graphics2D g2 = (Graphics2D) g;
+            paintWithoutComposition(new CellGraphics(g2, myCharSize));
+            paintComposition(g2);
             meter.painted();
+        }
+
+        // JediTerm 은 조합 글자를 커서 다음 칸 · 칸 아래에서 3px 위 기준선에 그리고 윗줄 아래 3px 을 지운다(private 이라 바꿀 수 없다).
+        // 그리는 동안만 조합이 없는 것으로 하고 되돌린다 — 조합 중에 키를 셸로 보내지 않는 판단은 그대로 JediTerm 이 한다
+        private void paintWithoutComposition(Graphics2D g) {
+            if (!jediTermComposing) {
+                super.paintComponent(g);
+                return;
+            }
+            super.processInputMethodEvent(composing(""));
+            try {
+                super.paintComponent(g);
+            } finally {
+                super.processInputMethodEvent(composing(composition.text()));
+            }
+        }
+
+        private InputMethodEvent composing(String text) {
+            return new InputMethodEvent(
+                    this,
+                    InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                    new AttributedString(text).getIterator(),
+                    0,
+                    null,
+                    null);
+        }
+
+        private void paintComposition(Graphics2D g) {
+            int row = cursorLine - 1 - myClientScrollOrigin;
+            if (composition.isEmpty() || row < 0 || row >= getHeight() / myCharSize.height) {
+                return;
+            }
+            // 줄 끝에서도 다 보이게 왼쪽으로 당긴다
+            int columns = composition.columns();
+            int lastStart = (getWidth() - getInsetX()) / myCharSize.width - columns;
+            int left = getInsetX() + Math.max(0, Math.min(cursorColumn, lastStart)) * myCharSize.width;
+            int top = row * myCharSize.height;
+            g.setColor(getBackground());
+            g.fillRect(left, top, columns * myCharSize.width, myCharSize.height);
+            g.setColor(getForeground());
+            g.setFont(settings.getTerminalFont());
+            // 125% 같은 배율에서 글자 가장자리가 옆 칸으로 번지지 않게(확정 글자는 옆 칸 배경이 덮는다)
+            Shape clip = g.getClip();
+            g.clipRect(left, top, columns * myCharSize.width, myCharSize.height);
+            composition.paint(g, left, top, myCharSize, spaceBelow);
+            g.setClip(clip);
         }
 
         @Override

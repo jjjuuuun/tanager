@@ -113,3 +113,12 @@ JediTerm 3.76 소스에서 확인한 사실:
 - 가로채는 곳: JediTerm 3.76 의 그리기는 private 이지만 글자는 칸마다 `Graphics.drawChars` 로 온다. `paintComponent` 에 `Graphics2D` 를 감싼 `CellGraphics`(FlatLaf `Graphics2DProxy`)를 넘겨 그 문자만 가로챈다. 선택 · 찾기 · 커서 색은 JediTerm 이 정한 그대로다.
 - `CellGraphics.dispose()` 는 아무것도 하지 않는다. `Graphics.finalize()` 가 `dispose()` 를 불러, 넘기면 GC 때 Swing 이 아직 쓰는 그래픽이 죽는다.
 - JediTerm 은 그리는 동안 클립을 새로 걸고 `setClip(null)` 로 풀어 Swing 이 준 다시 그릴 영역을 잃는다. `CellGraphics` 는 모든 `setClip` 을 그 바깥 클립 안으로 묶는다. 일부만 다시 그릴 때 위에 겹친 팝업 · 손잡이 자리를 덧칠하지 않는다.
+
+## 개정 (#320, 2026-12-02) — IME 조합 글자는 확정 뒤 자리에 그린다
+
+- 원인: JediTerm 3.76 의 private `drawInputMethodUncommitedChars` 가 조합 글자를 "칸 아래에서 3px 위"를 기준선으로, 커서 **다음** 칸에 그린다. 확정 글자의 기준선은 줄 간격의 절반과 글꼴 descent 만큼 위다. D2Coding 14pt 에서 조합 글자가 줄 간격 1.0 · 1.2 · 2.0 일 때 1 · 3 · 9 px 낮고 한 칸 오른쪽이라, 확정하면 위 · 왼쪽으로 튄다. 셸과 상관없다. 배경도 3px 위에서부터 지워 윗줄 아래가 잘린다.
+- 조합 글자는 `ImeComposition` 이 확정 글자와 같은 칸 · 같은 기준선에 그린다. 두 칸 글자의 가운데 맞춤도 같다. 구분은 아래 점선 밑줄이다. 줄 끝에서는 왼쪽으로 당겨 다 보이게 한다.
+- JediTerm 이 그리는 동안만 조합이 없는 것으로 알리고(빈 `InputMethodEvent`) 바로 되돌린다. 조합 중에 키를 셸로 보내지 않는 판단은 그대로 JediTerm 이 한다.
+- 조합이 바뀌면 바로 다시 그린다. JediTerm 은 조합 이벤트에서 다시 그리지 않아 커서 깜빡임(0.5초)이나 다음 출력 때에야 보였다.
+- 한 이벤트에 확정과 조합이 같이 오면 확정은 JediTerm 이 셸로 보내고, 나머지는 조합 글자로 그린다(JediTerm 은 나머지를 버린다).
+- 조합 글자는 여전히 기본 글꼴로만 그린다(ADR-0001).
