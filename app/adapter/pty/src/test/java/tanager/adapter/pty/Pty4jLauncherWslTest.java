@@ -150,4 +150,30 @@ class Pty4jLauncherWslTest {
         assertThat(stream.onExit().toCompletableFuture()).succeedsWithin(WAIT).isEqualTo(0);
         assertThat(out.text()).contains("chdir(");
     }
+
+    @Test
+    @DisplayName("L4 kitty 키 요청은 WSL 프로그램에서 터미널로, 답과 키는 터미널에서 WSL 프로그램으로 그대로 간다(#329, ADR-0024)")
+    void kittyKeyboardPassesThrough() {
+        // given 요청을 내고 12 바이트를 읽어 16진수로 되돌려 주는 프로그램(--exec: 로그인 셸이 다시 해석하지 않는다)
+        String script = "stty raw -echo; printf '\\033[?u\\033[>5uREADY'; head -c 12 | od -An -v -tx1 | tr -d ' \\n'";
+        LaunchCommand command = new LaunchCommand(
+                List.of(WindowsShells.WSL, "-d", distro, "--exec", "bash", "-c", script),
+                Optional.empty(),
+                Map.of(),
+                EnvNames.CASE_INSENSITIVE);
+        TerminalStream stream =
+                launcher.launch(command, TerminalSize.DEFAULT).value().orElseThrow();
+        opened.add(stream);
+        stream.subscribe(out);
+        stream.start();
+        stream.write("\u001b[?6c".getBytes(StandardCharsets.US_ASCII));
+        await().atMost(WAIT).until(() -> out.text().contains("READY"));
+
+        // when 답(? 0 u)과 Shift+Enter(13;2u)
+        stream.write("\u001b[?0u\u001b[13;2u".getBytes(StandardCharsets.US_ASCII));
+
+        // then
+        assertThat(out.text()).contains("\u001b[?u").contains("\u001b[>5u");
+        await().atMost(WAIT).until(() -> out.text().contains("1b5b3f30751b5b31333b3275"));
+    }
 }
