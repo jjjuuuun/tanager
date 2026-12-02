@@ -89,3 +89,16 @@
 - `ToolkitWarning.Malformed` 에 무엇이 틀렸는지(`Problem`)를 더한다. 파서 메시지는 여전히 담지 않는다.
 
 **남은 것**: Claude Code 는 줄 가운데의 `---` 도 닫는 표시로 보는 것 같으나(`"a --- b"` 가 실패) 문서에 없는 동작이라 따르지 않는다.
+
+## 개정 (2026-12-02, #326) — 사용률 공급자 `UsageSource`
+**배경**: Claude Code 의 5시간 · 주간 사용률을 앱에서 보고 싶다. 구독 사용률을 제3 앱이 읽는 공개 API 는 없다. 로그인 토큰(`.credentials.json`)을 가져다 비공개 엔드포인트를 부르는 방식은 비밀값을 다루고 예고 없이 깨진다.
+
+**결정**
+- 값은 Claude Code 가 `statusLine` 명령에 넘기는 `rate_limits` 를 **사용자의 스크립트가 파일로 남긴 것만** 읽는다. 로그인 정보 · `~/.claude.json` · 설정 파일은 읽지 않고, 어떤 파일도 쓰지 않는다. 연결은 안내와 복사할 조각으로만 한다.
+- `ToolkitProvider` 에 넣지 않고 따로 `UsageSource` SPI 를 둔다. 도구함은 경로마다 묻고 지문으로 캐시하는데 사용률은 환경마다 주기로 읽는다 — 둘을 한 인터페이스에 두면 구현이 관계없는 메서드를 떠안는다. id 는 같은 도구의 `ToolkitProvider.id()` 와 같아 `toolkit.providers` · `toolkit.paths` 를 같이 쓴다. 입력은 `ProviderQuery`(환경 · 홈 · 변수 · 위치 지정 · 경로 변환).
+- 기본 파일은 `<사용자 폴더>/tanager-usage.json`(위치 표 `usageFile`). Claude Code 를 쓰면 늘 있는 폴더라 만들 것이 없고, `CLAUDE_CONFIG_DIR` 로 계정을 나눠 쓰면 파일도 같이 나뉜다. 다른 도구가 이미 남기는 파일이 있으면 `toolkit.paths.claude-code.usageFile` 로 가리킨다.
+- 여러 환경이면 가장 최근에 남긴 값 하나를 보인다 — 사용률은 계정에 걸리고 같은 계정을 여러 환경에서 쓰는 것이 보통이다. 화면은 어느 환경의 언제 값인지 같이 보인다.
+
+**결과**
+- 환경마다 다른 계정을 쓰면 마지막에 일한 계정의 값만 보인다.
+- Claude Code 가 쉬면 값이 오래된다 — 기준 시각으로 알린다.
