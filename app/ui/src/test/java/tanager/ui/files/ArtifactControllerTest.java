@@ -105,6 +105,12 @@ class ArtifactControllerTest {
     }
 
     @Test
+    @DisplayName("고른 폴더가 없으면 도구가 아니라 산출물을 말하는 안내를 보인다(#352)")
+    void noTargetMessageIsAboutArtifacts() {
+        assertThat(panel.statusText()).isEqualTo("사이드바에서 폴더나 대화를 고르면 그 폴더의 산출물이 보인다");
+    }
+
+    @Test
     @DisplayName("보이지 않는 동안에는 읽지 않고, 보이면 지금 대상을 읽는다. 다 읽은 대상은 다시 보여도 읽지 않는다")
     void readsOnlyWhileVisible() {
         // when

@@ -491,6 +491,7 @@ public enum Msg {
     FILES_FOLDER_INSTEAD("files.folderInstead"),
     ARTIFACTS_TITLE("artifacts.title"),
     ARTIFACTS_TITLE_PATH("artifacts.titlePath"),
+    ARTIFACTS_NO_TARGET("artifacts.noTarget"),
     ARTIFACTS_EMPTY("artifacts.empty"),
     ARTIFACTS_FILES("artifacts.files"),
     ARTIFACTS_FILES_TIP("artifacts.filesTip"),

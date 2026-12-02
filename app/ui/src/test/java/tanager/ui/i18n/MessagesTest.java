@@ -25,6 +25,14 @@ class MessagesTest {
     }
 
     @Test
+    @DisplayName("도구함 안내는 트리에 없는 세션이 아니라 폴더 · 대화를 고르라고 한다(#352)")
+    void toolkitHintNamesWhatTheTreeHas() {
+        assertThat(Messages.of(Locale.KOREA).text(Msg.TOOLKIT_NO_TARGET)).isEqualTo("사이드바에서 폴더나 대화를 고르면 그 경로의 도구가 보인다");
+        assertThat(Messages.of(Locale.US).text(Msg.TOOLKIT_NO_TARGET))
+                .isEqualTo("Pick a folder or conversation in the sidebar to see its tools");
+    }
+
+    @Test
     @DisplayName("기본 번들은 JVM 의 표시 언어로 고른다")
     void defaultFollowsDisplayLocale() {
         assertThat(Msg.PANE_STARTING.text()).isEqualTo("셸을 시작하는 중…");
