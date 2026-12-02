@@ -22,7 +22,7 @@ import tanager.ui.i18n.Msg;
  * @param scope 범위 전체 이름
  * @param source 원본 파일(그 환경의 경로)
  * @param shadowedBy 가려졌으면 무엇이 앞서는지(가린 항목의 범위 · 원본, 없으면 관리형 설정이 막는다는 말)
- * @param attributes 속성(키 · 보일 값, 원래 순서)
+ * @param attributes 속성(화면 언어의 이름표 · 보일 값, 원래 순서)
  * @param maskedNote 가린 값이 있으면 그 안내
  * @param modified 원본의 수정 날짜(지난 읽기가 적어 둔 시각을 알 때)
  * @param typeable 터미널에 {@code /이름} 을 입력할 수 있는 종류인가(스킬 · 커맨드)
@@ -70,11 +70,11 @@ public record ToolkitDetail(
         boolean masked = false;
         for (Attribute attribute : item.attributes()) {
             String value = switch (attribute.value()) {
-                case AttributeValue.Plain(String text) -> text;
+                case AttributeValue.Plain(String text) -> ToolkitLabels.value(attribute.key(), text);
                 case AttributeValue.Masked _ -> Msg.TOOLKIT_MASKED.text();
             };
             masked |= attribute.value() instanceof AttributeValue.Masked;
-            lines.add(new Line(attribute.key(), value));
+            lines.add(new Line(ToolkitLabels.key(attribute.key()), value));
         }
         Optional<String> shadowedBy = item.shadowed()
                 ? Optional.of(winner.map(w -> Msg.TOOLKIT_DETAIL_SHADOWED_BY.text(

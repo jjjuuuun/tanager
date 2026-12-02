@@ -11,6 +11,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tanager.domain.toolkit.Attribute;
 import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.SourceRef;
@@ -50,9 +52,9 @@ class ToolkitDetailTest {
         // then
         assertThat(detail.attributes())
                 .containsExactly(
-                        new ToolkitDetail.Line("type", "stdio"),
-                        new ToolkitDetail.Line("command", "npx github-mcp"),
-                        new ToolkitDetail.Line("env.GITHUB_TOKEN", "••••"));
+                        new ToolkitDetail.Line("종류", "stdio"),
+                        new ToolkitDetail.Line("명령", "npx github-mcp"),
+                        new ToolkitDetail.Line("환경 변수 GITHUB_TOKEN", "••••"));
         assertThat(detail.maskedNote()).contains("값은 가림 · 저장 안 함");
         assertThat(detail.title()).isEqualTo("github");
         assertThat(detail.typeable()).isFalse();
@@ -145,5 +147,77 @@ class ToolkitDetailTest {
         assertThat(detail.shadowedBy()).isEmpty();
         assertThat(detail.modified()).contains("11.20");
         assertThat(detail(skill, Optional.empty()).modified()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("메모리 · 규칙 상세의 이름표는 화면 언어다 — lines · heading 이 그대로 남지 않는다(#324)")
+    void memoryLabels() {
+        // given
+        ToolkitItem rule = new ToolkitItem(
+                CLAUDE,
+                ToolkitKind.RULE,
+                "java.md",
+                ToolkitScope.PROJECT,
+                Optional.empty(),
+                new SourceRef(path("/home/me/work/.claude/rules/java.md")),
+                List.of(
+                        new Attribute("load", new AttributeValue.Plain("paths")),
+                        new Attribute("paths", new AttributeValue.Plain("**/*.java")),
+                        new Attribute("lines", new AttributeValue.Plain("12")),
+                        new Attribute("heading", new AttributeValue.Plain("lines"))),
+                false);
+
+        // when
+        ToolkitDetail detail = detail(rule, Optional.empty());
+
+        // then
+        assertThat(detail.attributes())
+                .containsExactly(
+                        new ToolkitDetail.Line("읽는 때", "경로가 맞을 때"),
+                        new ToolkitDetail.Line("적용 경로", "**/*.java"),
+                        new ToolkitDetail.Line("줄 수", "12"),
+                        new ToolkitDetail.Line("첫 제목", "lines"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "model",
+                "tools",
+                "argument-hint",
+                "lines",
+                "heading",
+                "imports",
+                "load",
+                "paths",
+                "type",
+                "command",
+                "url",
+                "headersHelper",
+                "env.TOKEN_1",
+                "headers.TOKEN_1",
+                "server",
+                "tool",
+                "timeout",
+                "list",
+                "defaultMode",
+                "additionalDirectories",
+            })
+    @DisplayName("Claude 공급자가 싣는 속성 이름표에 영어가 남지 않는다(사용자가 정한 이름 · URL 은 빼고)")
+    void koreanLabels(String key) {
+        // when
+        String label = ToolkitLabels.key(key).replace("TOKEN_1", "");
+
+        // then
+        assertThat(label).isNotBlank().doesNotContainPattern("[A-Za-z]");
+    }
+
+    @Test
+    @DisplayName("모르는 속성(다른 공급자)은 원래 이름 · 값 그대로 보인다")
+    void unknownAttributeStaysRaw() {
+        // when / then
+        assertThat(ToolkitLabels.key("sandbox")).isEqualTo("sandbox");
+        assertThat(ToolkitLabels.value("sandbox", "always")).isEqualTo("always");
+        assertThat(ToolkitLabels.value("list", "deny")).isEqualTo("거부");
     }
 }
