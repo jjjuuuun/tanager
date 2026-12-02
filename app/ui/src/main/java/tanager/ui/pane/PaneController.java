@@ -58,6 +58,7 @@ import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyHelp;
@@ -642,7 +643,7 @@ public final class PaneController {
         Themed.foreground(header, ColorToken.MUTED);
         Themed.foreground(warning, ColorToken.WARN);
         warning.setVisible(false);
-        grip.setToolTipText(Msg.PANE_DRAG.text());
+        grip.setToolTipText(Html.tooltip(Msg.PANE_DRAG.text()));
         grip.setCursor(Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR));
         grip.setBorder(new EmptyBorder(0, 0, 0, 6));
         headerBar.add(grip, BorderLayout.WEST);

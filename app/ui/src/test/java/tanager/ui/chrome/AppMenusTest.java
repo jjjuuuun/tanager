@@ -162,7 +162,7 @@ class AppMenusTest {
     }
 
     @Test
-    @DisplayName("터미널: 오른쪽 · 아래로 분할 · 창 크게 보기 │ 다음 · 이전 탭 │ 창 닫기")
+    @DisplayName("터미널: 오른쪽 · 아래로 분할 · 창 크게 보기 │ 다음 · 이전 탭 · 이 창을 새 탭으로(#332) │ 창 닫기")
     void terminalMenu() {
         // when
         AppMenus.Menu terminal = menu(AppMenus.menus(Keymap.defaults(), ALL_SHOWN), 'T');
@@ -176,6 +176,7 @@ class AppMenusTest {
                         "─",
                         "다음 탭 Ctrl+Tab",
                         "이전 탭 Ctrl+Shift+Tab",
+                        "이 창을 새 탭으로",
                         "─",
                         "창 닫기 Ctrl+Shift+W");
     }

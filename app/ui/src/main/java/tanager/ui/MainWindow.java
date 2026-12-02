@@ -286,7 +286,7 @@ final class MainWindow {
         this.tabBar = new TabBar(new Tabs(), motion);
         this.emptyView = new EmptyView(shell -> openShell(shell, ShellChooser.Target.NEW_TAB));
         emptyView.keysChanged(keys.current());
-        // 창 머리줄을 제목 표시줄의 탭 위에 놓으면 그 탭으로 옮긴다(FR-LAY-12)
+        // 창 머리줄을 탭 줄의 탭 위에 놓으면 그 탭으로, + 와 오른쪽 여백이면 새 탭으로 옮긴다(FR-LAY-12)
         layout.dropOutside(new TabDrop());
         // 복원한 모든 탭의 창을 만든다(#179). 활성 탭이 아닌 창은 LayoutView 가 숨긴다
         for (PaneId id : panesOf(workspace)) {
@@ -772,9 +772,30 @@ final class MainWindow {
             case AppMenus.Command.KeySettings keySettings -> openSettingsSection("keys");
             case AppMenus.Command.SidebarWider wider -> sidebarSplit.wider();
             case AppMenus.Command.SidebarNarrower narrower -> sidebarSplit.narrower();
+            case AppMenus.Command.PaneToNewTab toNewTab -> focusedToNewTab();
             case AppMenus.Command.ShowKeys show -> showKeys();
             case AppMenus.Command.About about -> about();
         }
+    }
+
+    // 메뉴 막대 · 팔레트의 "이 창을 새 탭으로"(#332). 탭의 유일한 창이면 옮겨도 달라지는 게 없어 이유만 알린다
+    private void focusedToNewTab() {
+        PaneId focused = workspace.tab().focused();
+        if (vacant || !panes.containsKey(focused)) {
+            return;
+        }
+        if (sharesTab(focused)) {
+            logFailure(commands.move().moveToNewTab(focused));
+        } else {
+            notify(List.of(Msg.PANE_SOLE_IN_TAB.text()));
+        }
+    }
+
+    // 같은 탭에 다른 창이 있는가 — 있어야 새 탭으로 옮길 수 있다
+    private boolean sharesTab(PaneId pane) {
+        return workspace.tabs().stream()
+                .map(tab -> tab.root().panes())
+                .anyMatch(inTab -> inTab.contains(pane) && inTab.size() > 1);
     }
 
     private void showKeys() {
@@ -1021,7 +1042,9 @@ final class MainWindow {
             case PaneMenu.Item item -> {
                 JMenuItem row = new JMenuItem(item.label());
                 row.setEnabled(item.enabled());
-                shellOf(item.command()).map(ShellTips::connected).ifPresent(row::setToolTipText);
+                item.reason()
+                        .or(() -> shellOf(item.command()).map(ShellTips::connected))
+                        .ifPresent(row::setToolTipText);
                 row.addActionListener(e -> execute(id, item.command()));
                 yield row;
             }
@@ -1441,7 +1464,7 @@ final class MainWindow {
         public boolean hover(PaneId pane, Point screen) {
             return workspace
                     .tabOf(pane)
-                    .map(from -> tabBar.hoverPane(screen, from))
+                    .map(from -> tabBar.hoverPane(screen, from, sharesTab(pane)))
                     .orElse(false);
         }
 
@@ -1449,7 +1472,7 @@ final class MainWindow {
         public boolean drop(PaneId pane, Point screen) {
             return workspace
                     .tabOf(pane)
-                    .map(from -> tabBar.dropPane(pane, screen, from))
+                    .map(from -> tabBar.dropPane(pane, screen, from, sharesTab(pane)))
                     .orElse(false);
         }
 

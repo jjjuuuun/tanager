@@ -66,6 +66,7 @@ public final class MenuCommands {
             case AppMenus.Command.Copy copy -> "edit.copy";
             case AppMenus.Command.Paste paste -> "edit.paste";
             case AppMenus.Command.Theme(var mode) -> "theme." + mode.name().toLowerCase(Locale.ROOT);
+            case AppMenus.Command.PaneToNewTab toNewTab -> "pane.toNewTab";
             case AppMenus.Command.ShowKeys show -> "help.keys";
             case AppMenus.Command.About about -> "help.about";
             case AppMenus.Command.ColorSchemes schemes -> "view.colorSchemes";
