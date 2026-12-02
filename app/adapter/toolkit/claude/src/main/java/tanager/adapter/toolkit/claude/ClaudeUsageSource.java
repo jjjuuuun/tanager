@@ -60,7 +60,7 @@ public final class ClaudeUsageSource implements UsageSource {
     @Override
     public Result<ToolUsage, UsageError> read(ProviderQuery query) {
         Objects.requireNonNull(query, "query");
-        Optional<Location> file = locations(query).usageFile();
+        Optional<Location> file = ClaudeFiles.locations(query).usageFile();
         if (file.isEmpty()) {
             return Result.err(UsageError.NOT_CONNECTED);
         }
@@ -87,7 +87,7 @@ public final class ClaudeUsageSource implements UsageSource {
     @Override
     public List<UsageSetup> setup(ProviderQuery query) {
         Objects.requireNonNull(query, "query");
-        ClaudeLocations locations = locations(query);
+        ClaudeLocations locations = ClaudeFiles.locations(query);
         if (locations.userDir().isEmpty() || locations.usageFile().isEmpty()) {
             return List.of();
         }
@@ -130,10 +130,5 @@ public final class ClaudeUsageSource implements UsageSource {
             case WINDOWS -> path.path().replace('\\', '/');
             case LINUX, MACOS -> path.path();
         };
-    }
-
-    private static ClaudeLocations locations(ProviderQuery query) {
-        return ClaudeLocations.resolve(
-                query.env(), Optional.of(query.home()), query.variables(), query.paths(), query.host(), Files::exists);
     }
 }
