@@ -436,7 +436,7 @@ public record CpuWindow(List&lt;Double&gt; recent) {                            
 <h3>7.2 처리 규칙</h3>
 <div class="tbl-wrap"><table>
 <tr><th>항목</th><th>읽는 것</th><th>보여 주는 것</th></tr>
-<tr><td>스킬 · 커맨드 · 서브에이전트</td><td>YAML 프런트매터</td><td><code>name</code>(없으면 디렉터리·파일 이름), <code>description</code>, 서브에이전트는 <code>model</code>·<code>tools</code></td></tr>
+<tr><td>스킬 · 커맨드 · 서브에이전트</td><td>YAML 프런트매터</td><td><code>name</code>(스킬은 없으면 디렉터리 이름, 커맨드는 늘 파일 이름, 서브에이전트는 꼭 있어야 함), <code>description</code>, 서브에이전트는 <code>model</code>·<code>tools</code></td></tr>
 <tr><td>메모리 · rules</td><td>파일 존재, 첫 제목, rules 의 <code>paths</code></td><td>파일 경로, 줄 수, 항상 로드 / 경로 조건 로드 구분</td></tr>
 <tr><td>MCP</td><td>서버 이름, <code>type</code>, <code>command</code>/<code>url</code></td><td>이름 · 종류(stdio/http/sse) · 명령 또는 호스트. <code>env</code>·<code>headers</code> 는 키만 보이고 값은 <code>••••</code></td></tr>
 <tr><td>훅</td><td><code>hooks</code> 객체</td><td>이벤트 · matcher · 명령(앞 80자)</td></tr>
@@ -444,6 +444,7 @@ public record CpuWindow(List&lt;Double&gt; recent) {                            
 </table></div>
 <ul>
 <li><b>가려짐</b>: 같은 종류·같은 이름이 여러 범위에 있으면 우선순위가 낮은 쪽을 <code>shadowed=true</code> 로 흐리게 표시한다. 공급자가 규칙을 더할 수 있다(ADR-0019): 이름을 같이 쓰는 종류(Claude 는 스킬 · 커맨드, 스킬 우선) · 이름 비교 방식(Claude 스킬은 대소문자 · 공백 무시) · 독점 범위(Claude 의 <code>managed-mcp.json</code> 이 있으면 다른 MCP 서버는 모두 가려짐).</li>
+<li><b>프런트매터 읽기</b>(#325, 사용자 결정 2026-12-02 — 기준은 Claude Code): 엄격한 YAML 로 먼저 읽고, 안 되면 맨 위 <code>키: 값</code> 줄을 첫 <code>: </code> 에서만 나눠 값을 글자 그대로 보고 다시 읽는다(<code>description: PR(chore(release): v1) …</code>, 탭 들여쓰기). 그래도 깨졌거나 닫는 <code>---</code> 가 없으면 스킬 · 커맨드는 Claude Code 처럼 필드 없이 폴더 · 파일 이름으로 보이고 경고에 무엇이 틀렸는지 적는다. 서브에이전트는 <code>name</code> 이 없으면 문서로 보고 빼며, 깨졌거나 <code>description</code> 이 없으면 쓰이지 않으므로 경고만 싣는다. 다시 읽을 때도 항목에 싣는 키는 같다(다른 키의 값은 넘기지 않는다).</li>
 <li><b>메모리 · rules</b>(#211): 관리형 <code>CLAUDE.md</code>(WSL <code>/etc/claude-code/</code>, Windows <code>C:\Program Files\ClaudeCode\</code>)는 MANAGED 다. 메모리 · 규칙은 모두 합쳐 적용되므로 가리지 않는다. 본문은 앞 1MB 만 읽어 줄 수(넘으면 <code>&gt;N</code>) · 첫 제목(80자) · <code>@경로</code> import 수를 보인다. <b>import 는 따라가지 않는다</b>(v1.0 범위 밖). 규칙 프런트매터가 깨지면 Claude Code 처럼 <code>paths</code> 없는 규칙(항상 로드)으로 보이고 경고를 함께 단다. <code>AGENTS.md</code> · 자동 메모리(<code>MEMORY.md</code>)는 v1.0 범위 밖이다.</li>
 <li><b>MCP 서버</b>(#212): 관리형 <code>managed-mcp.json</code>(WSL <code>/etc/claude-code/</code>, Windows <code>C:\Program Files\ClaudeCode\</code>)은 MANAGED 다. 같은 이름은 MANAGED &gt; LOCAL &gt; PROJECT &gt; USER 로 가린다(Claude Code 문서 mcp "Scope hierarchy and precedence"). <code>type</code> 이 없으면 stdio. <code>env</code> · <code>headers</code> 는 값을 읽지 않고 키만 <code>Masked</code>, <code>headersHelper</code> 는 셸 명령이라 통째로 <code>Masked</code>, <code>url</code> 은 스킴 · 호스트 · 포트만(읽을 수 없으면 <code>Masked</code>), <code>command</code> + <code>args</code> 는 토큰류만 <code>••••</code>(비밀 이름 플래그의 다음 값 · <code>NAME=값</code>, <code>Bearer</code> 뒤, URL 사용자 정보 · 비밀 이름 쿼리 값, 32자 이상 고엔트로피 덩어리 — <code>${VAR}</code> 참조는 이름이라 둔다). <code>~/.claude.json</code> 은 스트리밍으로 <code>mcpServers</code> 와 <code>projects[&lt;경로&gt;].mcpServers</code> 만 보고 나머지(대화 · 계정 정보) 값은 만들지 않는다. <code>projects</code> 키는 <code>WorkspacePath</code> 로 비교한다. 형식 오류는 줄 번호만 담는다 — 파서 메시지에 원문 조각이 든다.</li>
 <li><b>오류 허용</b>: 파싱 실패한 파일은 항목 대신 <code>ToolkitWarning</code>(파일, 이유)으로 보여 주고 나머지는 계속 보인다.</li>
@@ -472,7 +473,7 @@ record ToolkitScan(List&lt;ToolkitItem&gt; items, List&lt;ToolkitWarning&gt; war
 record ScanStamp(Map&lt;Path, Optional&lt;Instant&gt;&gt; inputs) {}          // 본 파일 · 디렉터리와 수정 시각
 sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 // app/adapter/toolkit/claude/src/main/resources/META-INF/services/tanager.application.port.out.ToolkitProvider</code></pre>
-<p>(#209, ADR-0019) <code>path</code> · <code>home</code> 은 그 환경의 경로, <code>host</code> 는 앱이 읽을 경로로 바꾸는 함수(<code>PlatformModule.hostFiles().hostPath</code>)다. 파일 하나가 틀리면 그 항목 대신 경고(<code>Unreadable</code> · <code>Malformed</code>), 공급자 전체를 못 읽으면 err. 비밀값은 읽는 즉시 <code>Masked</code> 로 바꾼다.</p>
+<p>(#209, ADR-0019) <code>path</code> · <code>home</code> 은 그 환경의 경로, <code>host</code> 는 앱이 읽을 경로로 바꾸는 함수(<code>PlatformModule.hostFiles().hostPath</code>)다. 파일 하나가 틀리면 그 항목 대신(깨진 프런트매터의 스킬 · 커맨드 · 규칙은 항목과 함께) 경고(<code>Unreadable</code> · <code>Malformed</code>), 공급자 전체를 못 읽으면 err. 비밀값은 읽는 즉시 <code>Masked</code> 로 바꾼다.</p>
 <p><b>조회</b>(<code>QueryToolkitUseCase</code>, 구현 <code>ToolkitQueryService</code>): 설정 <code>toolkit.providers</code>(비면 모두) 중 <code>supports(path.env)</code> 인 공급자를 등록 순으로, I/O 가상 스레드에서 나란히 부르고 결과를 한 <code>ToolkitView</code> 로 합친다. 공급자 하나가 err · 예외 · 10초 초과면 그 공급자만 <code>ProviderFailed</code>. 홈을 모르면 <code>HomeUnknown</code> + 프로젝트 범위만. 다른 공급자 id 의 항목은 버린다. 캐시는 (경로, 공급자) → scan, <code>REUSE_IF_UNCHANGED</code> 면 지문이 같을 때 재사용 · <code>FORCE</code> 면 다시 읽기, 64 경로 LRU. 같은 경로의 조회가 진행 중이면 그 결과를 같이 받는다. 상태가 아니므로 <code>StateActor</code> 를 거치지 않는다.</p>
 <p>공급자가 여럿이면 도구함 상단에 공급자 선택 칩(<code>providers(env)</code>)이 생긴다. 새 공급자는 모듈 하나 + 서비스 등록 + 픽스처 테스트로 끝나야 한다. ArchUnit 이 구현을 <code>tanager.adapter.toolkit..</code> 안으로 가둔다.</p>
 </section><section id="iface"><h2><span class="no">8.</span>인터페이스 설계</h2>
