@@ -66,6 +66,7 @@ class DataNodesTest {
                                 entry(Kind.REWIND, "lost", "", "lost", 1),
                                 entry(Kind.INTERNAL, "sessions", "", "", 1)),
                         true),
+                ConversationTitles.NONE,
                 NOW,
                 UTC);
 
@@ -85,11 +86,42 @@ class DataNodesTest {
     }
 
     @Test
+    @DisplayName("사이드바가 가진 대화 제목이 있으면 대화 줄 · 되감기 줄의 이름으로 쓴다 — 없으면 ID 앞부분이다")
+    void usesKnownTitles() {
+        // given
+        ConversationTitles titles =
+                ConversationTitlesTest.titles(UBUNTU, new ConversationId("c1"), Optional.of("로그인 고치기"));
+
+        // when
+        List<FileNode> kinds = DataNodes.of(
+                        new ToolDataReport(
+                                List.of(
+                                        entry(Kind.CONVERSATION, "-w", "/w", "c1", 2),
+                                        entry(Kind.CONVERSATION, "-w", "/w", "c2", 1),
+                                        entry(Kind.REWIND, "c1", "/w", "c1", 1)),
+                                true),
+                        titles,
+                        NOW,
+                        UTC)
+                .getFirst()
+                .children();
+
+        // then
+        List<FileNode> conversations = kinds.getFirst().children().getFirst().children();
+        assertThat(conversations).extracting(FileNode::label).containsExactly("로그인 고치기", "대화 c2");
+        assertThat(conversations.getFirst().tooltip()).startsWith("로그인 고치기").contains("c1");
+        assertThat(kinds.getLast().children().getFirst().label()).isEqualTo("w · 로그인 고치기");
+    }
+
+    @Test
     @DisplayName("대화 기록 파일은 열지 않는다 — 열기는 담긴 폴더다")
     void conversationsOpenTheFolder() {
         // when
         FileNode.Target target = DataNodes.of(
-                        new ToolDataReport(List.of(entry(Kind.CONVERSATION, "-w", "/w", "c1", 1)), true), NOW, UTC)
+                        new ToolDataReport(List.of(entry(Kind.CONVERSATION, "-w", "/w", "c1", 1)), true),
+                        ConversationTitles.NONE,
+                        NOW,
+                        UTC)
                 .getFirst()
                 .children()
                 .getFirst()
@@ -106,7 +138,7 @@ class DataNodesTest {
     }
 
     @Test
-    @DisplayName("화면을 처음 보일 때 한 번 재고, 가리면 멈추고, 다 잰 뒤에는 ↻ 로만 다시 잰다")
+    @DisplayName("화면을 처음 보일 때 한 번 재고, 가리면 멈추고, 다 잰 뒤에는 ↻ 로만 다시 잰다. 제목이 나중에 오면 이름만 다시 그린다")
     void controllerReadsOnce() throws Exception {
         // given
         LookAndFeel previous = UIManager.getLookAndFeel();
@@ -141,7 +173,10 @@ class DataNodesTest {
             controller.shown(true);
             controller.shown(false);
             controller.shown(true);
-            listeners.getLast().accept(new ToolDataReport(List.of(), true));
+            listeners.getLast().accept(new ToolDataReport(List.of(entry(Kind.REWIND, "c1", "/w", "c1", 1)), true));
+            panel.tree().expandRow(1);
+            controller.titles(ConversationTitlesTest.titles(UBUNTU, new ConversationId("c1"), Optional.of("로그인 고치기")));
+            assertThat(panel.visibleRows()).contains("w · 로그인 고치기");
             controller.shown(false);
             controller.shown(true);
             panel.refreshButton().doClick();

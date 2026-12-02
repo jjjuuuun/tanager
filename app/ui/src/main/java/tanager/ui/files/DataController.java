@@ -21,6 +21,9 @@ public final class DataController {
     private Optional<Subscription> running = Optional.empty();
     private boolean visible;
     private boolean read;
+    private ConversationTitles titles = ConversationTitles.NONE;
+    // 지금 그린 보고 — 제목이 바뀌면 다시 재지 않고 이것을 다시 그린다
+    private Optional<ToolDataReport> last = Optional.empty();
 
     public DataController(QueryToolDataUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone) {
         this.query = Objects.requireNonNull(query, "query");
@@ -28,6 +31,12 @@ public final class DataController {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.zone = Objects.requireNonNull(zone, "zone");
         panel.onRefresh(this::refresh);
+    }
+
+    /** 사이드바의 대화 제목이 바뀌었다 — 이름만 다시 그린다. */
+    public void titles(ConversationTitles next) {
+        titles = Objects.requireNonNull(next, "next");
+        last.ifPresent(this::render);
     }
 
     /** 화면이 보이거나 가려졌다. */
@@ -41,6 +50,7 @@ public final class DataController {
         } else if (!now && running.isPresent()) {
             running.get().cancel();
             running = Optional.empty();
+            last = Optional.empty();
             panel.show(List.of(), "", false);
         }
     }
@@ -65,12 +75,17 @@ public final class DataController {
     }
 
     private void received(ToolDataReport report) {
-        List<FileNode> nodes = DataNodes.of(report, clock.instant(), zone);
-        String status = report.complete() ? Msg.DATA_NOTE.text() : Msg.TOOLKIT_LOADING.text();
-        panel.show(nodes, status, !report.complete());
+        last = Optional.of(report);
+        render(report);
         if (report.complete()) {
             read = true;
             running = Optional.empty();
         }
+    }
+
+    private void render(ToolDataReport report) {
+        List<FileNode> nodes = DataNodes.of(report, titles, clock.instant(), zone);
+        String status = report.complete() ? Msg.DATA_NOTE.text() : Msg.TOOLKIT_LOADING.text();
+        panel.show(nodes, status, !report.complete());
     }
 }

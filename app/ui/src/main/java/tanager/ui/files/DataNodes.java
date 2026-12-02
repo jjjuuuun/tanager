@@ -20,24 +20,23 @@ import tanager.ui.i18n.Msg;
  * 폴더가 열린다 — 내용은 앱에서 열지 않는다.
  */
 final class DataNodes {
-    private static final int SHORT_ID = 8;
     private static final Comparator<ToolDataPart> LARGEST =
             Comparator.comparingLong((ToolDataPart part) -> part.item().bytes()).reversed();
 
     private DataNodes() {}
 
-    static List<FileNode> of(ToolDataReport report, Instant now, ZoneId zone) {
+    static List<FileNode> of(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
         Map<ShellEnvironment, List<ToolDataPart>> byEnv = new LinkedHashMap<>();
         for (ToolDataReport.Entry entry : report.entries()) {
             byEnv.computeIfAbsent(entry.env(), env -> new ArrayList<>()).add(entry.part());
         }
         List<FileNode> nodes = new ArrayList<>();
-        byEnv.forEach((env, parts) ->
-                nodes.add(FileNode.group(env.toString(), environment(env), total(parts), "", kinds(parts, now, zone))));
+        byEnv.forEach((env, parts) -> nodes.add(
+                FileNode.group(env.toString(), environment(env), total(parts), "", kinds(parts, titles, now, zone))));
         return List.copyOf(nodes);
     }
 
-    private static List<FileNode> kinds(List<ToolDataPart> parts, Instant now, ZoneId zone) {
+    private static List<FileNode> kinds(List<ToolDataPart> parts, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> groups = new ArrayList<>();
         List<ToolDataPart> conversations = of(parts, ToolDataPart.Kind.CONVERSATION);
         add(
@@ -46,13 +45,14 @@ final class DataNodes {
                 Msg.DATA_CONVERSATIONS,
                 Msg.DATA_CONVERSATIONS_TIP,
                 conversations,
-                projects(conversations, now, zone));
+                projects(conversations, titles, now, zone));
         List<ToolDataPart> rewind = of(parts, ToolDataPart.Kind.REWIND);
         List<FileNode> snapshots = new ArrayList<>();
         for (ToolDataPart part : rewind) {
             String project =
                     part.project().map(path -> ArtifactNodes.name(path) + " · ").orElse("");
-            snapshots.add(ArtifactNodes.folder(part.folder(), project + conversation(part), part.item(), now, zone));
+            snapshots.add(
+                    ArtifactNodes.folder(part.folder(), project + conversation(part, titles), part.item(), now, zone));
         }
         add(groups, "rewind", Msg.DATA_REWIND, Msg.DATA_REWIND_TIP, rewind, snapshots);
         List<ToolDataPart> internal = of(parts, ToolDataPart.Kind.INTERNAL);
@@ -71,7 +71,8 @@ final class DataNodes {
         }
     }
 
-    private static List<FileNode> projects(List<ToolDataPart> conversations, Instant now, ZoneId zone) {
+    private static List<FileNode> projects(
+            List<ToolDataPart> conversations, ConversationTitles titles, Instant now, ZoneId zone) {
         Map<String, List<ToolDataPart>> byFolder = new LinkedHashMap<>();
         for (ToolDataPart part : conversations) {
             byFolder.computeIfAbsent(part.folder(), folder -> new ArrayList<>()).add(part);
@@ -85,7 +86,7 @@ final class DataNodes {
             for (ToolDataPart part : each.getValue()) {
                 FileNode row = ArtifactNodes.folder(
                         part.conversation().map(id -> id.value()).orElse(part.folder()),
-                        conversation(part),
+                        conversation(part, titles),
                         part.item(),
                         now,
                         zone);
@@ -93,7 +94,7 @@ final class DataNodes {
                         row.id(),
                         row.label(),
                         row.detail(),
-                        row.tooltip(),
+                        row.label() + " · " + row.tooltip(),
                         false,
                         Optional.of(new FileNode.Target(part.item().path(), FileNode.Opens.CONTAINING_FOLDER, true)),
                         List.of()));
@@ -121,9 +122,11 @@ final class DataNodes {
                 .toList();
     }
 
-    private static String conversation(ToolDataPart part) {
-        String id = part.conversation().map(known -> known.value()).orElse(part.folder());
-        return Msg.ARTIFACTS_CONVERSATION.text(id.substring(0, Math.min(SHORT_ID, id.length())));
+    // 대화 ID 가 아닌 폴더 이름이면 그대로
+    private static String conversation(ToolDataPart part, ConversationTitles titles) {
+        return part.conversation()
+                .map(id -> ArtifactNodes.label(part.item().path().env(), id, titles))
+                .orElse(part.folder());
     }
 
     private static long bytes(List<ToolDataPart> parts) {

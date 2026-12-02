@@ -484,9 +484,10 @@ final class MainWindow {
         return all;
     }
 
-    /** 사이드바가 가진 대화 제목이 바뀌었다(#330) — 산출물 화면의 대화 이름에 쓴다. EDT 에서 부른다. */
+    /** 사이드바가 가진 대화 제목이 바뀌었다(#330) — 산출물 · Claude 데이터 화면의 대화 이름에 쓴다. EDT 에서 부른다. */
     void titlesChanged(ConversationTitles titles) {
         artifacts.titles(titles);
+        toolData.titles(titles);
     }
 
     /** 이력 · 세션 · 환경 순서가 바뀌었다 — 사이드바를 다음 틱에 한 번 다시 그린다(#84). EDT 에서 부른다. */
