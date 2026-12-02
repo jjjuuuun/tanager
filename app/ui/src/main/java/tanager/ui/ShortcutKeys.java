@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import tanager.ui.keys.KeyAction;
+import tanager.ui.keys.KeyChars;
 import tanager.ui.keys.KeyInput;
 import tanager.ui.keys.KeyRoute;
 import tanager.ui.keys.Keymap;
@@ -65,6 +66,11 @@ final class ShortcutKeys {
                 swallowTyped = true;
             }
             return byPrefix;
+        }
+        // 자판이 Ctrl+Alt 로 글자를 치면(독일어 Ctrl+Alt+0 = }) 단축키보다 글자가 먼저다(#329)
+        if (event.getID() == KeyEvent.KEY_PRESSED && KeyChars.typesWithCtrlAlt(event)) {
+            swallowTyped = false;
+            return new KeyRoute.Pass();
         }
         return keymapRoute(input.get());
     }

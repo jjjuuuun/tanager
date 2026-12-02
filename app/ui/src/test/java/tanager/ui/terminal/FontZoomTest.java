@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 터미널 글자 임시 배율(#273, 보기 › 글자 크게 Ctrl+= · 작게 Ctrl+- · 원래 크기 Ctrl+0). 설정의 크기 값은 바꾸지 않는다. */
+/** 터미널 글자 임시 배율(#273, 보기 › 글자 크게 Ctrl+Alt+= · 작게 Ctrl+Alt+- · 원래 크기 Ctrl+Alt+0). 설정의 크기 값은 바꾸지 않는다. */
 class FontZoomTest {
 
     @Test

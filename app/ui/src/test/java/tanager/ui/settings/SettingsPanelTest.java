@@ -484,6 +484,21 @@ class SettingsPanelTest {
     }
 
     @Test
+    @DisplayName("셸 · Claude Code 가 쓰는 키는 받아 두고 그 칸에 알린다(#329)")
+    void shellKeyIsAcceptedWithWarning() {
+        // given
+        run(() -> panel.select("keys"));
+
+        // when
+        run(() -> panel.pressKey("keys.prefix", new Key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)));
+
+        // then
+        assertThat(onEdt(panel::pendingCount)).isEqualTo(1);
+        assertThat(onEdt(() -> panel.warning("keys.prefix")))
+                .hasValueSatisfying(text -> assertThat(text).contains("Ctrl+B").contains("Claude Code"));
+    }
+
+    @Test
     @DisplayName("비어 있는 키를 누르면 저장할 때 그 동작의 바인딩 하나만 쓴다")
     void freeKeyIsSaved() {
         // given

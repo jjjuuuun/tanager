@@ -130,11 +130,11 @@ class PaneMenuTest {
                         new PaneMenu.Item("위", false, new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.UP))),
                         new PaneMenu.Item("아래", false, new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.DOWN))),
                         new PaneMenu.Item(
-                                "왼쪽 (Ctrl+Shift+←)",
+                                "왼쪽 (Ctrl+Alt+Shift+←)",
                                 false,
                                 new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.LEFT))),
                         new PaneMenu.Item(
-                                "오른쪽 (Ctrl+Shift+→)",
+                                "오른쪽 (Ctrl+Alt+Shift+→)",
                                 true,
                                 new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.RIGHT))));
         assertThat(fromRight.items()).extracting(PaneMenu.Item::enabled).containsExactly(false, false, true, false);

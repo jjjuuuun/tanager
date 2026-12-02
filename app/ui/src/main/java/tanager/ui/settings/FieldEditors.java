@@ -652,6 +652,10 @@ final class FieldEditors {
         void press(Key key) {
             switch (KeyConflicts.check(context.keymap(), actionId, key)) {
                 case KeyConflicts.Accepted(String raw) -> sink.submit(field.key(), Optional.of(text(raw)));
+                case KeyConflicts.ShellKey(String name, String raw) -> {
+                    sink.submit(field.key(), Optional.of(text(raw)));
+                    sink.warn(Msg.SETTINGS_WINDOW_KEY_SHELL.text(name));
+                }
                 case KeyConflicts.Reserved(String name) -> sink.warn(Msg.SETTINGS_WINDOW_KEY_RESERVED.text(name));
                 case KeyConflicts.TakenBy(String name, String by) ->
                     sink.warn(Msg.SETTINGS_WINDOW_KEY_TAKEN.text(name, ownerName(by)));
