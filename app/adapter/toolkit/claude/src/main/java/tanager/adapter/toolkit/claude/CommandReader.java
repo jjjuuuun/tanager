@@ -17,7 +17,7 @@ final class CommandReader implements ClaudeReader {
                     .ifPresent(commands -> MarkdownTree.walk(
                             out,
                             commands,
-                            (file, path) -> out.frontmatter(file)
+                            (file, path) -> out.frontmatterOrEmpty(file)
                                     .ifPresent(fm -> out.item(ClaudeItems.item(
                                             ToolkitKind.COMMAND,
                                             root.scope(),
