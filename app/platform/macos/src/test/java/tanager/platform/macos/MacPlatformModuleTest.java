@@ -8,6 +8,7 @@ import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PlatformModule;
@@ -87,6 +88,14 @@ class MacPlatformModuleTest {
 
         // then
         assertThat(answer).isEmpty();
+    }
+
+    @Test
+    @DisplayName("osInfo() 는 macOS 와 그 버전이다(#319)")
+    void osInfo() {
+        // when / then
+        assertThat(new MacPlatformModule().osInfo(new OperatingSystem("Mac OS X", "15.1", "aarch64")))
+                .isEqualTo(new OsInfo("macOS", Optional.of("15.1"), "arm64"));
     }
 
     @Test

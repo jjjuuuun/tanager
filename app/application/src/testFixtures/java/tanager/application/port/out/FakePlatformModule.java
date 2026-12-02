@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.domain.history.PathTranslator;
 import tanager.domain.history.WslMount;
 import tanager.domain.session.ShellProfile;
@@ -262,6 +263,11 @@ public final class FakePlatformModule implements PlatformModule {
     /** 동시에 돈 {@code appearance()} 호출 수의 최댓값. */
     public int maxConcurrentAppearanceCalls() {
         return maxAppearanceInFlight.get();
+    }
+
+    @Override
+    public OsInfo osInfo(OperatingSystem os) {
+        return OsInfo.of(os);
     }
 
     /** 기본 {@link FakeResourceProbe}(값을 바꾸려면 이것을 설정한다). */

@@ -66,6 +66,11 @@ class PlatformSelectionTest {
         }
 
         @Override
+        public OsInfo osInfo(OperatingSystem os) {
+            throw new UnsupportedOperationException("선택 테스트에서는 쓰지 않는다");
+        }
+
+        @Override
         public tanager.application.port.out.ResourceProbe resources() {
             throw new UnsupportedOperationException("선택 테스트에서는 쓰지 않는다");
         }

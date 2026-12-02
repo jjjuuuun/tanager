@@ -138,6 +138,19 @@ class ConfirmDialogTest {
     }
 
     @Test
+    @DisplayName("알리는 상자는 줄마다 한 줄씩 보이고 버튼은 확인 하나다(정보 창, #319)")
+    void informationLines() {
+        // when
+        ConfirmDialog dialog = onEdt(() -> layOut(ConfirmDialog.information(List.of("버전 1.1.1", "A & B"))));
+
+        // then
+        assertThat(dialog.textLabel().getText()).isEqualTo("<html>버전 1.1.1<br>A &amp; B</html>");
+        assertThat(dialog.choiceButtons()).extracting(JButton::getText).containsExactly("확인");
+        int pad = Spacing.DIALOG.px();
+        assertThat(dialog.content().getInsets()).isEqualTo(new Insets(pad, pad, pad, pad));
+    }
+
+    @Test
     @DisplayName("긴 문장은 정해진 폭에서 줄을 바꿔 대화 상자가 옆으로 길어지지 않는다")
     void longSentenceWraps() {
         // given
