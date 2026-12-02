@@ -14,6 +14,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import tanager.application.port.out.ConversationError;
+import tanager.application.port.out.ConversationProcess;
 import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
@@ -70,8 +71,7 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     @Override
     public Result<ConversationScan, ConversationError> scan(ConversationQuery query) {
         Objects.requireNonNull(query, "query");
-        ClaudeLocations locations = ClaudeLocations.resolve(
-                query.env(), Optional.of(query.home()), query.variables(), query.paths(), query.host(), Files::exists);
+        ClaudeLocations locations = locationsOf(query);
         if (!locations.ignored().isEmpty()) {
             LOG.log(
                     Level.INFO,
@@ -131,6 +131,21 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             return Result.err(new ConversationError.UnknownFormat());
         }
         return Result.ok(new ConversationScan(conversations, tally.skipped));
+    }
+
+    /** {@code <사용자 폴더>/sessions/<pid>.json} 의 기록(#322) — {@link SessionFiles}. */
+    @Override
+    public List<ConversationProcess> processes(ConversationQuery query) {
+        Objects.requireNonNull(query, "query");
+        return locationsOf(query)
+                .userDir()
+                .map(dir -> new SessionFiles(opener).read(dir.host().resolve("sessions")))
+                .orElse(List.of());
+    }
+
+    private static ClaudeLocations locationsOf(ConversationQuery query) {
+        return ClaudeLocations.resolve(
+                query.env(), Optional.of(query.home()), query.variables(), query.paths(), query.host(), Files::exists);
     }
 
     @Override

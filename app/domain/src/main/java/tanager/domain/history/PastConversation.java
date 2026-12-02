@@ -5,7 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 
 /**
- * AI 도구의 이전 대화 하나(FR-TK-09). 트리 투영의 입력이라 {@link SessionLeaf} 와 같은 자리(history)에 둔다. {@code title} 은 첫 사용자
+ * AI 도구의 이전 대화 하나(FR-TK-09). 트리 투영의 입력이라 history 에 둔다. {@code title} 은 첫 사용자
  * 메시지의 앞부분을 {@link #summarize} 로 줄인 것이고, 없으면 empty. 대화 내용은 개인 정보라(NFR-06) 메모리에만 둔다 — 저장 · 로그하지 않는다.
  * 불변식: title 이 있으면 이미 요약 규칙대로다({@code summarize(title) == title}).
  */
@@ -24,6 +24,11 @@ public record PastConversation(
         if (title.isPresent() && !summarize(title.get()).equals(title)) {
             throw new IllegalArgumentException("대화 제목이 요약 규칙(공백 접기 · 80 코드 포인트 · 제어 문자 없음)에 맞지 않는다");
         }
+    }
+
+    /** 이 대화의 정체(실행 중인 대화와 맞출 때). */
+    public ConversationRef ref() {
+        return new ConversationRef(source, id);
     }
 
     /**

@@ -47,7 +47,6 @@ import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryTree;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.PinnedEntry;
-import tanager.domain.history.SessionStatus;
 import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
@@ -60,11 +59,11 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
 /**
- * 시안 D 의 왼쪽 사이드바(#84, FR-HIS-02 · 03 · 04). 위는 '고정됨', 아래는 환경 → 폴더 → 세션. 이력 · 세션 · 환경 순서가 바뀌면 다시
- * 투영하되 펼침 · 선택은 경로 · 창 ID 로 이어 간다({@link ExpansionState}). 모든 메서드는 EDT 에서 부른다.
+ * 시안 D 의 왼쪽 사이드바(#84, FR-HIS-02 · 03 · 04). 위는 '고정됨', 아래는 환경 → 폴더 → 대화. 이력 · 대화 · 환경 순서가 바뀌면 다시
+ * 투영하되 펼침 · 선택은 경로 · 대화 ID 로 이어 간다({@link ExpansionState}). 모든 메서드는 EDT 에서 부른다.
  *
- * <p>이전 대화(FR-TK-09, #219, 시안 B): 폴더의 세션 다음에 접힌 "대화 N" 묶음, 펴면 최근 20개 + "더 보기 · 20". 묶음 펼침과 폴더별 보일
- * 수는 앱이 떠 있는 동안만 기억한다(사이드바 펼침과 같이 state.json 에 저장하지 않는다). 대화 더블클릭 · Enter 는 그 폴더에서 새 창으로 이어서
+ * <p>이전 대화(FR-TK-09, #219 · #322): 폴더 바로 아래에 최근 20개 + "더 보기 · 20", 그다음 하위 폴더. 열린 셸 창은 트리에 보이지 않고, 지금 이
+ * 앱의 창에서 실행 중인 대화 줄 앞에만 초록 점이 있다. 폴더별 보일 수는 앱이 떠 있는 동안만 기억한다(사이드바 펼침과 같이 state.json 에 저장하지 않는다). 대화 더블클릭 · Enter 는 그 폴더에서 새 창으로 이어서
  * 하기다.
  */
 public final class SidebarPanel {
@@ -109,7 +108,6 @@ public final class SidebarPanel {
     private Runnable leave = () -> {};
     private Runnable onCollapse = () -> {};
     private SidebarOpener opener = SidebarOpener.NONE;
-    private SidebarSessions sessions = SidebarSessions.NONE;
     private SidebarConversations conversations = SidebarConversations.NONE;
     private InstantSource clock = InstantSource.system();
     private ZoneId zone = ZoneId.systemDefault();
@@ -338,7 +336,7 @@ public final class SidebarPanel {
         if (!drawn) {
             restored = initial(next);
         } else if (nowSearching) {
-            // 전부 편다 — 맞은 대화가 있는 묶음도 저절로 펴진다
+            // 전부 편다 — 맞은 대화가 보이게
             restored = new ExpansionState.Restored(
                     Nodes.keys(next, true), before.restoreIn(next).selected());
         } else if (searching) {
@@ -362,8 +360,7 @@ public final class SidebarPanel {
     }
 
     /**
-     * 사용자가 폴더(그 경로) · 세션(그 세션의 cwd) · 대화와 그 묶음(그 폴더, #219)을 고르면 그 경로를 알린다 — 도구함 대상(#217). cwd 를
-     * 모르는 세션 · 환경 · '고정됨' 머리는 알리지 않는다. 다시 투영하며 선택을 되살릴 때도 알리지 않는다. EDT 에서 부른다.
+     * 사용자가 폴더(그 경로) · 대화(그 폴더, #219)를 고르면 그 경로를 알린다 — 도구함 대상(#217). 환경 · '고정됨' 머리는 알리지 않는다. 다시 투영하며 선택을 되살릴 때도 알리지 않는다. EDT 에서 부른다.
      */
     public void onSelect(Consumer<WorkspacePath> listener) {
         this.onSelect = Objects.requireNonNull(listener, "listener");
@@ -379,11 +376,6 @@ public final class SidebarPanel {
         this.opener = Objects.requireNonNull(next, "next");
     }
 
-    /** 세션 창에 부탁하는 길을 붙인다(#92). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */
-    public void sessions(SidebarSessions next) {
-        this.sessions = Objects.requireNonNull(next, "next");
-    }
-
     /** 이전 대화를 이어 하는 길을 붙인다(#219). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */
     public void conversations(SidebarConversations next) {
         this.conversations = Objects.requireNonNull(next, "next");
@@ -395,7 +387,7 @@ public final class SidebarPanel {
         this.zone = Objects.requireNonNull(nextZone, "nextZone");
     }
 
-    /** {@code item} 에서 열기 · 세션 메뉴의 {@code entry} 를 한다(#91 · #92). EDT 에서 부른다. */
+    /** {@code item} 에서 열기 메뉴의 {@code entry} 를 한다(#91). EDT 에서 부른다. */
     void open(MenuItem entry, SidebarItem item) {
         if (!entry.enabled() || item.target().isEmpty()) {
             return;
@@ -410,13 +402,6 @@ public final class SidebarPanel {
                     opener.openHome(env);
                 }
             }
-            case FOCUS -> sessionOf(target).ifPresent(session -> sessions.focus(session.pane()));
-            // 실행 중 강제 재시작은 M4 에서 판단 — 끝난 세션만
-            case RESTART ->
-                sessionOf(target)
-                        .filter(MenuTarget.Session::exited)
-                        .ifPresent(session -> sessions.restart(session.pane()));
-            case CLOSE -> sessionOf(target).ifPresent(session -> sessions.close(session.pane()));
             case OPEN_NEW_TAB ->
                 conversationOf(target).ifPresent(c -> conversations.resume(c, Optional.of(OpenPlacement.NEW_TAB)));
             case CONTINUE_HERE ->
@@ -427,14 +412,12 @@ public final class SidebarPanel {
         }
     }
 
-    // "여기서 claude --continue" 를 보이는 폴더 · 묶음(OpenMenu 와 같은 조건)
+    // "여기서 claude --continue" 를 보이는 폴더(OpenMenu 와 같은 조건)
     private static Optional<WorkspacePath> claudeFolderOf(MenuTarget target) {
         return switch (target) {
             case MenuTarget.Folder folder ->
                 folder.visit().filter(v -> v.usedBy(VisitSource.CLAUDE_CODE)).map(v -> folder.path());
-            case MenuTarget.ConversationGroup group ->
-                group.claudeCode() ? Optional.of(group.folder()) : Optional.empty();
-            case MenuTarget.Session _, MenuTarget.Environment _, MenuTarget.Conversation _ -> Optional.empty();
+            case MenuTarget.Environment _, MenuTarget.Conversation _ -> Optional.empty();
         };
     }
 
@@ -442,14 +425,13 @@ public final class SidebarPanel {
         return target instanceof MenuTarget.Conversation(PastConversation c) ? Optional.of(c) : Optional.empty();
     }
 
-    // 폴더는 포커스 창 옆에 그 경로를, 세션은 그 창 옆에 같은 셸 · 같은 경로를 연다
+    // 폴더는 포커스 창 옆에 그 경로를, 대화는 그 자리에서 이어서 한다
     private void openBeside(MenuTarget target, OpenPlacement placement) {
         switch (target) {
             case MenuTarget.Folder folder -> opener.open(folder.path(), Optional.empty(), Optional.of(placement));
-            case MenuTarget.Session session -> opener.openSame(session.pane(), placement);
             case MenuTarget.Conversation(var conversation) ->
                 conversations.resume(conversation, Optional.of(placement));
-            case MenuTarget.Environment _, MenuTarget.ConversationGroup _ -> {}
+            case MenuTarget.Environment _ -> {}
         }
     }
 
@@ -457,12 +439,7 @@ public final class SidebarPanel {
         return target instanceof MenuTarget.Folder folder ? Optional.of(folder.path()) : Optional.empty();
     }
 
-    private static Optional<MenuTarget.Session> sessionOf(MenuTarget target) {
-        return target instanceof MenuTarget.Session session ? Optional.of(session) : Optional.empty();
-    }
-
     // 폴더 더블클릭 · Enter = 설정 자리에 기본 셸로 열기(§8.4). 더블클릭은 펼치기 대신 열기다 — 펼치기는 화살표 · 손잡이.
-    // 세션은 한 번 누르기 · Enter = 그 창 포커스(#92) — 사이드바 포커스는 남기지 않고 터미널로.
     // 대화 더블클릭 · Enter = 설정 자리에서 이어서 하기, 더 보기 한 번 누르기 · Enter = 20개 더(#219)
     private void bindOpen() {
         tree.setToggleClickCount(0);
@@ -477,7 +454,6 @@ public final class SidebarPanel {
                         .filter(SidebarItem.class::isInstance)
                         .map(SidebarItem.class::cast);
                 if (e.getClickCount() == 1) {
-                    clicked.ifPresent(SidebarPanel.this::focusSession);
                     clicked.ifPresent(SidebarPanel.this::showMore);
                 } else if (e.getClickCount() == 2) {
                     clicked.ifPresent(SidebarPanel.this::openFolder);
@@ -491,7 +467,6 @@ public final class SidebarPanel {
             public void actionPerformed(ActionEvent e) {
                 selectedItem().ifPresent(item -> {
                     openFolder(item);
-                    focusSession(item);
                     resume(item);
                     showMore(item);
                 });
@@ -514,15 +489,11 @@ public final class SidebarPanel {
                 .ifPresent(p -> opener.open(p, Optional.empty(), Optional.empty()));
     }
 
-    private void focusSession(SidebarItem item) {
-        item.target().flatMap(SidebarPanel::sessionOf).ifPresent(session -> sessions.focus(session.pane()));
-    }
-
     private void resume(SidebarItem item) {
         item.target().flatMap(SidebarPanel::conversationOf).ifPresent(c -> conversations.resume(c, Optional.empty()));
     }
 
-    // 더 보기: 그 폴더의 보일 수를 20 늘리고 바로 다시 그린다. 묶음은 펼친 채다
+    // 더 보기: 그 폴더의 보일 수를 20 늘리고 바로 다시 그린다. 폴더는 펼친 채다
     private void showMore(SidebarItem item) {
         if (item.key() instanceof NodeKey.MoreConversations(WorkspacePath folder) && nextPage.containsKey(folder)) {
             shownConversations.put(folder, nextPage.get(folder));
@@ -560,17 +531,15 @@ public final class SidebarPanel {
                 refresh();
             }
             case EXPAND_ALL, COLLAPSE_ALL -> expandAll(item.key(), action == MenuAction.EXPAND_ALL);
-            // 열기 · 세션 동작은 open(MenuItem, …) 이 한다 — FolderMenu 항목이 아니라 여기까지 오지 않는다
-            case OPEN_RIGHT, OPEN_DOWN, OPEN_WITH, NEW_PANE, FOCUS, RESTART, CLOSE, OPEN_NEW_TAB, CONTINUE_HERE -> {}
+            // 열기 동작은 open(MenuItem, …) 이 한다 — FolderMenu 항목이 아니라 여기까지 오지 않는다
+            case OPEN_RIGHT, OPEN_DOWN, OPEN_WITH, NEW_PANE, OPEN_NEW_TAB, CONTINUE_HERE -> {}
         }
     }
 
     private static Optional<WorkspacePath> pathOf(MenuTarget target) {
         return switch (target) {
             case MenuTarget.Folder folder -> Optional.of(folder.path());
-            case MenuTarget.Session session -> session.cwd();
             case MenuTarget.Conversation(var conversation) -> Optional.of(conversation.cwd());
-            case MenuTarget.ConversationGroup group -> Optional.of(group.folder());
             case MenuTarget.Environment _ -> Optional.empty();
         };
     }
@@ -759,7 +728,7 @@ public final class SidebarPanel {
             boolean matched = switch (node) {
                 case TreeNode.Folder folder -> folder.matched() || hasMatch(folder.children());
                 case TreeNode.Conversation conversation -> conversation.matched();
-                case TreeNode.Session _, TreeNode.MoreConversations _ -> false;
+                case TreeNode.MoreConversations _ -> false;
             };
             if (matched) {
                 return true;
@@ -833,7 +802,7 @@ public final class SidebarPanel {
         }
     }
 
-    // 폴더의 자식은 세션 → "대화 N" 묶음 → 하위 폴더 순이다(시안 B — Nodes.keys 와 같은 순서)
+    // 폴더의 자식은 대화 → 더 보기 → 하위 폴더 순이다(#322 — Nodes.keys 와 같은 순서)
     private void addAll(DefaultMutableTreeNode parent, List<TreeNode> children, boolean searching) {
         for (TreeNode child : children) {
             switch (child) {
@@ -856,30 +825,10 @@ public final class SidebarPanel {
                                     claude
                                             ? new SidebarItem.Decoration.ClaudeUse(folder.conversations())
                                             : new SidebarItem.Decoration.None()));
-                    addAll(node, Nodes.sessions(folder), searching);
-                    ConversationGroup.of(folder, searching)
-                            .ifPresent(group -> addGroup(node, group, claude, searching));
+                    addConversations(node, ConversationRows.of(folder, searching), searching);
                     addAll(node, Nodes.folders(folder), searching);
                 }
-                case TreeNode.Session session ->
-                    add(
-                            parent,
-                            new SidebarItem(
-                                    Nodes.keyOf(session),
-                                    SidebarText.session(session.session()),
-                                    Optional.empty(),
-                                    session.session().cwd().map(cwd -> cwd.path()),
-                                    session.session().status() instanceof SessionStatus.Running
-                                            ? SidebarItem.Kind.SESSION_RUNNING
-                                            : SidebarItem.Kind.SESSION_EXITED,
-                                    false,
-                                    Optional.of(new MenuTarget.Session(
-                                            session.session().pane(),
-                                            session.session().cwd(),
-                                            session.session().status() instanceof SessionStatus.Exited)),
-                                    false,
-                                    false));
-                // 폴더가 묶음으로 모아 그린다 — addGroup
+                // 폴더가 맡는다 — addConversations
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
             }
         }
@@ -891,31 +840,20 @@ public final class SidebarPanel {
                 || folder.visit().map(v -> v.usedBy(VisitSource.CLAUDE_CODE)).orElse(false);
     }
 
-    private void addGroup(
-            DefaultMutableTreeNode folderNode, ConversationGroup group, boolean claude, boolean searching) {
-        DefaultMutableTreeNode head = add(
-                folderNode,
-                new SidebarItem(
-                        new NodeKey.ConversationGroup(group.folder()),
-                        group.label(),
-                        Optional.empty(),
-                        Optional.empty(),
-                        SidebarItem.Kind.CONVERSATION_GROUP,
-                        false,
-                        Optional.of(new MenuTarget.ConversationGroup(group.folder(), claude)),
-                        false,
-                        false));
+    // 폴더 바로 아래의 대화 줄 · 더 보기(#322). 검색 중에는 맞은 대화만이다
+    private void addConversations(
+            DefaultMutableTreeNode folderNode, ConversationRows conversations, boolean searching) {
         String text = folderText();
-        for (TreeNode.Conversation row : group.rows()) {
+        for (TreeNode.Conversation row : conversations.rows()) {
             PastConversation c = row.conversation();
             String summary = ConversationText.summary(c);
             add(
-                    head,
+                    folderNode,
                     new SidebarItem(
                             Nodes.keyOf(row),
                             summary,
                             Optional.empty(),
-                            Optional.of(SidebarText.conversationTooltip(c, zone, locale)),
+                            Optional.of(SidebarText.conversationTooltip(c, row.running(), zone, locale)),
                             SidebarItem.Kind.CONVERSATION,
                             row.matched(),
                             Optional.of(new MenuTarget.Conversation(c)),
@@ -925,14 +863,15 @@ public final class SidebarPanel {
                                     ConversationDates.compact(c.lastActive(), clock.instant(), zone),
                                     searching && row.matched()
                                             ? ConversationText.find(summary, text)
-                                            : Optional.empty())));
+                                            : Optional.empty(),
+                                    row.running())));
         }
-        group.more().ifPresent(count -> {
-            nextPage.put(group.folder(), group.shownAfterMore());
+        conversations.more().ifPresent(count -> {
+            nextPage.put(conversations.folder(), conversations.shownAfterMore());
             add(
-                    head,
+                    folderNode,
                     new SidebarItem(
-                            new NodeKey.MoreConversations(group.folder()),
+                            new NodeKey.MoreConversations(conversations.folder()),
                             Msg.SIDEBAR_CONVERSATIONS_MORE.text(count),
                             Optional.empty(),
                             Optional.empty(),

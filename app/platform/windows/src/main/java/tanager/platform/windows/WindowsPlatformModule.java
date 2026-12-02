@@ -10,6 +10,7 @@ import java.util.concurrent.Executor;
 import java.util.function.Function;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.platform.OsInfo;
+import tanager.application.port.out.AppProcesses;
 import tanager.application.port.out.DirectoryProbe;
 import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.Integration;
@@ -206,6 +207,12 @@ public final class WindowsPlatformModule implements PlatformModule {
     @Override
     public OsInfo osInfo(OperatingSystem os) {
         return WindowsOsInfo.read(new ProcessCommandRunner(), OS_INFO_TIMEOUT, os);
+    }
+
+    /** 조상 프로세스 · {@code /proc} 의 {@code TANAGER_RC} 로 본다(#322). 외부 명령을 부르지 않는다. */
+    @Override
+    public AppProcesses processes() {
+        return WindowsAppProcesses.system();
     }
 
     /** JDK · FileStore · wsl.exe 로 잰다(#187). 부를 때마다 새 수집기다 — 상태가 없다. */

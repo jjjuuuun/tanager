@@ -70,6 +70,7 @@ import tanager.application.service.MissingPathScanner;
 import tanager.application.service.PaneManager;
 import tanager.application.service.ProfileCatalog;
 import tanager.application.service.ResourceWatcher;
+import tanager.application.service.RunningConversationWatcher;
 import tanager.application.service.SessionStarter;
 import tanager.application.service.SettingsCatalog;
 import tanager.application.service.SettingsReloader;
@@ -257,6 +258,14 @@ final class Assembly {
                 platform.hostFiles(),
                 task -> Thread.ofVirtual().name("tanager-conversations").start(task),
                 InstantSource.system());
+        // 사이드바의 실행 중인 대화 표시(#322). 세션이 있는 동안 5초마다 가상 스레드에서 작은 파일만 읽는다 — wsl.exe 를 부르지 않는다
+        new RunningConversationWatcher(
+                state,
+                conversationSources,
+                platform.hostFiles(),
+                platform.processes(),
+                scheduler,
+                task -> Thread.ofVirtual().name("tanager-running-conversations").start(task));
         EnvironmentRecorder environments = new EnvironmentRecorder(state);
         detectShells(catalog, environments);
         // 설정을 읽기 전에 구독해야 시작 때 쓸 수 없는 실행 파일을 알린다(#328)

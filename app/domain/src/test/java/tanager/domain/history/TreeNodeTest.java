@@ -82,7 +82,8 @@ class TreeNodeTest {
 
         // when · then
         assertThat(new TreeNode.Conversation(c).matched()).isFalse();
-        assertThat(new TreeNode.Conversation(c, true).matched()).isTrue();
+        assertThat(new TreeNode.Conversation(c, true, false).matched()).isTrue();
+        assertThat(new TreeNode.Conversation(c).running()).isFalse();
     }
 
     @Test

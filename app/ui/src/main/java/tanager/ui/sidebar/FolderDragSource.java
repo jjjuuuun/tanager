@@ -10,7 +10,7 @@ import javax.swing.TransferHandler;
 import javax.swing.tree.DefaultMutableTreeNode;
 
 /**
- * 사이드바 트리에서 폴더를 끌어 내보낸다(#151, FR-LAY-13). 고른 노드가 폴더(고정 항목 포함)일 때만 그 경로를 내보내고, 세션 · 환경 노드는 끌리지
+ * 사이드바 트리에서 폴더를 끌어 내보낸다(#151, FR-LAY-13). 고른 노드가 폴더(고정 항목 포함)일 때만 그 경로를 내보내고, 대화 · 환경 노드는 끌리지
  * 않는다. 복사만 한다 — 트리에서 아무것도 빠지지 않는다. 받는 쪽은 창 영역({@code tanager.ui.layout.FolderDrops})이다.
  */
 final class FolderDragSource extends TransferHandler {

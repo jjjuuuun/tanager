@@ -6,6 +6,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
@@ -23,6 +24,9 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final List<Scan> scans = new ArrayList<>();
     private final List<ConversationQuery> queries = new ArrayList<>();
     private Set<String> variables = Set.of();
+    private final Map<ShellEnvironment, List<ConversationProcess>> processes = new HashMap<>();
+    private final List<ConversationQuery> processQueries = new ArrayList<>();
+    private Optional<RuntimeException> processesFailure = Optional.empty();
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -68,6 +72,31 @@ public final class ScriptedConversationSource implements ConversationSource {
                 .orElseThrow(() -> new IllegalStateException("홈을 열 수 없는데 읽기를 맡겼다: " + query.home()));
         scans.add(new Scan(query.env(), hostHome));
         return answers.getOrDefault(query.env(), Result.err(new ConversationError.NoHistory()));
+    }
+
+    /** {@code env} 의 실행 중 프로세스 기록으로 {@code found} 를 돌려준다(#322). */
+    public synchronized ScriptedConversationSource processes(ShellEnvironment env, List<ConversationProcess> found) {
+        processes.put(Objects.requireNonNull(env, "env"), List.copyOf(found));
+        return this;
+    }
+
+    /** {@link #processes(ConversationQuery)} 가 이 예외를 던진다(공급자 버그 흉내). 빈 값이면 다시 정상이다. */
+    public synchronized void failProcessesWith(Optional<RuntimeException> failure) {
+        this.processesFailure = Objects.requireNonNull(failure, "failure");
+    }
+
+    @Override
+    public synchronized List<ConversationProcess> processes(ConversationQuery query) {
+        processQueries.add(Objects.requireNonNull(query, "query"));
+        if (processesFailure.isPresent()) {
+            throw processesFailure.get();
+        }
+        return processes.getOrDefault(query.env(), List.of());
+    }
+
+    /** {@link #processes(ConversationQuery)} 가 받은 쿼리들(받은 순서, 불변 사본). */
+    public synchronized List<ConversationQuery> processQueries() {
+        return List.copyOf(processQueries);
     }
 
     @Override
