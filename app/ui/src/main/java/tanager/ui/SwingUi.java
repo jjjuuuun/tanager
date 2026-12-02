@@ -31,6 +31,7 @@ import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
+import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.out.AppConfig;
@@ -78,6 +79,7 @@ public final class SwingUi {
      * @param settings 지금 설정 · 설정 파일 · 바로 적용(FR-CFG-03, #274). 바뀐 설정은 {@code events} 의 SettingsChanged 로 온다
      * @param registry 설정 창(Ctrl+,, #274)이 화면을 만드는 섹션 · 항목 목록
      * @param schemes 사용자 터미널 색 구성표 — 시작할 때 읽어 터미널 색에 쓰고, 설정 창이 가져온다(#274)
+     * @param executables 설정 창의 셸 실행 파일 칸(#328)
      * @param resources 상태줄 오른쪽의 리소스 표시(#187 · #188). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param missingPaths 창이 활성화되면 사라진 이력 경로를 다시 확인한다(FR-HIS-08, #186)
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
@@ -102,6 +104,7 @@ public final class SwingUi {
             SettingsUseCase settings,
             SettingsRegistry registry,
             ColorSchemesUseCase schemes,
+            ShellExecutablesUseCase executables,
             AppEvents events,
             WatchResourcesUseCase resources,
             CheckMissingPathsUseCase missingPaths,
@@ -212,6 +215,7 @@ public final class SwingUi {
                             settings,
                             schemes,
                             profiles,
+                            executables,
                             Map.of(ConfigPath.of("appearance", "language"), new JsonValue.Text(startLanguage.name())),
                             terminalSchemes::preview,
                             terminalSchemes::userSchemes,

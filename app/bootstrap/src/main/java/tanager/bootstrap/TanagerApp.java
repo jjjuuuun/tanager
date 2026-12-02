@@ -87,6 +87,7 @@ public final class TanagerApp {
                         assembly.settings(),
                         assembly.settingsRegistry(),
                         assembly.colorSchemes(),
+                        assembly.executables(),
                         events,
                         assembly.resources(),
                         assembly.missingPaths(),

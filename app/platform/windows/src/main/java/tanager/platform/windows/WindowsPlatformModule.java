@@ -3,6 +3,7 @@ package tanager.platform.windows;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -16,7 +17,9 @@ import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.PlatformDirs;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.ResourceProbe;
+import tanager.application.port.out.ShellExecutables;
 import tanager.application.port.out.ShellIntegration;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.SystemAppearance;
 import tanager.application.port.out.SystemTools;
 import tanager.domain.history.PathTranslator;
@@ -59,8 +62,10 @@ public final class WindowsPlatformModule implements PlatformModule {
     }
 
     private static WindowsShellCatalog systemCatalog(CommandRunner runner, Function<String, Optional<String>> env) {
-        GitBashLocator git = new GitBashLocator(runner, new NioWindowsFiles(), env, GIT_REGISTRY_TIMEOUT);
-        return new WindowsShellCatalog(runner, env, WSL_LIST_TIMEOUT, git::find);
+        NioWindowsFiles files = new NioWindowsFiles();
+        GitBashLocator git = new GitBashLocator(runner, files, env, GIT_REGISTRY_TIMEOUT);
+        return new WindowsShellCatalog(
+                runner, new WindowsShellExecutables(files, env, git::find, PeFileVersion::read), WSL_LIST_TIMEOUT);
     }
 
     /**
@@ -135,6 +140,16 @@ public final class WindowsPlatformModule implements PlatformModule {
     @Override
     public List<ShellProfile> shells() {
         return shellCatalog.shells();
+    }
+
+    @Override
+    public List<ShellProfile> shells(Map<ShellTool, String> chosen) {
+        return shellCatalog.shells(chosen);
+    }
+
+    @Override
+    public ShellExecutables shellExecutables() {
+        return shellCatalog.executables();
     }
 
     @Override

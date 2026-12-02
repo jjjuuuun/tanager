@@ -95,6 +95,7 @@ import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.chrome.EmptyView;
 import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
+import tanager.ui.chrome.ShellTips;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
@@ -820,6 +821,7 @@ final class MainWindow {
                     ? Msg.TAB_SHELLS_DEFAULT.text(row.shell().name())
                     : row.shell().name();
             JMenuItem item = new JMenuItem(label);
+            item.setToolTipText(ShellTips.connected(row.shell()));
             item.addActionListener(e -> openShell(row.shell(), ShellChooser.target(AppMenuBar.altDown(e))));
             menu.add(item);
         }
@@ -1006,6 +1008,7 @@ final class MainWindow {
             case PaneMenu.Item item -> {
                 JMenuItem row = new JMenuItem(item.label());
                 row.setEnabled(item.enabled());
+                shellOf(item.command()).map(ShellTips::connected).ifPresent(row::setToolTipText);
                 row.addActionListener(e -> execute(id, item.command()));
                 yield row;
             }
@@ -1025,6 +1028,18 @@ final class MainWindow {
                 }
                 yield sub;
             }
+        };
+    }
+
+    private static Optional<ShellProfile> shellOf(PaneMenu.Command command) {
+        return switch (command) {
+            case PaneMenu.Command.OpenWith(OpenPlacement placement, ShellProfile shell) -> Optional.of(shell);
+            case PaneMenu.Command.ReopenWith(ShellProfile shell) -> Optional.of(shell);
+            case PaneMenu.Command.MakeDefault(ShellProfile shell) -> Optional.of(shell);
+            case PaneMenu.Command.Act act -> Optional.empty();
+            case PaneMenu.Command.SplitBefore split -> Optional.empty();
+            case PaneMenu.Command.ToNewTab toNewTab -> Optional.empty();
+            case PaneMenu.Command.Nothing nothing -> Optional.empty();
         };
     }
 

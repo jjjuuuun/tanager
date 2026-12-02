@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import org.junit.jupiter.api.DisplayName;
@@ -18,6 +19,8 @@ import tanager.application.platform.OperatingSystem;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.PlatformModule;
+import tanager.application.port.out.ShellExecutable;
+import tanager.application.port.out.ShellTool;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellProfile;
@@ -76,6 +79,27 @@ class WindowsPlatformModuleTest {
                 .forEach(p -> assertThat(Files.exists(Path.of(p.launch().executable())))
                         .as(p.launch().executable())
                         .isTrue());
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("실제 Windows 에서 powershell · cmd 는 자동으로 찾은 파일에 연결되고 버전이 보인다(#328)")
+    void realShellExecutables() {
+        // when
+        List<ShellExecutable> found =
+                new WindowsPlatformModule().shellExecutables().resolve(Map.of());
+
+        // then
+        assertThat(found).extracting(ShellExecutable::tool).containsExactly(ShellTool.values());
+        assertThat(found)
+                .filteredOn(e -> e.tool() == ShellTool.POWERSHELL || e.tool() == ShellTool.CMD)
+                .allSatisfy(e -> assertThat(e.used()).isPresent())
+                .extracting(e -> e.version().orElse(""))
+                .satisfiesExactly(
+                        powershell -> assertThat(powershell).matches("5\\.1\\.\\d+"),
+                        cmd -> assertThat(cmd).matches("10\\.0\\.\\d+"));
+        System.getLogger(getClass().getName()).log(System.Logger.Level.INFO, "셸 실행 파일: {0}", found);
     }
 
     @Test

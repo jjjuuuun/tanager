@@ -19,6 +19,7 @@ import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.FieldType;
 import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsSection;
+import tanager.application.port.out.ShellTool;
 import tanager.application.service.CoreSettings;
 import tanager.application.service.SettingsCatalog;
 import tanager.ui.keys.KeySettings;
@@ -27,7 +28,7 @@ import tanager.ui.keys.KeySettings;
 class SettingsTextTest {
     private static final String DIR = "/tanager/ui/i18n/";
     private static final SettingsRegistry REGISTRY =
-            new SettingsCatalog(List.of(new CoreSettings(), new KeySettings()));
+            new SettingsCatalog(List.of(new CoreSettings(List.of(ShellTool.values())), new KeySettings()));
 
     private static Properties load(String file) throws IOException {
         try (InputStream in = SettingsTextTest.class.getResourceAsStream(DIR + file)) {

@@ -15,6 +15,7 @@ import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsSection;
 import tanager.application.port.out.SettingsValues;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.Theme;
 
@@ -146,5 +147,32 @@ class CoreSettingsTest {
                 assertThat(field.helpKey()).startsWith("settings.");
             }
         }
+    }
+
+    @Test
+    @DisplayName("실행 파일 위치를 바꿀 수 있는 셸마다 셸 섹션 끝에 shells.executables.<셸> 칸을 둔다. 없는 OS 에는 칸이 없다(#328)")
+    void shellExecutableFields() {
+        // when
+        List<SettingField> shell = new CoreSettings(List.of(ShellTool.values()))
+                .sections().stream()
+                        .filter(s -> s.id().equals("shell"))
+                        .findFirst()
+                        .orElseThrow()
+                        .fields();
+
+        // then
+        assertThat(shell)
+                .extracting(SettingField::id)
+                .containsExactly(
+                        "defaultProfile",
+                        "profiles",
+                        "shells.executables.wsl",
+                        "shells.executables.powershell",
+                        "shells.executables.cmd",
+                        "shells.executables.gitBash");
+        assertThat(shell.getLast().type()).isEqualTo(new FieldType.ShellExecutablePath(ShellTool.GIT_BASH));
+        assertThat(shell.getLast().defaultValue()).isEmpty();
+        assertThat(sections.stream().flatMap(s -> s.fields().stream()).map(SettingField::id))
+                .noneMatch(id -> id.startsWith("shells."));
     }
 }

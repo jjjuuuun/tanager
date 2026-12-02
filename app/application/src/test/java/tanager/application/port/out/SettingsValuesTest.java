@@ -188,4 +188,19 @@ class SettingsValuesTest {
                 "settings.x.help",
                 List.of());
     }
+
+    @Test
+    @DisplayName("셸 실행 파일 위치(#328)는 지정한 것만 값이 있다")
+    void shellExecutables() {
+        // given
+        AppConfig config =
+                AppConfig.defaults().withShells(new ShellsConfig(Map.of(ShellTool.GIT_BASH, "D:\\Git\\bin\\bash.exe")));
+
+        // then
+        assertThat(SettingsValues.valueOf(config, ConfigPath.of("shells", "executables", "gitBash")))
+                .contains(text("D:\\Git\\bin\\bash.exe"));
+        assertThat(SettingsValues.valueOf(config, ShellTool.WSL.configPath())).isEmpty();
+        assertThat(SettingsValues.valueOf(config, ConfigPath.of("shells", "executables", "fish")))
+                .isEmpty();
+    }
 }

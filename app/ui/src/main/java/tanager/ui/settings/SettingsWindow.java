@@ -6,7 +6,9 @@ import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.io.File;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,17 +23,22 @@ import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.KeyStroke;
 import javax.swing.WindowConstants;
+import javax.swing.filechooser.FileFilter;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.SettingsUseCase.SettingsChange;
+import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.ExecutableProblem;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.SchemeImportError;
+import tanager.application.port.out.ShellExecutable;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalScheme;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.Result;
@@ -61,6 +68,7 @@ public final class SettingsWindow {
             SettingsUseCase settings,
             ColorSchemesUseCase schemes,
             ListProfilesUseCase profiles,
+            ShellExecutablesUseCase executables,
             Map<ConfigPath, JsonValue> startValues,
             Consumer<Optional<String>> preview,
             Consumer<List<TerminalScheme>> schemesLoaded,
@@ -71,6 +79,7 @@ public final class SettingsWindow {
             Objects.requireNonNull(settings, "settings");
             Objects.requireNonNull(schemes, "schemes");
             Objects.requireNonNull(profiles, "profiles");
+            Objects.requireNonNull(executables, "executables");
             startValues = Map.copyOf(startValues);
             Objects.requireNonNull(preview, "preview");
             Objects.requireNonNull(schemesLoaded, "schemesLoaded");
@@ -104,6 +113,8 @@ public final class SettingsWindow {
         JFrame window = frame.orElseGet(this::create);
         section.ifPresent(id -> panel.ifPresent(p -> p.select(id)));
         if (!window.isVisible()) {
+            // 닫아 둔 사이 설치하거나 지운 셸 실행 파일을 다시 본다(#328)
+            panel.ifPresent(this::loadShells);
             window.setVisible(true);
         }
         if ((window.getExtendedState() & JFrame.ICONIFIED) != 0) {
@@ -115,8 +126,12 @@ public final class SettingsWindow {
 
     /** 설정이 (다시) 읽혔다. 창이 아직 없으면 값만 들고 있다. */
     public void settingsChanged(AppConfig config) {
+        boolean executablesMoved = !latest.shells().equals(config.shells());
         latest = Objects.requireNonNull(config, "config");
         panel.ifPresent(p -> p.configChanged(config));
+        if (executablesMoved) {
+            panel.ifPresent(this::loadShells);
+        }
     }
 
     /** 사용자 구성표를 백그라운드에서 읽어 터미널 색 · 카드에 넣는다. 시작할 때 한 번, 가져온 뒤 다시 부른다. */
@@ -175,12 +190,20 @@ public final class SettingsWindow {
         window.getRootPane().setDefaultButton(content.defaultButton());
         frame = Optional.of(window);
         panel = Optional.of(content);
-        loadShells(content);
         return window;
     }
 
     private void loadShells(SettingsPanel content) {
         services.background().execute(() -> {
+            List<ShellExecutable> executables;
+            try {
+                executables = services.executables().executables();
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "셸 실행 파일 상태를 읽지 못했다", e);
+                executables = List.of();
+            }
+            List<ShellExecutable> connected = executables;
+            services.ui().execute(() -> content.executablesChanged(connected));
             List<ShellProfile> shells;
             try {
                 shells = services.profiles().list();
@@ -204,11 +227,59 @@ public final class SettingsWindow {
         };
     }
 
+    // 저장 직전에 한 번 더 본다 — 칸의 확인이 끝나기 전에 [저장]을 눌렀을 수 있다(#328)
+    private Map<ConfigPath, String> unusableExecutables(Map<ConfigPath, Optional<JsonValue>> changes) {
+        Map<ConfigPath, String> unusable = new LinkedHashMap<>();
+        for (ShellTool tool : ShellTool.values()) {
+            if (changes.getOrDefault(tool.configPath(), Optional.empty()).orElse(null)
+                    instanceof JsonValue.Text(String path)) {
+                services.executables()
+                        .check(tool, path)
+                        .ifPresent(problem ->
+                                unusable.put(tool.configPath(), ShellExecutableView.problem(problem, tool, path)));
+            }
+        }
+        return unusable;
+    }
+
     private final class WindowHost implements SettingsPanel.Host {
+        @Override
+        public void checkExecutable(ShellTool tool, String path, Consumer<ExecutableProblem> rejected) {
+            services.background()
+                    .execute(() -> services.executables()
+                            .check(tool, path)
+                            .ifPresent(problem -> services.ui().execute(() -> rejected.accept(problem))));
+        }
+
+        @Override
+        public Optional<Path> chooseFile(Component parent, String fileName) {
+            JFileChooser chooser = new JFileChooser();
+            chooser.setAcceptAllFileFilterUsed(false);
+            chooser.setFileFilter(new FileFilter() {
+                @Override
+                public boolean accept(File file) {
+                    return file.isDirectory() || file.getName().equalsIgnoreCase(fileName);
+                }
+
+                @Override
+                public String getDescription() {
+                    return fileName;
+                }
+            });
+            return chooser.showOpenDialog(parent) == JFileChooser.APPROVE_OPTION
+                    ? Optional.of(chooser.getSelectedFile().toPath())
+                    : Optional.empty();
+        }
+
         @Override
         public void write(Map<ConfigPath, Optional<JsonValue>> changes) {
             Map<ConfigPath, Optional<JsonValue>> wanted = Map.copyOf(changes);
             services.background().execute(() -> {
+                Map<ConfigPath, String> unusable = unusableExecutables(wanted);
+                if (!unusable.isEmpty()) {
+                    services.ui().execute(() -> panel.ifPresent(p -> p.rejected(unusable)));
+                    return;
+                }
                 Result<SettingsChange, ConfigError> result;
                 try {
                     result = services.settings().change(wanted);
