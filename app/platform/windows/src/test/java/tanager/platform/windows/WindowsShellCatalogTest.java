@@ -215,4 +215,27 @@ class WindowsShellCatalogTest {
         // then
         assertThat(ids(profiles)).containsExactly("wsl:Ubuntu", "powershell", "cmd");
     }
+
+    @Test
+    @DisplayName("Git Bash 를 찾으면 맨 뒤에 더한다 — Windows 환경, OSC 9;9(#327)")
+    void gitBashComesLast() {
+        // given
+        String bash = "C:\\Program Files\\Git\\bin\\bash.exe";
+        WindowsShellCatalog catalog =
+                new WindowsShellCatalog(new FakeCommandRunner(two()), ENV, TIMEOUT, () -> Optional.of(bash));
+
+        // when
+        List<ShellProfile> all = catalog.shells();
+
+        // then
+        assertThat(ids(all)).containsExactly("wsl:Ubuntu-24.04", "wsl:Debian", "powershell", "cmd", "gitBash");
+        assertThat(all.getLast())
+                .isEqualTo(new ShellProfile(
+                        new ProfileId("gitBash"),
+                        "Git Bash",
+                        ShellKind.GIT_BASH,
+                        new ShellEnvironment.Windows(),
+                        new LaunchTemplate(bash, List.of()),
+                        IntegrationMode.OSC9_9));
+    }
 }

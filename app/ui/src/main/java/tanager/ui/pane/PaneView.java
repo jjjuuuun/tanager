@@ -226,7 +226,7 @@ record PaneView(
         return switch (profile.kind()) {
             case BASH -> "bash";
             case ZSH -> "zsh";
-            case WINDOWS_POWERSHELL, CMD -> profile.name();
+            case WINDOWS_POWERSHELL, CMD, GIT_BASH -> profile.name();
         };
     }
 

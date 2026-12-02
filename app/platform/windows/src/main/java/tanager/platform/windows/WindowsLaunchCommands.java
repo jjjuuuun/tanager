@@ -13,7 +13,7 @@ import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 
-/** Windows 의 세 셸(WSL bash · PowerShell 5.1 · cmd)을 작업 경로에서 띄우는 PTY 명령. 순수 계산이다. */
+/** Windows 의 셸(WSL bash · PowerShell 5.1 · cmd · Git Bash)을 작업 경로에서 띄우는 PTY 명령. 순수 계산이다. */
 final class WindowsLaunchCommands {
     // wsl.exe 의 --cd ~ 는 리눅스 사용자의 홈으로 들어간다 — 홈을 미리 조회하지 않는다(ADR-0009)
     private static final String WSL_HOME = "~";
@@ -56,6 +56,14 @@ final class WindowsLaunchCommands {
     private static final String PS_LOAD_SCRIPT = "if (Test-Path -LiteralPath $env:" + PS_VARIABLE + ") "
             + "{ . ([scriptblock]::Create([IO.File]::ReadAllText($env:" + PS_VARIABLE + "))) }";
     private static final List<String> PS_INTEGRATION_ARGS = List.of("-NoExit", "-Command", PS_LOAD_SCRIPT);
+    // Git Bash 도 스크립트 경로를 환경 변수로만 넘긴다 — MSYS 런타임은 argv 의 ' 를 따옴표로 읽어 사용자 이름(O'Neil)에서 갈린다.
+    // 감쌀 원소에는 큰따옴표를 쓸 수 없으므로 IFS 를 비우고 글롭을 꺼 경로를 한 단어로 둔다(exec 한 bash 로 새지 않는다).
+    // CYG_SYS_BASHRC: bash 는 --rcfile 앞에 /etc/bash.bashrc 를 읽는데, tanager.bash 가 읽을 /etc/profile 이 그것을 또 읽는다 —
+    // 첫 번째를 건너뛴다. 스크립트를 못 읽으면 통합 없는 로그인 셸로 물러선다(#327)
+    private static final String GIT_BASH_SCRIPT = "IFS=; set -f; [ -r $" + RC_VARIABLE
+            + " ] && CYG_SYS_BASHRC=1 exec $BASH --rcfile $" + RC_VARIABLE + " -i; exec $BASH --login -i";
+    private static final List<String> GIT_BASH_INTEGRATION_ARGS = List.of("-c", GIT_BASH_SCRIPT);
+    private static final List<String> GIT_BASH_PLAIN_ARGS = List.of("--login", "-i");
     private static final String PROMPT = "PROMPT";
     // cmd 의 $e 는 ESC, $P 는 현재 경로. 따옴표는 붙이지 않는다 — OscScanner 가 따옴표 없는 OSC 9;9 도 읽는다
     private static final String PROMPT_PREFIX = "$e]9;9;$P$e\\";
@@ -82,6 +90,7 @@ final class WindowsLaunchCommands {
      *   <li>WSL bash: rcfile 을 주입하고, 앱 환경의 {@code wslenv} 는 보존한 채 {@code TANAGER_RC/p} 를 붙인다.
      *   <li>PowerShell 5.1: 환경 변수 {@code TANAGER_PS1} 의 스크립트를 {@code -Command} 에서 스크립트 블록으로 dot-source 한다(실행
      *       정책을 바꾸지 않는다).
+     *   <li>Git Bash: 환경 변수 {@code TANAGER_RC} 의 스크립트를 rcfile 로 읽는다. 통합이 없으면 {@code --login -i} 다.
      *   <li>cmd: 상속한 {@code prompt}(없거나 공백이면 {@code $P$G}) 앞에 OSC 9;9 를 붙인 {@code PROMPT} 를 준다.
      * </ul>
      */
@@ -173,9 +182,18 @@ final class WindowsLaunchCommands {
                         yield Map.of(PS_VARIABLE, directory.resolve(PS_SCRIPT).toString());
                     }
                     case CMD -> Map.of(PROMPT, mergedPrompt(prompt));
+                    case GIT_BASH -> {
+                        argv.addAll(GIT_BASH_INTEGRATION_ARGS);
+                        yield Map.of(RC_VARIABLE, directory.resolve(BASH_SCRIPT).toString());
+                    }
                     case BASH, ZSH -> Map.of();
                 };
-            case Integration.Unavailable _ -> Map.of();
+            case Integration.Unavailable _ -> {
+                if (kind == ShellKind.GIT_BASH) {
+                    argv.addAll(GIT_BASH_PLAIN_ARGS);
+                }
+                yield Map.of();
+            }
         };
         return new LaunchCommand(argv, Optional.of(cwd), environment, WINDOWS_NAMES);
     }

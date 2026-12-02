@@ -54,6 +54,14 @@ class WindowsLaunchCommandsTest {
             new LaunchTemplate(CMD_EXE, List.of()),
             IntegrationMode.NONE);
 
+    private static final ShellProfile GIT_BASH = new ShellProfile(
+            new ProfileId("gitBash"),
+            "Git Bash",
+            ShellKind.GIT_BASH,
+            new ShellEnvironment.Windows(),
+            new LaunchTemplate("C:\\Program Files\\Git\\bin\\bash.exe", List.of()),
+            IntegrationMode.OSC9_9);
+
     private static final String USER_PROFILE = "C:\\Users\\me";
 
     private static WorkingDir path(ShellEnvironment env, String raw) {
@@ -153,6 +161,39 @@ class WindowsLaunchCommandsTest {
         LaunchCommand command = of(CMD, new WorkingDir.Home());
 
         assertThat(command.argv()).containsExactly(CMD_EXE);
+        assertThat(command.workingDirectory()).contains(USER_PROFILE);
+    }
+
+    @Test
+    @DisplayName("P9 Git Bash 는 통합이 없으면 로그인 셸(--login -i)로 띄우고 작업 디렉터리를 Windows 경로로 준다(#327)")
+    void gitBashWithoutIntegration() {
+        LaunchCommand command = of(GIT_BASH, path(new ShellEnvironment.Windows(), "C:\\work"));
+
+        assertThat(command.argv()).containsExactly("C:\\Program Files\\Git\\bin\\bash.exe", "--login", "-i");
+        assertThat(command.workingDirectory()).contains("C:\\work");
+        assertThat(command.environment()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("P10 Git Bash 는 통합이 있으면 TANAGER_RC 로만 스크립트 경로를 넘기고, 못 읽으면 로그인 셸로 물러선다(#327)")
+    void gitBashWithIntegration() {
+        // given
+        Path directory = Path.of("O'Neil app", "shell-integration");
+
+        // when
+        LaunchCommand command = WindowsLaunchCommands.of(
+                GIT_BASH, new WorkingDir.Home(), USER_PROFILE, Optional.empty(), new Integration.Installed(directory));
+
+        // then
+        assertThat(command.argv())
+                .containsExactly(
+                        "C:\\Program Files\\Git\\bin\\bash.exe",
+                        "-c",
+                        "IFS=; set -f; [ -r $TANAGER_RC ] && CYG_SYS_BASHRC=1 exec $BASH --rcfile $TANAGER_RC -i; "
+                                + "exec $BASH --login -i");
+        assertThat(command.environment())
+                .isEqualTo(
+                        Map.of("TANAGER_RC", directory.resolve("tanager.bash").toString()));
         assertThat(command.workingDirectory()).contains(USER_PROFILE);
     }
 
