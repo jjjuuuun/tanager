@@ -149,7 +149,7 @@ public final class ConversationImporter implements ImportConversationsUseCase {
             return;
         }
         AppConfig config = current.settings().get();
-        List<ShellEnvironment> watched = watched(current);
+        List<ShellEnvironment> watched = BackgroundChecks.readable(current);
         Instant now = clock.instant();
         List<Read> due = new ArrayList<>();
         synchronized (monitor) {
@@ -173,18 +173,6 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         for (Read read : due) {
             io.execute(() -> read(read));
         }
-    }
-
-    // 탐지된 Windows 환경은 늘, WSL 배포판은 실행 중 세션이 있을 때만(VM 을 깨우지 않는다)
-    private static List<ShellEnvironment> watched(AppState current) {
-        List<ShellEnvironment> envs = new ArrayList<>();
-        for (ShellEnvironment env : current.environments()) {
-            if (env instanceof ShellEnvironment.Windows) {
-                envs.add(env);
-            }
-        }
-        envs.addAll(BackgroundChecks.awakeDistros(current.sessions().leaves()));
-        return envs;
     }
 
     private record Read(ConversationSource source, ImportOrigin origin, Instant at, Map<String, PathSetting> paths) {}

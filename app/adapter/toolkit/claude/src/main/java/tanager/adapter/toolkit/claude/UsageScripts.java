@@ -1,0 +1,69 @@
+package tanager.adapter.toolkit.claude;
+
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Claude Code {@code statusLine} 에 붙일 조각들(#326, 순수 문자열). 표준 입력 JSON 에서 {@code rate_limits} 만 꺼내 파일로 남긴다 — 대화 id ·
+ * 경로 같은 나머지는 쓰지 않는다. 입력에 {@code rate_limits} 가 없으면(대화의 첫 응답 전) 앞 값을 그대로 둔다. 형식 근거:
+ * https://code.claude.com/docs/en/statusline (2026-12-02 확인).
+ *
+ * <p>bash 는 jq 없이 grep 으로 뽑는다(Git Bash 에는 jq 가 없다): {@code rate_limits} 는 한 겹 객체들의 객체라 중괄호 한 단계만 안다. PowerShell 은
+ * 5.1 문법만 쓴다.
+ */
+final class UsageScripts {
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+
+    private UsageScripts() {}
+
+    /** 이미 입력을 {@code $input} 에 읽은 bash 스크립트에 더할 한 줄. {@code set -euo pipefail} 아래서도 스크립트를 끝내지 않는다. */
+    static String bashLine(String file) {
+        return "tanager_limits=$(printf '%s' \"$input\" | tr -d '\\r\\n'"
+                + " | grep -o '\"rate_limits\" *: *{[^{}]*\\({[^{}]*}[^{}]*\\)*}' || true);"
+                + " if [ -n \"$tanager_limits\" ]; then printf '{%s}\\n' \"$tanager_limits\" > " + bashQuote(file)
+                + "; fi";
+    }
+
+    /** 새 bash 상태줄 스크립트 — 사용률을 남기고 모델 이름을 보인다. */
+    static String bashScript(String file) {
+        return "#!/usr/bin/env bash\n"
+                + "input=$(cat)\n"
+                + bashLine(file) + "\n"
+                + "printf '%s' \"$input\" | tr -d '\\r\\n' | sed -n 's/.*\"display_name\" *: *\"\\([^\"]*\\)\".*/\\1/p'\n";
+    }
+
+    /** 이미 입력을 {@code $input_json} 에 읽은 PowerShell 스크립트에 더할 한 줄(공식 예제의 변수 이름). */
+    static String powerShellLine(String file) {
+        return "if ($input_json.rate_limits) { [IO.File]::WriteAllText(" + powerShellQuote(file)
+                + ", (@{ rate_limits = $input_json.rate_limits } | ConvertTo-Json -Depth 5 -Compress)) }";
+    }
+
+    /** 새 PowerShell 상태줄 스크립트. */
+    static String powerShellScript(String file) {
+        return "$input_json = $input | Out-String | ConvertFrom-Json\n"
+                + powerShellLine(file) + "\n"
+                + "Write-Output $input_json.model.display_name\n";
+    }
+
+    static String bashCommand(String script) {
+        return "bash " + bashQuote(script);
+    }
+
+    // 실행 정책이 Restricted(Windows 기본)여도 이 파일 하나는 돌게 — 상태줄 프로세스에만 걸린다
+    static String powerShellCommand(String script) {
+        return "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"";
+    }
+
+    /** settings.json 에 넣을 조각. */
+    static String settings(String command) {
+        return "{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": "
+                + JSON.writeValueAsString(command) + "\n  }\n}\n";
+    }
+
+    private static String bashQuote(String text) {
+        return "'" + text.replace("'", "'\\''") + "'";
+    }
+
+    private static String powerShellQuote(String text) {
+        return "'" + text.replace("'", "''") + "'";
+    }
+}

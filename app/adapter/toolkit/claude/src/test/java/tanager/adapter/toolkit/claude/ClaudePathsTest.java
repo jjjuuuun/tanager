@@ -204,7 +204,7 @@ class ClaudePathsTest {
     }
 
     @Test
-    @DisplayName("위치 표가 쓰는 환경 변수는 CLAUDE_CONFIG_DIR 하나이고, 설정 키는 여섯 개다")
+    @DisplayName("위치 표가 쓰는 환경 변수는 CLAUDE_CONFIG_DIR 하나이고, 설정 키는 일곱 개다")
     void variablesAndKeys() {
         // when / then
         assertThat(ClaudePaths.environmentVariables()).containsExactly("CLAUDE_CONFIG_DIR");
@@ -215,7 +215,8 @@ class ClaudePathsTest {
                         ClaudePaths.USER_CONFIG_FILE,
                         ClaudePaths.PROJECTS_DIR,
                         ClaudePaths.PROJECT_DIR_NAME,
-                        ClaudePaths.EXTRA_PROJECT_DIRS)
+                        ClaudePaths.EXTRA_PROJECT_DIRS,
+                        ClaudePaths.USAGE_FILE)
                 .containsEntry(ClaudePaths.PROJECT_DIR_NAME, PathSetting.Shape.NAME)
                 .containsEntry(ClaudePaths.EXTRA_PROJECT_DIRS, PathSetting.Shape.PATHS)
                 .containsEntry(ClaudePaths.USER_DIR, PathSetting.Shape.PATH);

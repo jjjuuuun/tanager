@@ -30,6 +30,7 @@ import tanager.domain.toolkit.ToolkitWarning.PathIgnored;
  * @param projectsDir 대화 기록 폴더(기본 {@code ~/.claude/projects})
  * @param projectDirName 프로젝트 안의 구성 폴더 이름(기본 {@code .claude})
  * @param extraProjectDirs 프로젝트 범위로 더 읽을 폴더(설정 순)
+ * @param usageFile 사용률 파일(기본 {@code ~/.claude/tanager-usage.json}, #326). 아직 없어도 된다 — 사용자의 상태줄 스크립트가 만든다
  * @param ignored 쓰지 못한 설정(키 → 이유, 키마다 하나)
  */
 record ClaudeLocations(
@@ -39,6 +40,7 @@ record ClaudeLocations(
         Optional<Location> projectsDir,
         String projectDirName,
         List<Location> extraProjectDirs,
+        Optional<Location> usageFile,
         Map<String, PathIgnored.Reason> ignored) {
 
     private static final String DEFAULT_PROJECT_DIR_NAME = ".claude";
@@ -50,6 +52,7 @@ record ClaudeLocations(
         Objects.requireNonNull(projectsDir, "projectsDir");
         Objects.requireNonNull(projectDirName, "projectDirName");
         extraProjectDirs = List.copyOf(extraProjectDirs);
+        Objects.requireNonNull(usageFile, "usageFile");
         ignored = Map.copyOf(ignored);
     }
 
@@ -93,6 +96,9 @@ record ClaudeLocations(
                     ClaudePaths.PROJECTS_DIR)) {
                 locate(env, paths, key, host, exists, bad).ifPresent(location -> located.put(key, location));
             }
+            // 있는지 보지 않는다 — 연결 전이면 없고, 다른 파일로 넘어가면 엉뚱한 값을 보인다. 도구함 지문에도 들어가지 않는다(#326)
+            locate(env, paths, ClaudePaths.USAGE_FILE, host, _ -> true, bad)
+                    .ifPresent(location -> located.put(ClaudePaths.USAGE_FILE, location));
             String dirName = paths.value(ClaudePaths.PROJECT_DIR_NAME).orElse(DEFAULT_PROJECT_DIR_NAME);
             if (!isName(dirName)) {
                 paths.overridesOf(ClaudePaths.PROJECT_DIR_NAME)
@@ -124,6 +130,7 @@ record ClaudeLocations(
                     Optional.ofNullable(located.get(ClaudePaths.PROJECTS_DIR)),
                     dirName,
                     extra,
+                    Optional.ofNullable(located.get(ClaudePaths.USAGE_FILE)),
                     ignored);
         }
     }
