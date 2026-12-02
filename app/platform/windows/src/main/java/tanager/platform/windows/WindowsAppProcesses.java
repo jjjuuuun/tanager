@@ -2,7 +2,6 @@ package tanager.platform.windows;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.out.AppProcesses;
@@ -14,7 +13,7 @@ import tanager.domain.history.ShellEnvironment;
  * <ul>
  *   <li>Windows 셸(PowerShell · cmd · Git Bash): 조상에 이 앱(JVM) 프로세스가 있는가 — ConPTY 의 셸은 JVM 이 직접 띄운다.
  *   <li>WSL: 리눅스 프로세스는 Windows 프로세스의 자손이 아니다. 대신 {@code \\wsl.localhost\<배포판>\proc\<pid>\environ} 에 Tanager 가 WSL
- *       셸을 띄울 때만 넣는 {@code TANAGER_RC}(ADR-0014)가 있는지 본다. 다른 터미널에서 연 WSL 셸에는 없다.
+ *       셸을 띄울 때만 넣는 {@code TANAGER_RC}(ADR-0014)가 있는지 본다. 다른 터미널에서 연 WSL 셸에는 없다. 환경 변수에는 비밀값이 있을 수 있어 그 표시가 있는지만 바이트로 본다({@link EntryScan}).
  * </ul>
  *
  * <p>한계: 셸 통합 설치에 실패한 WSL 창은 변수가 없어 false 다. Tanager 창에서 띄운 tmux 서버 · 편집기처럼 그 환경을 물려받은 다른 화면 안의 프로세스는
@@ -94,10 +93,7 @@ final class WindowsAppProcesses implements AppProcesses {
                 .flatMap(WindowsAppProcesses::startTicks)
                 .filter(started::equals)
                 .isPresent();
-        return same
-                && files.readText(proc + "\\environ")
-                        .map(environ -> List.of(environ.split("\0")).stream().anyMatch(v -> v.startsWith(MARKER)))
-                        .orElse(false);
+        return same && files.hasEntry(proc + "\\environ", MARKER);
     }
 
     // "pid (이름) 상태 …" — 이름에는 공백 · 괄호가 있을 수 있어 마지막 ')' 뒤에서 센다

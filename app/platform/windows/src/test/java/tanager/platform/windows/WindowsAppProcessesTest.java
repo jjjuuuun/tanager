@@ -43,18 +43,18 @@ class WindowsAppProcessesTest {
     void wslWithMarker() {
         // given
         files.text(PROC + "\\stat", Optional.of(STAT));
-        files.text(PROC + "\\environ", Optional.of("HOME=/home/me\0TANAGER_RC=/mnt/c/x/tanager.bash\0TERM=xterm\0"));
+        files.entry(PROC + "\\environ", "TANAGER_RC=");
 
-        // when / then
+        // when / then: 환경은 글자로 읽지 않는다
         assertThat(processes.runsInPane(UBUNTU, 1497, "33394")).isTrue();
+        assertThat(files.read()).containsExactly(PROC + "\\stat");
     }
 
     @Test
-    @DisplayName("WSL: 다른 터미널에서 띄운 프로세스(TANAGER_RC 없음 · 이름이 비슷한 변수)는 아니다")
+    @DisplayName("WSL: 다른 터미널에서 띄운 프로세스(TANAGER_RC 없음)는 아니다")
     void wslWithoutMarker() {
         // given
         files.text(PROC + "\\stat", Optional.of(STAT));
-        files.text(PROC + "\\environ", Optional.of("HOME=/home/me\0MY_TANAGER_RC=x\0WSLENV=TANAGER_RC/p\0"));
 
         // when / then
         assertThat(processes.runsInPane(UBUNTU, 1497, "33394")).isFalse();
@@ -64,7 +64,7 @@ class WindowsAppProcessesTest {
     @DisplayName("WSL: 끝난 프로세스 · pid 가 다시 쓰인 프로세스 · 읽을 수 없는 프로세스는 아니다 — 기록 파일이 남아 있어도")
     void wslStaleRecord() {
         // given
-        files.text(PROC + "\\environ", Optional.of("TANAGER_RC=x\0"));
+        files.entry(PROC + "\\environ", "TANAGER_RC=");
 
         // when / then
         assertThat(processes.runsInPane(UBUNTU, 1497, "33394")).as("끝남").isFalse();
