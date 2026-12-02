@@ -127,10 +127,7 @@ final class TerminalCanvas implements AutoCloseable {
     }
 
     @Override
-    public void close() throws Exception {
-        onEdt(() -> {
-            widget.close();
-            return null;
-        });
+    public void close() {
+        SwingUtilities.invokeLater(widget::close);
     }
 }

@@ -7,7 +7,7 @@ import java.awt.Shape;
 import java.awt.geom.AffineTransform;
 
 /**
- * JediTerm 이 한 번 그리는 동안 쓰는 그래픽. 상자 그림 · 블록 문자만 가로채 칸에 맞춰 그리고({@link BoxGlyphs}, #321) 나머지는 그대로
+ * JediTerm 이 한 번 그리는 동안 쓰는 그래픽. 상자 그림 · 블록 문자만 가로채 칸에 맞춰 그리고({@link BoxGlyphs}, #321) 나머지는 Swing 이 준 클립 안에서 그대로
  * 넘긴다.
  *
  * <p>JediTerm 3.76 의 그리기는 private 이지만 글자는 모두 칸마다 {@code drawChars} 로 온다. 본문 · 선택 · 찾기 · 커서가 같은 길이라 색은
@@ -18,6 +18,8 @@ final class CellGraphics extends Graphics2DProxy {
 
     private final Graphics2D delegate;
     private final Dimension cell;
+    // Swing 이 준 다시 그릴 영역. 화면 밖 이미지처럼 없으면 null
+    private final Shape outerClip;
     private final AffineTransform toDevice;
     private final boolean upright;
     private final int light;
@@ -28,6 +30,7 @@ final class CellGraphics extends Graphics2DProxy {
         super(delegate);
         this.delegate = delegate;
         this.cell = cell;
+        this.outerClip = delegate.getClip();
         this.toDevice = delegate.getTransform();
         this.upright = toDevice.getShearX() == 0
                 && toDevice.getShearY() == 0
@@ -35,6 +38,28 @@ final class CellGraphics extends Graphics2DProxy {
                 && toDevice.getScaleY() > 0;
         this.light = Math.max(1, (int) Math.round(cell.width * toDevice.getScaleX() / 8));
         this.glyphs = new BoxGlyphs(delegate);
+    }
+
+    /**
+     * JediTerm 은 글자마다 클립을 새로 걸고 끝에 {@code null} 로 푼다. 그러면 Swing 이 다시 그리라고 한 영역 밖(위에 겹친 팝업 · 손잡이 자리)을
+     * 덧칠하므로 늘 바깥 클립 안으로 묶는다.
+     */
+    @Override
+    public void setClip(Shape clip) {
+        delegate.setClip(outerClip == null ? clip : outerClip);
+        if (outerClip != null && clip != null) {
+            delegate.clip(clip);
+        }
+    }
+
+    @Override
+    public void setClip(int x, int y, int width, int height) {
+        if (outerClip == null) {
+            delegate.setClip(x, y, width, height);
+            return;
+        }
+        delegate.setClip(outerClip);
+        delegate.clipRect(x, y, width, height);
     }
 
     @Override
@@ -49,9 +74,10 @@ final class CellGraphics extends Graphics2DProxy {
         int top = deviceY(cellTop);
         int right = deviceX(x + cell.width);
         int bottom = deviceY(cellTop + cell.height);
-        // JediTerm 은 줄 간격의 위쪽 절반을 클립으로 잘라 낸다. 블록은 그 자리까지 채워야 윗줄과 이어진다
+        // JediTerm 은 줄 간격의 위쪽 절반을 클립으로 잘라 낸다. 블록은 그 자리까지 채워야 윗줄과 이어진다.
+        // 클립은 장치 좌표로 기억되므로 변환을 바꾸기 전에 건다
         Shape clip = delegate.getClip();
-        delegate.setClip(null);
+        delegate.setClip(outerClip);
         delegate.setTransform(DEVICE);
         glyphs.draw(data[offset], left, top, right - left, bottom - top, light);
         delegate.setTransform(toDevice);

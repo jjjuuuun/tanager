@@ -112,3 +112,4 @@ JediTerm 3.76 소스에서 확인한 사실:
 - U+2500–257F · U+2580–259F 는 글꼴 대신 칸에 맞춰 그린다(`BoxGlyphs`). 좌표를 화면 픽셀 정수로 바꿔 그리므로 글꼴 · 크기 · 줄 간격 · 화면 배율(125% 등)과 상관없이 이웃 칸과 이어진다.
 - 가로채는 곳: JediTerm 3.76 의 그리기는 private 이지만 글자는 칸마다 `Graphics.drawChars` 로 온다. `paintComponent` 에 `Graphics2D` 를 감싼 `CellGraphics`(FlatLaf `Graphics2DProxy`)를 넘겨 그 문자만 가로챈다. 선택 · 찾기 · 커서 색은 JediTerm 이 정한 그대로다.
 - `CellGraphics.dispose()` 는 아무것도 하지 않는다. `Graphics.finalize()` 가 `dispose()` 를 불러, 넘기면 GC 때 Swing 이 아직 쓰는 그래픽이 죽는다.
+- JediTerm 은 그리는 동안 클립을 새로 걸고 `setClip(null)` 로 풀어 Swing 이 준 다시 그릴 영역을 잃는다. `CellGraphics` 는 모든 `setClip` 을 그 바깥 클립 안으로 묶는다. 일부만 다시 그릴 때 위에 겹친 팝업 · 손잡이 자리를 덧칠하지 않는다.

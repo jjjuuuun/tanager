@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.jediterm.terminal.ui.JediTermWidget;
 import com.jediterm.terminal.ui.TerminalPanel;
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
@@ -304,6 +305,50 @@ class TerminalBoxDrawingTest {
             // then
             BufferedImage expected = TerminalCanvas.onEdt(() -> TerminalCanvas.paint(plain, scale));
             assertThat(rgb(actual)).isEqualTo(rgb(expected));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {1.0, 1.25, 1.5})
+    @DisplayName("Swing 이 일부만 다시 그리라고 하면 그 밖의 픽셀은 하나도 바꾸지 않고, 안쪽은 전체를 그린 것과 같다")
+    void partialRepaintStaysInsideTheSwingClip(double scale) throws Exception {
+        try (TerminalCanvas canvas = TerminalCanvas.open(14, 1.2, scale)) {
+            // given
+            canvas.write("████████████", "████████████", "╭──────╳───╮", "│한글 abc░▒▓", "████████████");
+            TerminalPanel panel = canvas.widget.getTerminalPanel();
+            BufferedImage full = canvas.paint();
+            int untouched = TerminalCanvas.selectionBackground();
+            BufferedImage image = new BufferedImage(full.getWidth(), full.getHeight(), BufferedImage.TYPE_INT_RGB);
+            // 칸 · 줄 경계와 어긋난 영역
+            Rectangle clip = new Rectangle(TerminalCanvas.INSET_X + 10, 9, 60, 83);
+
+            // when
+            TerminalCanvas.onEdt(() -> {
+                Graphics2D g = image.createGraphics();
+                for (int y = 0; y < image.getHeight(); y++) {
+                    for (int x = 0; x < image.getWidth(); x++) {
+                        image.setRGB(x, y, untouched);
+                    }
+                }
+                g.scale(scale, scale);
+                g.setClip(clip);
+                panel.paintComponent(g);
+                assertThat(g.getClip().getBounds()).as("끝난 뒤 클립").isEqualTo(clip);
+                g.dispose();
+                return null;
+            });
+
+            // then
+            for (int y = 0; y < image.getHeight(); y++) {
+                for (int x = 0; x < image.getWidth(); x++) {
+                    boolean inside = clip.contains((x + 0.5) / scale, (y + 0.5) / scale);
+                    assertThat(image.getRGB(x, y))
+                            .as("%d,%d %s", x, y, inside ? "안" : "밖")
+                            .isEqualTo(inside ? full.getRGB(x, y) : untouched);
+                }
+            }
+            Rectangle blocks = canvas.pixels(2, 1, 7, 1);
+            assertThat(colors(image, blocks)).containsExactly(TerminalCanvas.foreground());
         }
     }
 
