@@ -52,6 +52,7 @@ import tanager.ui.settings.SettingsWindow;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.JediTermColors;
 import tanager.ui.theme.SoftTheme;
+import tanager.ui.trace.InputTrace;
 
 /**
  * Swing 화면의 입구. 조립 루트(app/bootstrap)만 부른다. 소프트 테마(설정 + OS 를 따라 실행 중에도 바뀜, #185) · 번들 D2Coding · 분할한
@@ -70,6 +71,11 @@ public final class SwingUi {
         Objects.requireNonNull(locale, "locale");
         Locale.setDefault(Locale.Category.DISPLAY, locale);
         JComponent.setDefaultLocale(locale);
+    }
+
+    /** 입력 진단(#323)을 켠다. 실행 옵션으로만 켜고 앱이 끝날 때까지 돈다. 어느 스레드에서나 부른다. */
+    public static void traceInput() {
+        SwingUtilities.invokeLater(InputTrace::start);
     }
 
     /**
