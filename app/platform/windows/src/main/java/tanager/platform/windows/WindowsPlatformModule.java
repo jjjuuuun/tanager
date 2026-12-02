@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.application.port.out.DirectoryProbe;
 import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.Integration;
@@ -35,6 +36,8 @@ public final class WindowsPlatformModule implements PlatformModule {
     private static final Duration GIT_REGISTRY_TIMEOUT = Duration.ofSeconds(1);
     // 시작 때와 그 뒤 5초마다 읽는다(ADR-0018) — reg.exe 는 보통 수십 ms 라 길게 기다리지 않는다
     private static final Duration APPEARANCE_TIMEOUT = Duration.ofSeconds(1);
+    // 사용자가 정보 창을 기다린다 — 늦으면 자바가 아는 이름만 보인다
+    private static final Duration OS_INFO_TIMEOUT = Duration.ofSeconds(1);
     private static final String APP_FOLDER = "Tanager";
     private static final Function<String, Optional<String>> SYSTEM_ENV =
             name -> Optional.ofNullable(System.getenv(name));
@@ -197,6 +200,12 @@ public final class WindowsPlatformModule implements PlatformModule {
     @Override
     public SystemAppearance appearance() {
         return WindowsAppearance.read(appearanceRunner, APPEARANCE_TIMEOUT);
+    }
+
+    /** 이름 · 에디션 · 버전을 레지스트리에서 읽는다(#319). 부를 때마다 reg.exe 를 한 번 실행한다. */
+    @Override
+    public OsInfo osInfo(OperatingSystem os) {
+        return WindowsOsInfo.read(new ProcessCommandRunner(), OS_INFO_TIMEOUT, os);
     }
 
     /** JDK · FileStore · wsl.exe 로 잰다(#187). 부를 때마다 새 수집기다 — 상태가 없다. */

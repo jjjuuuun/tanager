@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.application.port.out.DirectoryProbe;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
@@ -113,6 +114,12 @@ public final class MacPlatformModule implements PlatformModule {
     @Override
     public SystemAppearance appearance() {
         return SystemAppearance.DEFAULT;
+    }
+
+    /** 자바가 아는 이름 "Mac OS X" 대신 macOS 로, 버전(예: 15.1)은 자바의 {@code os.version} 이다. */
+    @Override
+    public OsInfo osInfo(OperatingSystem os) {
+        return new OsInfo("macOS", Optional.of(os.version()), OsInfo.of(os).arch());
     }
 
     /** 호스트 CPU · 메모리는 JDK 로, 디스크는 시동 볼륨({@code /})으로 잰다(볼륨별은 M7). macOS 에는 WSL 이 없다. */

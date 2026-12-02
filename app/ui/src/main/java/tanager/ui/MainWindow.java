@@ -53,6 +53,7 @@ import javax.swing.border.EmptyBorder;
 import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import tanager.application.platform.OsInfo;
 import tanager.application.port.in.CheckMissingPathsUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -88,6 +89,7 @@ import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
 import tanager.ui.brand.AppIcon;
+import tanager.ui.chrome.AboutText;
 import tanager.ui.chrome.ActivityRail;
 import tanager.ui.chrome.AppMenuBar;
 import tanager.ui.chrome.AppMenus;
@@ -97,6 +99,7 @@ import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.chrome.ShellTips;
 import tanager.ui.html.Html;
+import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyAction;
@@ -226,6 +229,7 @@ final class MainWindow {
     private final Executor ui = SwingUtilities::invokeLater;
     private final Executor background;
     private final Measurement measurement;
+    private final Supplier<OsInfo> osInfo;
     private boolean closing;
     // 설정 창(#274) — 비지 않으면 그 섹션을 연다(#302). 조립 전에는 설정 파일을 연다 — 창이 붙으면 settingsWindow 가 바꾼다
     private Consumer<Optional<String>> settingsWindowOpener = section -> openSettingsFile();
@@ -250,7 +254,9 @@ final class MainWindow {
             Workspace initial,
             RecordWindowStateUseCase windowState,
             WindowState window,
-            Measurement measurement) {
+            Measurement measurement,
+            Supplier<OsInfo> osInfo) {
+        this.osInfo = Objects.requireNonNull(osInfo, "osInfo");
         this.workspace = Objects.requireNonNull(initial, "initial");
         // 창을 만들기 전에 — 창마다 측정 고리를 단다(#222)
         this.measurement = Objects.requireNonNull(measurement, "measurement");
@@ -777,10 +783,17 @@ final class MainWindow {
     }
 
     private void about() {
-        String version = Optional.ofNullable(MainWindow.class.getPackage().getImplementationVersion())
-                .orElse(Msg.ABOUT_DEV_VERSION.text());
-        JOptionPane.showMessageDialog(
-                frame, Msg.ABOUT_TEXT.text(version), Msg.MENU_ABOUT.text(), JOptionPane.INFORMATION_MESSAGE);
+        // OS 이름은 외부 명령(Windows: reg.exe)으로 읽을 수 있어 백그라운드에서 묻는다
+        background.execute(() -> {
+            OsInfo os = osInfo.get();
+            ui.execute(() -> {
+                if (!closing) {
+                    Messages messages = Messages.of(Locale.getDefault(Locale.Category.DISPLAY));
+                    ConfirmDialog.inform(
+                            frame, Msg.MENU_ABOUT.text(), AboutText.lines(messages, AboutText.version(), os));
+                }
+            });
+        });
     }
 
     // ▾ · 파일 › 새 탭 (셸 고르기): 셸 목록은 블로킹될 수 있어 백그라운드에서 읽는다

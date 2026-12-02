@@ -104,6 +104,7 @@ public final class TanagerApp {
                         assembly.windowState(),
                         assembly.state().snapshot().window(),
                         Measurement.of(measure),
+                        () -> platform.osInfo(os),
                         assembly::shutdown);
                 if (Boolean.getBoolean(INPUT_TRACE)) {
                     SwingUi.traceInput();

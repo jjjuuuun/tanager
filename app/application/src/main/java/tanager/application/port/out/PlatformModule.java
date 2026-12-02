@@ -3,6 +3,7 @@ package tanager.application.port.out;
 import java.util.List;
 import java.util.Map;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 
@@ -76,6 +77,12 @@ public interface PlatformModule {
      * 그래서 한 번은 짧아야 한다(수십 ms).
      */
     SystemAppearance appearance();
+
+    /**
+     * 정보 창에 보일 OS 이름 · 버전 · 아키텍처(#319). {@code os} 는 자바가 알려 준 값이고, 더 알아낸 것(에디션 · 23H2)을 더해 돌려준다. 예외를 던지지
+     * 않는다 — 알아내지 못한 값은 {@code os} 의 것이다. 외부 명령을 실행할 수 있어 EDT 에서 부르지 않는다.
+     */
+    OsInfo osInfo(OperatingSystem os);
 
     /** 호스트 · 디스크 · WSL 리소스 수집기(FR-MON-01 · 02, #187). 돌려주는 것만으로는 아무것도 재지 않는다. */
     ResourceProbe resources();

@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import tanager.application.platform.OsInfo;
 import tanager.application.platform.PlatformSelectionError;
 import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.AppEvents;
@@ -98,6 +99,7 @@ public final class SwingUi {
      * @param windowState 메인 창의 자리 · 크기 · 최대화 · 사이드바를 기록한다(#180). 바뀌면 작업 공간과 같이 1초 안에 저장된다
      * @param initialWindow 시작 때 복원한 창 상태. 저장된 자리가 지금 모니터들에 보이지 않으면 주 모니터의 기본 자리에 띄운다
      * @param measurement 측정 모드(#222). 꺼져 있으면 {@link Measurement#OFF} — 창을 띄운 뒤 켜진 측정을 시작한다
+     * @param osInfo 정보 창(#319)에 보일 OS. 외부 명령을 쓸 수 있어 EDT 밖에서, 정보 창을 열 때마다 부른다
      * @param onShutdown 앱을 끝낼 때 셸을 닫은 뒤 EDT 밖에서 한 번 부른다(미저장 이력 저장 등, ADR-0011). 끝나면 프로세스를 끝낸다
      */
     public static void showMainWindow(
@@ -123,6 +125,7 @@ public final class SwingUi {
             RecordWindowStateUseCase windowState,
             WindowState initialWindow,
             Measurement measurement,
+            Supplier<OsInfo> osInfo,
             Runnable onShutdown) {
         Objects.requireNonNull(measurement, "measurement");
         Objects.requireNonNull(startLanguage, "startLanguage");
@@ -212,7 +215,8 @@ public final class SwingUi {
                     initial,
                     windowState,
                     initialWindow,
-                    measurement);
+                    measurement,
+                    osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
             SettingsWindow settingsFrame = new SettingsWindow(

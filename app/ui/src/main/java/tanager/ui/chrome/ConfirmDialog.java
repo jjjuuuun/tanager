@@ -48,7 +48,9 @@ public final class ConfirmDialog {
         /** 되돌릴 수 없는 일(끝내기 · 잊기). */
         WARNING("OptionPane.warningIcon"),
         /** 묻기(되돌리기). */
-        QUESTION("OptionPane.questionIcon");
+        QUESTION("OptionPane.questionIcon"),
+        /** 알리기(정보 창). */
+        INFORMATION("OptionPane.informationIcon");
 
         private final String iconKey;
 
@@ -70,20 +72,31 @@ public final class ConfirmDialog {
 
     /** @param labels 버튼 글자들(왼쪽부터). 첫 버튼이 기본(Enter)이다 */
     ConfirmDialog(String sentence, Kind kind, List<String> labels) {
+        this(kind, labels);
         Objects.requireNonNull(sentence, "sentence");
-        Objects.requireNonNull(kind, "kind");
         if (labels.size() < 2) {
             throw new IllegalArgumentException("버튼은 둘 이상이어야 한다: " + labels);
         }
-        for (String label : labels) {
-            choices.add(new JButton(label));
-        }
-        Optional.ofNullable(UIManager.getIcon(kind.iconKey)).ifPresent(this::useIcon);
         // 낱말 사이에서만 줄을 바꾼다(#306) — <div style='width'> 는 한글을 글자마다 끊었다
         text.setText(Html.wrapped(
                 sentence,
                 TEXT_WIDTH,
                 line -> text.getFontMetrics(text.getFont()).stringWidth(line)));
+    }
+
+    /** 알리기만 하는 상자: {@code lines} 를 한 줄씩 보이고 버튼은 확인 하나다. */
+    static ConfirmDialog information(List<String> lines) {
+        ConfirmDialog dialog = new ConfirmDialog(Kind.INFORMATION, List.of(Msg.DIALOG_OK.text()));
+        dialog.text.setText(Html.lines(lines));
+        return dialog;
+    }
+
+    private ConfirmDialog(Kind kind, List<String> labels) {
+        Objects.requireNonNull(kind, "kind");
+        for (String label : labels) {
+            choices.add(new JButton(label));
+        }
+        Optional.ofNullable(UIManager.getIcon(kind.iconKey)).ifPresent(this::useIcon);
         message.setOpaque(false);
         message.add(icon);
         message.add(text);
@@ -124,8 +137,16 @@ public final class ConfirmDialog {
      * @param labels 버튼 글자들(왼쪽부터, 둘 이상)
      */
     public static OptionalInt choose(Component parent, String title, String sentence, Kind kind, List<String> labels) {
+        return show(parent, title, new ConfirmDialog(sentence, kind, labels));
+    }
+
+    /** {@code parent} 가 든 창 가운데에 모달로 {@code lines} 를 보인다. Enter · Esc · 확인으로 닫는다(정보 창, #319). */
+    public static void inform(Component parent, String title, List<String> lines) {
+        show(parent, title, information(lines));
+    }
+
+    private static OptionalInt show(Component parent, String title, ConfirmDialog prompt) {
         Objects.requireNonNull(title, "title");
-        ConfirmDialog prompt = new ConfirmDialog(sentence, kind, labels);
         Optional<Window> owner = windowOf(parent);
         JDialog dialog = new JDialog(owner.orElse(null), title, Dialog.ModalityType.APPLICATION_MODAL);
         OptionalInt[] chosen = {OptionalInt.empty()};
