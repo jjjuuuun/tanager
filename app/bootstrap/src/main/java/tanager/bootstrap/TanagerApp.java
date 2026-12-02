@@ -33,6 +33,8 @@ public final class TanagerApp {
     private static final String AOT_STAMPS = "tanager.aot.stamps";
     // 측정 모드(#222): -Dtanager.measure=true 일 때만 입력 반응 · EDT 정지 · 수집 부하를 로그로 남긴다
     static final String MEASURE = "tanager.measure";
+    // 입력 진단(#323): -Dtanager.inputTrace=true 일 때만 포커스 · 창 활성화 · 한/영 상태 변화를 로그로 남긴다(입력한 글자는 남기지 않는다)
+    static final String INPUT_TRACE = "tanager.inputTrace";
 
     private TanagerApp() {}
 
@@ -103,6 +105,9 @@ public final class TanagerApp {
                         assembly.state().snapshot().window(),
                         Measurement.of(measure),
                         assembly::shutdown);
+                if (Boolean.getBoolean(INPUT_TRACE)) {
+                    SwingUi.traceInput();
+                }
                 // UI 가 구독한 뒤라 불러오기 알림 · 시작 때의 SettingsChanged 를 UI 가 받는다
                 assembly.startStore();
                 assembly.startSettings();
