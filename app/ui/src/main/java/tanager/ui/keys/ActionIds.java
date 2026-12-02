@@ -53,6 +53,7 @@ public final class ActionIds {
             case KeyAction.FontReset reset -> "font.reset";
             case KeyAction.CommandPalette palette -> "palette.open";
             case KeyAction.ToggleStatusBar toggle -> "statusBar.toggle";
+            case KeyAction.PaneToNewTab toNewTab -> "pane.toNewTab";
             case TabAction.New create -> "tab.new";
             case TabAction.Next next -> "tab.next";
             case TabAction.Previous previous -> "tab.prev";
@@ -85,6 +86,7 @@ public final class ActionIds {
         }
         actions.add(new LayoutAction.Zoom());
         actions.add(new LayoutAction.Close());
+        actions.add(new KeyAction.PaneToNewTab());
         actions.add(new TabAction.New());
         actions.add(new TabAction.Next());
         actions.add(new TabAction.Previous());

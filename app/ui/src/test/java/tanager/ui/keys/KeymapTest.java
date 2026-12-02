@@ -213,11 +213,12 @@ class KeymapTest {
     }
 
     @Test
-    @DisplayName("설정 파일 열기(JSON) · 상태줄 켜고 끄기에는 기본 키가 없다(#273) — Ctrl+O 는 셸(nano · readline)에 남긴다")
+    @DisplayName("설정 파일 열기(JSON) · 상태줄 켜고 끄기(#273) · 이 창을 새 탭으로(#332)에는 기본 키가 없다 — Ctrl+O 는 셸(nano · readline)에 남긴다")
     void noDefaultKeyForJsonAndStatusBar() {
         // then
         assertThat(Keymap.defaults().keyOf(new KeyAction.OpenSettingsFile())).isEmpty();
         assertThat(Keymap.defaults().keyOf(new KeyAction.ToggleStatusBar())).isEmpty();
+        assertThat(Keymap.defaults().keyOf(new KeyAction.PaneToNewTab())).isEmpty();
         assertThat(Keymap.defaults().actionFor(KeyEvent.VK_O, CTRL_DOWN_MASK)).isEmpty();
     }
 
