@@ -9,7 +9,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.regex.Pattern;
+import java.util.function.Supplier;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -17,31 +17,42 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 
-/** Windows 에서 띄울 수 있는 셸(WSL 배포판 · Windows PowerShell 5.1 · cmd)을 탐지한다. */
+/** Windows 에서 띄울 수 있는 셸(WSL 배포판 · Windows PowerShell 5.1 · cmd · Git Bash)을 탐지한다. */
 final class WindowsShellCatalog {
     private static final Logger LOG = System.getLogger(WindowsShellCatalog.class.getName());
     private static final String DEFAULT_SYSTEM_ROOT = "C:\\Windows";
-    // Path.of(..).isAbsolute() 는 Windows 가 아닌 JVM 에서 "C:\.." 를 상대 경로로 보므로 문자열로 판정한다.
-    private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^[A-Za-z]:\\\\.*");
 
     private final CommandRunner runner;
     private final Function<String, Optional<String>> env;
     private final Duration wslTimeout;
+    private final Supplier<Optional<String>> gitBash;
 
+    /** Git Bash 를 찾지 않는 탐지. */
     WindowsShellCatalog(CommandRunner runner, Function<String, Optional<String>> env, Duration wslTimeout) {
+        this(runner, env, wslTimeout, Optional::empty);
+    }
+
+    /** {@code gitBash} 는 Git for Windows 의 {@code bash.exe} 절대 경로를 찾는다({@link GitBashLocator#find}). */
+    WindowsShellCatalog(
+            CommandRunner runner,
+            Function<String, Optional<String>> env,
+            Duration wslTimeout,
+            Supplier<Optional<String>> gitBash) {
         this.runner = Objects.requireNonNull(runner, "runner");
         this.env = Objects.requireNonNull(env, "env");
         this.wslTimeout = Objects.requireNonNull(wslTimeout, "wslTimeout");
+        this.gitBash = Objects.requireNonNull(gitBash, "gitBash");
     }
 
     /**
-     * WSL 배포판 → powershell → cmd 의 탐지 순서. WSL 탐지가 실패하면 WSL 항목만 빠진다. 불변 목록.
+     * WSL 배포판 → powershell → cmd → Git Bash 의 탐지 순서. WSL 탐지가 실패하면 WSL 항목만, Git 이 없으면 Git Bash 만 빠진다. 불변
+     * 목록.
      *
      * <p>배포판은 {@code --list --quiet} 의 순서를 그대로 쓴다. 첫 항목이 기본 배포판이라는 보장은 없다.
      */
     List<ShellProfile> shells() {
         String systemRoot = windowsAbsolute("SystemRoot").orElse(DEFAULT_SYSTEM_ROOT);
-        String system32 = stripTrailingBackslashes(systemRoot) + "\\System32";
+        String system32 = WindowsPaths.stripTrailingBackslashes(systemRoot) + "\\System32";
         String wslExe = system32 + "\\wsl.exe";
         List<ShellProfile> profiles = new ArrayList<>();
         for (String distro : distros(wslExe)) {
@@ -49,22 +60,13 @@ final class WindowsShellCatalog {
         }
         profiles.add(powershell(system32));
         profiles.add(cmd(windowsAbsolute("ComSpec").orElse(system32 + "\\cmd.exe")));
+        gitBash.get().map(WindowsShellCatalog::gitBash).ifPresent(profiles::add);
         return List.copyOf(profiles);
     }
 
     /** 환경변수 값이 {@code X:\} 로 시작하는 Windows 절대 경로일 때만. 비었거나 상대 경로면 없음으로 본다. */
     private Optional<String> windowsAbsolute(String name) {
-        return env.apply(name)
-                .map(String::strip)
-                .filter(v -> WINDOWS_ABSOLUTE.matcher(v).matches());
-    }
-
-    private static String stripTrailingBackslashes(String path) {
-        int end = path.length();
-        while (end > 0 && path.charAt(end - 1) == '\\') {
-            end--;
-        }
-        return path.substring(0, end);
+        return env.apply(name).flatMap(WindowsPaths::absolute);
     }
 
     private static ShellProfile wsl(String wslExe, String distro) {
@@ -92,6 +94,16 @@ final class WindowsShellCatalog {
                 new ProfileId("cmd"),
                 "cmd",
                 ShellKind.CMD,
+                new ShellEnvironment.Windows(),
+                new LaunchTemplate(executable, List.of()),
+                IntegrationMode.OSC9_9);
+    }
+
+    private static ShellProfile gitBash(String executable) {
+        return new ShellProfile(
+                new ProfileId("gitBash"),
+                "Git Bash",
+                ShellKind.GIT_BASH,
                 new ShellEnvironment.Windows(),
                 new LaunchTemplate(executable, List.of()),
                 IntegrationMode.OSC9_9);

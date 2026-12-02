@@ -25,9 +25,11 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 
-/** Windows 계열(10 · 11). WSL · PowerShell 5.1 · cmd 는 이 모듈이 맡는다(M2~). */
+/** Windows 계열(10 · 11). WSL · PowerShell 5.1 · cmd · Git Bash 는 이 모듈이 맡는다(M2~). */
 public final class WindowsPlatformModule implements PlatformModule {
     private static final Duration WSL_LIST_TIMEOUT = Duration.ofSeconds(3);
+    // reg.exe 는 보통 수십 ms 다. 실패해도 흔한 위치를 본다
+    private static final Duration GIT_REGISTRY_TIMEOUT = Duration.ofSeconds(1);
     // 시작 때와 그 뒤 5초마다 읽는다(ADR-0018) — reg.exe 는 보통 수십 ms 라 길게 기다리지 않는다
     private static final Duration APPEARANCE_TIMEOUT = Duration.ofSeconds(1);
     private static final String APP_FOLDER = "Tanager";
@@ -53,7 +55,12 @@ public final class WindowsPlatformModule implements PlatformModule {
     }
 
     private WindowsPlatformModule(Function<String, Optional<String>> env) {
-        this(new WindowsShellCatalog(new ProcessCommandRunner(), env, WSL_LIST_TIMEOUT), env);
+        this(systemCatalog(new ProcessCommandRunner(), env), env);
+    }
+
+    private static WindowsShellCatalog systemCatalog(CommandRunner runner, Function<String, Optional<String>> env) {
+        GitBashLocator git = new GitBashLocator(runner, new NioWindowsFiles(), env, GIT_REGISTRY_TIMEOUT);
+        return new WindowsShellCatalog(runner, env, WSL_LIST_TIMEOUT, git::find);
     }
 
     /**

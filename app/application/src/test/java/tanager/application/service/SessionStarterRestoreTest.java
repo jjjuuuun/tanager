@@ -155,4 +155,22 @@ class SessionStarterRestoreTest {
         assertThat(platform.launchRequests()).isEmpty();
         assertThat(probe.calls()).isEmpty();
     }
+
+    @Test
+    @DisplayName("Git Bash 로 저장된 창은 Git 이 없는 PC 에서 다른 Windows 셸로 대신하지 않고 선택을 요구한다(#327)")
+    void missingGitBashRequiresChoice() {
+        // given
+        ProfileId gitBash = new ProfileId("gitBash");
+
+        // when
+        var result = starter.start(
+                new StartRequest(P3, Optional.of(gitBash), false, Optional.of(new WorkingDir.At(WIN_GONE)), SIZE));
+
+        // then
+        assertThat(result.error().orElseThrow())
+                .isInstanceOfSatisfying(
+                        StartFailure.ChoiceRequired.class,
+                        choice -> assertThat(choice.choice().missing()).contains(gitBash));
+        assertThat(platform.launchRequests()).isEmpty();
+    }
 }

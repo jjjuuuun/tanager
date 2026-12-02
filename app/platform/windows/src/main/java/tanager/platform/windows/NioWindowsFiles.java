@@ -26,6 +26,15 @@ final class NioWindowsFiles implements WindowsFiles {
     }
 
     @Override
+    public boolean isFile(String windowsPath) {
+        try {
+            return Files.isRegularFile(Path.of(windowsPath));
+        } catch (InvalidPathException | SecurityException e) {
+            return false;
+        }
+    }
+
+    @Override
     public Optional<String> readText(String windowsPath) {
         try {
             return Optional.of(new String(Files.readAllBytes(Path.of(windowsPath)), StandardCharsets.UTF_8));
