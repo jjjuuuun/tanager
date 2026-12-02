@@ -7,5 +7,7 @@ public enum SidebarView {
     /** 도구함(Ctrl+Shift+K). */
     TOOLKIT,
     /** 고른 폴더에서 AI 도구가 만든 것(FR-TK-12). */
-    ARTIFACTS
+    ARTIFACTS,
+    /** AI 도구가 홈에 쌓아 둔 데이터의 크기(FR-TK-13). */
+    DATA
 }

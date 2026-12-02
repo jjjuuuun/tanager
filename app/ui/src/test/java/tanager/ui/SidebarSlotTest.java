@@ -405,11 +405,13 @@ class SidebarSlotTest {
         onEdt(() -> {
             // when
             SidebarSlot artifacts = restored(true, "artifacts");
+            SidebarSlot data = restored(true, "data");
             SidebarSlot unknown = restored(true, "future");
             SidebarSlot hidden = restored(false, "artifacts");
 
             // then
             assertThat(artifacts.showing(SidebarView.ARTIFACTS)).isTrue();
+            assertThat(data.showing(SidebarView.DATA)).isTrue();
             assertThat(unknown.showing(SidebarView.FOLDERS)).isTrue();
             assertThat(hidden.shown()).isFalse();
         });

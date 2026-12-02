@@ -37,6 +37,8 @@ public final class ChromeIcon implements Icon {
         MOON,
         /** 산출물 — 새로 만든 문서(레일, #330). */
         ARTIFACTS,
+        /** Claude 데이터 — 쌓인 원통(레일, #330). */
+        DATA,
         /** 사용률 계기판(레일, #326). */
         USAGE,
         /** ⋯ 더 보기. */
@@ -130,6 +132,13 @@ public final class ChromeIcon implements Icon {
                 g.draw(page);
                 g.draw(new Line2D.Float(8, 7, 8, 11.5f));
                 g.draw(new Line2D.Float(5.75f, 9.25f, 10.25f, 9.25f));
+            }
+            case DATA -> {
+                g.draw(new Ellipse2D.Float(3, 2, 10, 4));
+                g.draw(new Line2D.Float(3, 4, 3, 12));
+                g.draw(new Line2D.Float(13, 4, 13, 12));
+                g.draw(new Arc2D.Float(3, 6, 10, 4, 180, 180, Arc2D.OPEN));
+                g.draw(new Arc2D.Float(3, 10, 10, 4, 180, 180, Arc2D.OPEN));
             }
             case USAGE -> {
                 // 계기판: 위쪽 반원 눈금과 바늘

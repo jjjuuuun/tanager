@@ -29,6 +29,7 @@ import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.application.port.in.QueryToolDataUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordEnvironmentsUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
@@ -53,6 +54,7 @@ import tanager.application.port.out.ResourceProbe;
 import tanager.application.port.out.SettingsContributor;
 import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.Subscription;
+import tanager.application.port.out.ToolDataSource;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
 import tanager.application.port.out.UsageSource;
@@ -79,6 +81,7 @@ import tanager.application.service.SettingsCatalog;
 import tanager.application.service.SettingsReloader;
 import tanager.application.service.ShellExecutableService;
 import tanager.application.service.StartupCommands;
+import tanager.application.service.ToolDataQueryService;
 import tanager.application.service.ToolkitQueryService;
 import tanager.application.service.UsageWatcher;
 import tanager.application.service.VisitRecorder;
@@ -131,6 +134,7 @@ final class Assembly {
     private final ToolkitQueryService toolkit;
     private final UsageWatcher usage;
     private final ArtifactQueryService artifacts;
+    private final ToolDataQueryService toolData;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
     private final SettingsRegistry settingsRegistry;
@@ -158,6 +162,7 @@ final class Assembly {
             ToolkitQueryService toolkit,
             UsageWatcher usage,
             ArtifactQueryService artifacts,
+            ToolDataQueryService toolData,
             ConversationImporter conversations,
             ConversationResumer resumer,
             SettingsRegistry settingsRegistry,
@@ -182,6 +187,7 @@ final class Assembly {
         this.toolkit = toolkit;
         this.usage = usage;
         this.artifacts = artifacts;
+        this.toolData = toolData;
         this.conversations = conversations;
         this.resumer = resumer;
         this.settingsRegistry = settingsRegistry;
@@ -341,6 +347,13 @@ final class Assembly {
                 task -> Thread.ofVirtual().name("tanager-artifacts").start(task),
                 InstantSource.system(),
                 ui);
+        ToolDataQueryService toolData = new ToolDataQueryService(
+                state,
+                loadAll(ToolDataSource.class, "데이터 공급자"),
+                platform.hostFiles(),
+                task -> Thread.ofVirtual().name("tanager-tool-data").start(task),
+                InstantSource.system(),
+                ui);
         return new Assembly(
                 catalog,
                 starter,
@@ -361,6 +374,7 @@ final class Assembly {
                 toolkit,
                 usage,
                 artifacts,
+                toolData,
                 conversations,
                 resumer,
                 collectSettings(platform.shellExecutables().tools()),
@@ -519,6 +533,11 @@ final class Assembly {
     /** 산출물 화면의 조회(FR-TK-12, #330). */
     QueryArtifactsUseCase artifacts() {
         return artifacts;
+    }
+
+    /** Claude 데이터 화면의 조회(FR-TK-13, #330). */
+    QueryToolDataUseCase toolData() {
+        return toolData;
     }
 
     /** 이전 대화 가져오기 — 창 활성화 때 오래된 기록을 다시 읽는다(FR-TK-09, #215). */

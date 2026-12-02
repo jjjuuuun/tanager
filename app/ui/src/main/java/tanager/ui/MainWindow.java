@@ -62,6 +62,7 @@ import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.application.port.in.QueryToolDataUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.Reopened;
@@ -104,6 +105,7 @@ import tanager.ui.chrome.ShellTips;
 import tanager.ui.chrome.SidebarView;
 import tanager.ui.files.ArtifactController;
 import tanager.ui.files.ConversationTitles;
+import tanager.ui.files.DataController;
 import tanager.ui.files.FileNode;
 import tanager.ui.files.FileOpening;
 import tanager.ui.files.FileTreePanel;
@@ -225,6 +227,7 @@ final class MainWindow {
     private final ToolkitPanel toolkitPanel;
     private final ToolkitController toolkit;
     private final ArtifactController artifacts;
+    private final DataController toolData;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
     private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
     private final WindowTracker windowTracker;
@@ -262,6 +265,7 @@ final class MainWindow {
             QueryToolkitUseCase toolkitQuery,
             WatchUsageUseCase usage,
             QueryArtifactsUseCase artifacts,
+            QueryToolDataUseCase toolData,
             Runnable onShutdown,
             TerminalSettings settings,
             Supplier<Motion> motion,
@@ -374,6 +378,12 @@ final class MainWindow {
         artifactPanel.onCollapse(this::collapseSidebar);
         this.artifacts =
                 new ArtifactController(artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault());
+        // Claude 데이터(FR-TK-13, #330): 화면을 처음 보일 때 재고 그 뒤는 ↻ 로만
+        Objects.requireNonNull(toolData, "toolData");
+        FileTreePanel dataPanel =
+                new FileTreePanel(Msg.DATA_TITLE.text(), true, motion, new FileActions(toolData::hostPath));
+        dataPanel.onCollapse(this::collapseSidebar);
+        this.toolData = new DataController(toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault());
         // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
         // 바뀐다(#180)
         this.sidebarSlot = SidebarSlot.restored(
@@ -383,7 +393,9 @@ final class MainWindow {
                         SidebarView.TOOLKIT,
                         toolkitPanel.component(),
                         SidebarView.ARTIFACTS,
-                        artifactPanel.component()),
+                        artifactPanel.component(),
+                        SidebarView.DATA,
+                        dataPanel.component()),
                 motion,
                 window);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
@@ -676,6 +688,7 @@ final class MainWindow {
             case KeyAction.ToggleSidebar toggle -> press(SidebarView.FOLDERS);
             case KeyAction.ToggleToolkit toggle -> press(SidebarView.TOOLKIT);
             case KeyAction.ToggleArtifacts toggle -> press(SidebarView.ARTIFACTS);
+            case KeyAction.ToggleToolData toggle -> press(SidebarView.DATA);
             case KeyAction.SearchTree search -> searchFromTitle("");
             case KeyAction.ChooseShell choose -> showShellPopup();
             case KeyAction.OpenSettings open -> openSettingsWindow();
@@ -725,6 +738,7 @@ final class MainWindow {
     private void chromeChanged() {
         rail.shown(shownView());
         artifacts.shown(sidebarSlot.showing(SidebarView.ARTIFACTS));
+        toolData.shown(sidebarSlot.showing(SidebarView.DATA));
     }
 
     private Optional<SidebarView> shownView() {
@@ -1386,7 +1400,7 @@ final class MainWindow {
         }
     }
 
-    /** 산출물 줄의 열기 · 경로 복사(#330). 열기는 {@link FileOpening} 판정대로 OS 에 넘긴다. */
+    /** 산출물 · Claude 데이터 줄의 열기 · 경로 복사(#330). 열기는 {@link FileOpening} 판정대로 OS 에 넘긴다. */
     private final class FileActions implements FileTreePanel.Actions {
         private final Function<WorkspacePath, Optional<Path>> hostPath;
 

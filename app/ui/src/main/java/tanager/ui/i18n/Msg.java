@@ -507,7 +507,15 @@ public enum Msg {
     ARTIFACTS_OLDER("artifacts.older"),
     ARTIFACTS_SCRATCHPAD("artifacts.scratchpad"),
     ARTIFACTS_TASKS("artifacts.tasks"),
-    ARTIFACTS_IMAGES("artifacts.images");
+    ARTIFACTS_IMAGES("artifacts.images"),
+    DATA_TITLE("data.title"),
+    DATA_NOTE("data.note"),
+    DATA_CONVERSATIONS("data.conversations"),
+    DATA_CONVERSATIONS_TIP("data.conversationsTip"),
+    DATA_REWIND("data.rewind"),
+    DATA_REWIND_TIP("data.rewindTip"),
+    DATA_INTERNAL("data.internal"),
+    DATA_INTERNAL_TIP("data.internalTip");
 
     private final String key;
 

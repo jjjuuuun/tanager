@@ -41,6 +41,7 @@ import java.util.List;
 import java.util.Set;
 import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
+import tanager.application.port.out.ToolDataSource;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UsageSource;
 
@@ -206,6 +207,11 @@ final class ArchitectureRules {
     /** 산출물 공급자({@link ArtifactSource}) 구현도 toolkit 어댑터에만 둔다(#330). */
     static ArchRule artifactSourcesLiveInToolkitAdapters(String base) {
         return implementationsLiveInToolkitAdapters(base, ArtifactSource.class);
+    }
+
+    /** 데이터 공급자({@link ToolDataSource}) 구현도 toolkit 어댑터에만 둔다(#330). */
+    static ArchRule toolDataSourcesLiveInToolkitAdapters(String base) {
+        return implementationsLiveInToolkitAdapters(base, ToolDataSource.class);
     }
 
     private static ArchRule implementationsLiveInToolkitAdapters(String base, Class<?> spi) {

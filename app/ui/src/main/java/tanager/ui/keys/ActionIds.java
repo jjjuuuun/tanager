@@ -45,6 +45,7 @@ public final class ActionIds {
             case KeyAction.SearchTree search -> "tree.search";
             case KeyAction.ToggleToolkit toggle -> "toolkit.toggle";
             case KeyAction.ToggleArtifacts toggle -> "artifacts.toggle";
+            case KeyAction.ToggleToolData toggle -> "toolData.toggle";
             case KeyAction.OpenSettings open -> "settings.open";
             case KeyAction.ChooseShell choose -> "shell.choose";
             case KeyAction.OpenSettingsFile open -> "settings.openJson";
@@ -98,6 +99,7 @@ public final class ActionIds {
         actions.add(new KeyAction.SearchTree());
         actions.add(new KeyAction.ToggleToolkit());
         actions.add(new KeyAction.ToggleArtifacts());
+        actions.add(new KeyAction.ToggleToolData());
         actions.add(new KeyAction.ToggleStatusBar());
         actions.add(new KeyAction.OpenFolder());
         actions.add(new KeyAction.ChooseShell());
