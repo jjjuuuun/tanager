@@ -19,11 +19,11 @@ import tanager.ui.theme.ThemeColors;
  * 도구함 패널의 인라인 벡터 아이콘(ADR-0006 개정 #203 — 컬러 이모지 대신). 글꼴에 기대지 않고 직접 그린다. 색은 테마 토큰이고 그릴 때 읽는다(테마를
  * 바꿔도 따라간다).
  */
-final class ToolkitIcon implements Icon {
+public final class ToolkitIcon implements Icon {
     private static final float STROKE = 1.4f;
 
     /** 그릴 모양. */
-    enum Shape {
+    public enum Shape {
         SKILL,
         AGENT,
         MEMORY,
@@ -44,7 +44,7 @@ final class ToolkitIcon implements Icon {
     // 도는 표시(읽는 중)의 각도 — REFRESH 만 쓴다
     private double turn;
 
-    ToolkitIcon(Shape shape, ColorToken color, int size) {
+    public ToolkitIcon(Shape shape, ColorToken color, int size) {
         this.shape = Objects.requireNonNull(shape, "shape");
         this.color = Objects.requireNonNull(color, "color");
         this.size = size;
@@ -63,7 +63,7 @@ final class ToolkitIcon implements Icon {
     }
 
     /** 도는 표시의 각도(0..1 바퀴). */
-    void turn(double fraction) {
+    public void turn(double fraction) {
         this.turn = fraction;
     }
 
@@ -73,7 +73,7 @@ final class ToolkitIcon implements Icon {
     }
 
     /** 색 토큰을 바꾼다(애니메이션을 껐을 때 도는 대신 강조, #308). */
-    void color(ColorToken next) {
+    public void color(ColorToken next) {
         this.color = Objects.requireNonNull(next, "next");
     }
 

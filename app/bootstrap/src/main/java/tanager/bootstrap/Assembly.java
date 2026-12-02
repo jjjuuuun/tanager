@@ -38,6 +38,7 @@ import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
+import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
@@ -52,6 +53,7 @@ import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
+import tanager.application.port.out.UsageSource;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.service.AppearanceWatcher;
 import tanager.application.service.ColorSchemeLibrary;
@@ -74,6 +76,7 @@ import tanager.application.service.SettingsReloader;
 import tanager.application.service.ShellExecutableService;
 import tanager.application.service.StartupCommands;
 import tanager.application.service.ToolkitQueryService;
+import tanager.application.service.UsageWatcher;
 import tanager.application.service.VisitRecorder;
 import tanager.application.service.WindowRecorder;
 import tanager.application.service.WorkspaceRestorer;
@@ -122,6 +125,7 @@ final class Assembly {
     private final AppearanceWatcher appearance;
     private final MissingPathScanner missingPaths;
     private final ToolkitQueryService toolkit;
+    private final UsageWatcher usage;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
     private final SettingsRegistry settingsRegistry;
@@ -147,6 +151,7 @@ final class Assembly {
             AppearanceWatcher appearance,
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
+            UsageWatcher usage,
             ConversationImporter conversations,
             ConversationResumer resumer,
             SettingsRegistry settingsRegistry,
@@ -169,6 +174,7 @@ final class Assembly {
         this.appearance = appearance;
         this.missingPaths = missingPaths;
         this.toolkit = toolkit;
+        this.usage = usage;
         this.conversations = conversations;
         this.resumer = resumer;
         this.settingsRegistry = settingsRegistry;
@@ -304,6 +310,15 @@ final class Assembly {
                 () -> settings.current().toolkit(),
                 task -> Thread.ofVirtual().name("tanager-toolkit").start(task),
                 scheduler);
+        // 사용률 읽기 예약은 리소스 타이머를 같이 쓴다 — 종료 때 같이 버린다(#326)
+        UsageWatcher usage = new UsageWatcher(
+                state,
+                loadAll(UsageSource.class, "사용률 공급자"),
+                platform.hostFiles(),
+                monitorScheduler,
+                task -> Thread.ofVirtual().name("tanager-usage").start(task),
+                InstantSource.system(),
+                ui);
         return new Assembly(
                 catalog,
                 starter,
@@ -322,6 +337,7 @@ final class Assembly {
                 appearance,
                 missingPaths,
                 toolkit,
+                usage,
                 conversations,
                 resumer,
                 collectSettings(platform.shellExecutables().tools()),
@@ -470,6 +486,11 @@ final class Assembly {
     /** 고른 폴더 · 세션의 도구함(FR-TK-01, #209). 도구함 패널(#217)이 쓴다. */
     QueryToolkitUseCase toolkit() {
         return toolkit;
+    }
+
+    /** 레일 아이콘의 AI 도구 사용률(FR-TK-11, #326). */
+    WatchUsageUseCase usage() {
+        return usage;
     }
 
     /** 이전 대화 가져오기 — 창 활성화 때 오래된 기록을 다시 읽는다(FR-TK-09, #215). */

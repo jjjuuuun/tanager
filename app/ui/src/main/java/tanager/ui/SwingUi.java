@@ -35,6 +35,7 @@ import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
+import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
@@ -92,6 +93,7 @@ public final class SwingUi {
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
+     * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
      * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
@@ -119,6 +121,7 @@ public final class SwingUi {
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
+            WatchUsageUseCase usage,
             ApplyThemeUseCase appearance,
             UiLanguage startLanguage,
             Workspace initial,
@@ -208,6 +211,7 @@ public final class SwingUi {
                     conversations,
                     resume,
                     toolkit,
+                    usage,
                     onShutdown,
                     terminal,
                     motion,

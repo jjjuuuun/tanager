@@ -67,6 +67,7 @@ import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
+import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.ConfigPath;
@@ -141,6 +142,7 @@ import tanager.ui.toolkit.ToolkitController;
 import tanager.ui.toolkit.ToolkitFold;
 import tanager.ui.toolkit.ToolkitPanel;
 import tanager.ui.toolkit.ToolkitTarget;
+import tanager.ui.usage.UsageView;
 
 /**
  * 메인 창(창 구성 A, #273 · #287): 제목 표시줄(로고 · 메뉴 · 가운데 찾기) · 왼쪽 레일 · 사이드바(작업 폴더 · 도구함(#217)을 한 자리에서 바꿔 보인다)
@@ -207,6 +209,9 @@ final class MainWindow {
     private final ChangeListener menuWatcher = e -> menuSelectionChanged();
     // 왼쪽 레일(#273 · #287): 사이드바에 보이는 화면(작업 폴더 · 도구함)을 표시한다. 사이드바 상태가 바뀔 때마다 모양을 맞춘다
     private final ActivityRail rail;
+    // 레일의 사용률 아이콘과 막대(#326)
+    private final UsageView usageView;
+    private Optional<Subscription> usageFeed = Optional.empty();
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final SidebarSplit sidebarSplit;
@@ -247,6 +252,7 @@ final class MainWindow {
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkitQuery,
+            WatchUsageUseCase usage,
             Runnable onShutdown,
             TerminalSettings settings,
             Supplier<Motion> motion,
@@ -316,6 +322,15 @@ final class MainWindow {
         this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
         this.rail = new ActivityRail(new Rail());
         rail.themeShown(FlatLaf.isLafDark());
+        this.usageView = new UsageView(
+                Objects.requireNonNull(usage, "usage"),
+                rail.usageButton(),
+                motion,
+                InstantSource.system(),
+                Locale.getDefault(Locale.Category.DISPLAY),
+                ZoneId.systemDefault(),
+                ui,
+                MainWindow::copy);
         sidebar.opener(opener);
         sidebar.sessions(new Sessions());
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
@@ -339,7 +354,7 @@ final class MainWindow {
                 () -> toolkit.current().view(),
                 new FocusedTerminal(),
                 MainWindow::openWithDesktop,
-                text -> Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null),
+                MainWindow::copy,
                 background,
                 ui,
                 this::notify));
@@ -371,6 +386,8 @@ final class MainWindow {
                 conversations.refresh();
                 // 다른 편집기에서 스킬 · 설정을 고쳤을 수 있다(FR-TK-08) — 지문이 같으면 공급자는 다시 읽지 않는다
                 toolkit.recheck();
+                // Claude Code 가 그사이 남긴 사용률(#326)
+                usageView.refresh();
             }
         });
         // 최소 크기를 먼저 정해야 저장된 자리가 그보다 작을 때 늘려 놓는다
@@ -392,6 +409,7 @@ final class MainWindow {
     void show(List<String> warnings) {
         frame.setVisible(true);
         resourceFeed = Optional.of(resourceStatus.start());
+        usageFeed = Optional.of(usageView.start());
         sidebar.requestRefresh();
         if (!warnings.isEmpty()) {
             notify(warnings);
@@ -956,6 +974,10 @@ final class MainWindow {
         Desktop.getDesktop().open(file.toFile());
     }
 
+    private static void copy(String text) {
+        Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(text), null);
+    }
+
     private static Optional<String> open(Path file) {
         try {
             openWithDesktop(file);
@@ -1244,6 +1266,7 @@ final class MainWindow {
         // 닫기 직전의 자리 · 최대화를 남긴다 — 프레임을 dispose 하기 전에, 종료 훅이 상태를 저장하기 전에 기록한다
         windowTracker.flush();
         resourceFeed.ifPresent(Subscription::cancel);
+        usageFeed.ifPresent(Subscription::cancel);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().removeChangeListener(menuWatcher);
         List<CompletableFuture<?>> exits = new ArrayList<>();
