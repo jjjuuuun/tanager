@@ -3,6 +3,7 @@ package tanager.ui.terminal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
@@ -160,6 +161,35 @@ class TerminalCompositionTest {
 
             // then
             assertThat(difference(before, canvas.paint()).isEmpty()).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("Swing 이 다른 영역만 다시 그리라고 하면 조합 글자 자리를 칠하지 않는다(#321 의 클립 규칙)")
+    void compositionStaysInsideTheSwingClip() throws Exception {
+        try (TerminalCanvas canvas = TerminalCanvas.open(14, 1.2, 1.0)) {
+            // given
+            canvas.write("", "$ ");
+            compose(canvas, "한", 0);
+            BufferedImage image = new BufferedImage(200, 100, BufferedImage.TYPE_INT_RGB);
+
+            // when
+            TerminalCanvas.onEdt(() -> {
+                Graphics2D g = image.createGraphics();
+                // 조합 글자 두 칸 중 왼쪽 칸까지만
+                g.setClip(0, 0, TerminalCanvas.INSET_X + 3 * canvas.cell.width, 100);
+                panel(canvas).paintComponent(g);
+                g.dispose();
+                return null;
+            });
+
+            // then
+            Rectangle rightHalf = canvas.pixels(3, 1, 1, 1);
+            for (int y = rightHalf.y; y < rightHalf.y + rightHalf.height; y++) {
+                for (int x = rightHalf.x; x < rightHalf.x + rightHalf.width; x++) {
+                    assertThat(image.getRGB(x, y) & 0xFFFFFF).as("%d,%d", x, y).isZero();
+                }
+            }
         }
     }
 
