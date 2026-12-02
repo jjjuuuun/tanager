@@ -949,7 +949,9 @@ class PaneControllerTest {
         // then
         assertThat(handles).contains(grip, controller.header());
         String tooltip = onEdt(grip::getToolTipText);
-        assertThat(tooltip).isEqualTo("끌어서 옮기기 — 다른 창의 가장자리에 놓으면 그쪽으로, 가운데에 놓으면 교환");
+        // 긴 문장이라 툴팁 폭에서 줄을 바꾼다 — 줄바꿈을 지우고 본다
+        assertThat(tooltip.replaceAll("</?html>", "").replace("<br>", " "))
+                .isEqualTo("끌어서 옮기기 — 다른 창의 가장자리에 놓으면 그쪽으로, 가운데에 놓으면 교환. " + "탭에 놓으면 그 탭으로, + 나 오른쪽 여백에 놓으면 새 탭으로");
         assertThat(onEdt(() -> grip.getCursor().getType())).isEqualTo(java.awt.Cursor.MOVE_CURSOR);
     }
 

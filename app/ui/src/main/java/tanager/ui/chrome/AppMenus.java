@@ -100,6 +100,9 @@ public final class AppMenus {
             }
         }
 
+        /** 포커스 창을 맨 뒤의 새 탭으로(#332). 기본 단축키는 없다. */
+        record PaneToNewTab() implements Command {}
+
         /** 키 바로 가기 보기. */
         record ShowKeys() implements Command {}
 
@@ -213,6 +216,7 @@ public final class AppMenus {
                         new Separator(),
                         run(keymap, Msg.MENU_NEXT_TAB, new TabAction.Next()),
                         run(keymap, Msg.MENU_PREVIOUS_TAB, new TabAction.Previous()),
+                        plain(Msg.MENU_PANE_TO_NEW_TAB, new Command.PaneToNewTab()),
                         new Separator(),
                         run(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close())));
     }

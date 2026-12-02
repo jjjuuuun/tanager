@@ -60,7 +60,8 @@ import tanager.ui.theme.Themed;
  *   <li>클릭 = 고르기, 가운데 클릭 · × = 닫기, 더블클릭 = 제자리 이름 칸(Enter 확정 · Esc 취소 · 비우면 자동 이름), + = 새 탭.
  *   <li>{@value TabStrip#ARROW}px ‹ › · 휠 = 탭 하나씩 스크롤(넘칠 때만). 활성 탭은 늘 보이게 스크롤한다.
  *   <li>{@value #DRAG_THRESHOLD}px 넘게 끌면 순서 바꾸기 — 탭 사이 막대가 끼울 자리이고, 놓을 때 한 번 옮긴다. Esc 는 {@link #cancelDrag}.
- *   <li>창 머리줄을 끌어 오면({@link #hoverPane}) 대상 탭을 강조하고, 놓으면({@link #dropPane}) 그 탭으로 · + 면 새 탭으로 옮긴다.
+ *   <li>창 머리줄을 끌어 오면({@link #hoverPane}) 대상 탭이나 새 탭이 생길 자리를 강조하고, 놓으면({@link #dropPane}) 그 탭으로 · + 부터
+ *       막대 오른쪽 끝까지면 새 탭으로 옮긴다(#332). 탭과 탭 사이는 받지 않는다.
  *   <li>+ 는 기본 셸로 새 탭, ▾ 는 셸 목록({@link Actions#chooseShell})이다.
  * </ul>
  */
@@ -106,7 +107,7 @@ public final class TabBar {
         /** 창 머리줄을 탭 위에 놓았다. */
         void movePane(PaneId pane, TabId tab);
 
-        /** 창 머리줄을 + 위에 놓았다. */
+        /** 창 머리줄을 + 나 그 오른쪽 여백에 놓았다. */
         void movePaneToNewTab(PaneId pane);
 
         /** 이름 칸을 닫았다(확정 · 취소) — 키보드 포커스를 터미널로 돌려줄 때다. */
@@ -216,11 +217,13 @@ public final class TabBar {
     }
 
     /**
-     * 창 머리줄을 화면 좌표 {@code screen} 위로 끄는 중(FR-LAY-12). 다른 탭 · + 위면 강조하고 true. 창이 든 탭 {@code from} 위나 막대 밖이면
-     * false.
+     * 창 머리줄을 화면 좌표 {@code screen} 위로 끄는 중(FR-LAY-12). 다른 탭 · + 와 그 오른쪽 여백(▾ 포함) 위면 강조하고 true. 창이 든 탭 {@code
+     * from} 위 · 탭 사이 · 막대 밖이면 false.
+     *
+     * @param newTab 새 탭으로 옮길 수 있는지 — 탭의 유일한 창이면 옮겨도 달라지는 게 없어 + 와 여백이 받지 않는다
      */
-    public boolean hoverPane(Point screen, TabId from) {
-        Optional<Integer> next = paneTargetAt(screen, from);
+    public boolean hoverPane(Point screen, TabId from, boolean newTab) {
+        Optional<Integer> next = paneTargetAt(screen, from, newTab);
         if (!next.equals(paneTarget)) {
             paneTarget = next;
             strip.repaint();
@@ -228,10 +231,10 @@ public final class TabBar {
         return next.isPresent();
     }
 
-    /** {@code pane} 을 {@code screen} 에 놓았다. 다른 탭이면 그 탭으로, + 면 새 탭으로 옮기고 true. */
-    public boolean dropPane(PaneId pane, Point screen, TabId from) {
+    /** {@code pane} 을 {@code screen} 에 놓았다. {@link #hoverPane} 이 받는 자리면 그 탭으로 · 새 탭으로 옮기고 true. */
+    public boolean dropPane(PaneId pane, Point screen, TabId from, boolean newTab) {
         Objects.requireNonNull(pane, "pane");
-        Optional<Integer> target = paneTargetAt(screen, from);
+        Optional<Integer> target = paneTargetAt(screen, from, newTab);
         endPaneHover();
         if (target.isEmpty()) {
             return false;
@@ -276,9 +279,18 @@ public final class TabBar {
         return dragging ? insert : Optional.empty();
     }
 
-    /** 창 머리줄을 끌어 온 대상(탭 번호, 탭 수 = +). */
+    /** 창 머리줄을 끌어 온 대상(탭 번호, 탭 수 = 새 탭). */
     Optional<Integer> paneTarget() {
         return paneTarget;
+    }
+
+    /** 끌어 온 창을 놓으면 새 탭이 생길 자리(막대 좌표): + 자리에서 최소 탭 폭, 막대가 모자라면 끝까지. */
+    Optional<Rectangle> newTabMarker() {
+        if (!paneTarget.equals(Optional.of(tabs.size()))) {
+            return Optional.empty();
+        }
+        int x = row().plusX();
+        return Optional.of(new Rectangle(x, TAB_TOP, Math.min(TabStrip.MIN_WIDTH, strip.getWidth() - x), TAB_HEIGHT));
     }
 
     /** 떠 있는 이름 칸. */
@@ -321,16 +333,17 @@ public final class TabBar {
         return Optional.empty();
     }
 
-    private Optional<Integer> paneTargetAt(Point screen, TabId from) {
+    private Optional<Integer> paneTargetAt(Point screen, TabId from, boolean newTab) {
         Objects.requireNonNull(screen, "screen");
         Objects.requireNonNull(from, "from");
         Point p = new Point(screen);
         SwingUtilities.convertPointFromScreen(p, strip);
-        if (p.y < 0 || p.y >= strip.getHeight()) {
+        if (!strip.contains(p)) {
             return Optional.empty();
         }
-        if (plus.getBounds().contains(p)) {
-            return Optional.of(tabs.size());
+        // + 부터 막대 오른쪽 끝까지가 새 탭이다 — 탭이 넘치면 + · ▾ 만 남는다
+        if (p.x >= row().plusX()) {
+            return newTab ? Optional.of(tabs.size()) : Optional.empty();
         }
         return row().hit(p.x, offset).filter(i -> !tabs.get(i).id().equals(from));
     }
@@ -557,7 +570,7 @@ public final class TabBar {
                 g2.setColor(getBackground());
                 g2.fillRect(0, 0, getWidth(), getHeight());
                 TabStrip.Row row = row();
-                paintPlusTarget(g2, row);
+                newTabMarker().ifPresent(slot -> paintNewTab(g2, slot));
                 g2.clipRect(row.viewportX(), 0, row.viewportWidth(), getHeight());
                 for (TabStrip.Slot slot : row.slots()) {
                     paintTab(g2, row, slot);
@@ -662,18 +675,14 @@ public final class TabBar {
             g.fillRect(x, TAB_TOP, INSERT_BAR, TAB_HEIGHT);
         }
 
-        // 머리줄을 + 위로 끌어 오면 + 자리를 탭과 같이 강조한다
-        private void paintPlusTarget(Graphics2D g, TabStrip.Row row) {
-            if (!paneTarget.equals(Optional.of(tabs.size()))) {
-                return;
-            }
-            Rectangle r = plus.getBounds();
+        // 새 탭이 생길 자리를 대상 탭과 같은 모양으로 강조한다. + · ▾ 는 그 위에 그려진다
+        private void paintNewTab(Graphics2D g, Rectangle r) {
             int arc = UIManager.getInt("Component.arc");
             g.setColor(ThemeColors.get(ColorToken.SELECT));
-            g.fillRoundRect(r.x, r.y, r.width, r.height, arc, arc);
+            g.fillRoundRect(r.x, r.y, r.width, r.height + arc, arc, arc);
             g.setColor(ThemeColors.get(ColorToken.ACCENT));
             g.setStroke(new BasicStroke(TARGET_STROKE));
-            g.drawRoundRect(r.x + 1, r.y + 1, r.width - 2, r.height - 2, arc, arc);
+            g.drawRoundRect(r.x + 1, r.y + 1, r.width - 2, r.height + arc, arc, arc);
         }
     }
 

@@ -71,6 +71,19 @@ class MenuCommandsTest {
     }
 
     @Test
+    @DisplayName("'새 탭으로'를 찾으면 포커스한 창을 옮기는 명령이 나온다 — 단축키는 없다(#332)")
+    void paneToNewTab() {
+        // when
+        List<PaletteCommand> found = PaletteSearch.find(commands(), "새 탭으로", List.of());
+        byId("pane.toNewTab").run().run();
+
+        // then
+        assertThat(found).extracting(PaletteCommand::id).contains("pane.toNewTab");
+        assertThat(line(byId("pane.toNewTab"))).isEqualTo("이 창을 새 탭으로");
+        assertThat(ran).containsExactly(new AppMenus.Command.PaneToNewTab());
+    }
+
+    @Test
     @DisplayName("하위 메뉴 항목은 하위 메뉴 이름을 앞에 붙인다 — 테마: 다크")
     void submenuItemsArePrefixed() {
         // when
