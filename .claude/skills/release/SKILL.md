@@ -1,6 +1,6 @@
 ---
 name: release
-description: 마일스톤이 끝났을 때 dev → main 릴리스 PR(chore(release): vX.Y.Z)을 열고, 그 마일스톤의 PR·리뷰를 모아 사용자가 한 번에 확인하게 한다. 사용자가 병합하면 main 에 태그를 붙이고 release 워크플로와 마일스톤 닫기까지 마무리한다.
+description: "마일스톤이 끝났을 때 dev → main 릴리스 PR(chore(release): vX.Y.Z)을 열고, 그 마일스톤의 PR·리뷰를 모아 사용자가 한 번에 확인하게 한다. 사용자가 병합하면 main 에 태그를 붙이고 release 워크플로와 마일스톤 닫기까지 마무리한다."
 argument-hint: "[vX.Y.Z]"
 ---
 # /release $ARGUMENTS
