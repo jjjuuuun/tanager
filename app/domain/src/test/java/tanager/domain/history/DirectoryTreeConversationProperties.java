@@ -88,7 +88,7 @@ class DirectoryTreeConversationProperties {
     private static HistoryTree project(Input input, int perFolder, Set<WorkspacePath> expanded) {
         WorkHistory h = WorkHistory.restore(input.entries(), HistoryPolicy.DEFAULT);
         return DirectoryTree.project(
-                h, List.of(), input.conversations(), new TreeQuery("", true, List.of(WSL, WIN), perFolder, expanded));
+                h, input.conversations(), new TreeQuery("", true, List.of(WSL, WIN), perFolder, expanded));
     }
 
     private static long attachable(Input input) {
@@ -135,7 +135,7 @@ class DirectoryTreeConversationProperties {
                 total += switch (n) {
                     case TreeNode.MoreConversations m -> m.hidden();
                     case TreeNode.Conversation _ -> 1;
-                    case TreeNode.Folder _, TreeNode.Session _ -> 0;
+                    case TreeNode.Folder _ -> 0;
                 };
             }
         }
@@ -176,8 +176,8 @@ class DirectoryTreeConversationProperties {
     }
 
     @Property
-    @Label("폴더의 대화는 그 폴더 경로의 것이고 자식 끝에 최근 순으로, 보일 수 이하, 더 보기는 맨 끝 하나다")
-    void conversationsAreLastSortedAndBounded(
+    @Label("폴더의 대화는 그 폴더 경로의 것이고 자식 맨 앞에 최근 순으로, 보일 수 이하, 더 보기는 맨 끝 하나다")
+    void conversationsAreFirstSortedAndBounded(
             @ForAll("inputs") Input input, @ForAll @IntRange(min = 1, max = 6) int perFolder) {
         // when
         HistoryTree tree = project(input, perFolder, Set.of());
@@ -190,9 +190,7 @@ class DirectoryTreeConversationProperties {
             TreeNode.Folder folder = e.getKey();
             List<TreeNode> nodes = e.getValue();
             List<TreeNode> children = folder.children();
-            assertThat(children.subList(children.size() - nodes.size(), children.size()))
-                    .as("대화는 자식 끝에 모인다")
-                    .isEqualTo(nodes);
+            assertThat(children.subList(0, nodes.size())).as("대화는 자식 맨 앞에 모인다").isEqualTo(nodes);
             List<PastConversation> shown = new ArrayList<>();
             for (int i = 0; i < nodes.size(); i++) {
                 switch (nodes.get(i)) {
@@ -205,7 +203,7 @@ class DirectoryTreeConversationProperties {
                         assertThat(m.folder()).isEqualTo(folder.path());
                         assertThat(shown).hasSize(perFolder);
                     }
-                    case TreeNode.Folder _, TreeNode.Session _ -> throw new AssertionError(nodes.get(i));
+                    case TreeNode.Folder _ -> throw new AssertionError(nodes.get(i));
                 }
             }
             assertThat(shown).hasSizeLessThanOrEqualTo(perFolder).isSortedAccordingTo(newestFirst);

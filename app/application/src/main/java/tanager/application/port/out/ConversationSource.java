@@ -1,5 +1,6 @@
 package tanager.application.port.out;
 
+import java.util.List;
 import java.util.Set;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
@@ -33,6 +34,14 @@ public interface ConversationSource {
      * 모르면 err — 부르는 쪽이 기능을 끈다.
      */
     Result<ConversationScan, ConversationError> scan(ConversationQuery query);
+
+    /**
+     * 도구가 적어 둔 실행 중 프로세스 기록(#322). 프로세스가 끝난 뒤 남은 기록도 그대로 돌려준다 — 부르는 쪽이 {@link AppProcesses} 로 확인한다. 블로킹이고
+     * 예외를 던지지 않는다. 기본은 없음(그 도구의 대화에는 실행 중 표시가 없다).
+     */
+    default List<ConversationProcess> processes(ConversationQuery query) {
+        return List.of();
+    }
 
     /** 그 대화를 이어서 하는 명령(예: {@code claude --resume <id>}). Enter 는 넣지 않는다. */
     ShellLine resume(ConversationId id);

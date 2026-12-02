@@ -103,7 +103,7 @@ public record LiveSessions(Map<PaneId, LiveSession> byPane, int nextNumber) {
         return new LiveSessions(next, nextNumber);
     }
 
-    /** 트리에 매달 세션들(번호 순, 수정 불가). */
+    /** 세션들의 요약(번호 순, 수정 불가). */
     public List<SessionLeaf> leaves() {
         return byPane.values().stream()
                 .sorted(Comparator.comparingInt(LiveSession::number))

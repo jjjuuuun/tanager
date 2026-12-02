@@ -84,6 +84,9 @@ public interface PlatformModule {
      */
     OsInfo osInfo(OperatingSystem os);
 
+    /** 프로세스가 이 앱의 창에서 도는지(#322). 사이드바의 실행 중인 대화 표시에 쓴다. */
+    AppProcesses processes();
+
     /** 호스트 · 디스크 · WSL 리소스 수집기(FR-MON-01 · 02, #187). 돌려주는 것만으로는 아무것도 재지 않는다. */
     ResourceProbe resources();
 

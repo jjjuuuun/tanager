@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.Set;
 import tanager.application.platform.OperatingSystem;
 import tanager.application.platform.OsInfo;
+import tanager.application.port.out.AppProcesses;
 import tanager.application.port.out.DirectoryProbe;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
@@ -120,6 +121,12 @@ public final class MacPlatformModule implements PlatformModule {
     @Override
     public OsInfo osInfo(OperatingSystem os) {
         return new OsInfo("macOS", Optional.of(os.version()), OsInfo.of(os).arch());
+    }
+
+    /** M7 에서 채운다. 그때까지 실행 중인 대화 표시가 없다. */
+    @Override
+    public AppProcesses processes() {
+        return (env, pid, started) -> false;
     }
 
     /** 호스트 CPU · 메모리는 JDK 로, 디스크는 시동 볼륨({@code /})으로 잰다(볼륨별은 M7). macOS 에는 WSL 이 없다. */

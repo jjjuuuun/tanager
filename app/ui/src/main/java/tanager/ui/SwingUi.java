@@ -160,13 +160,12 @@ public final class SwingUi {
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
             }
-            // 사이드바는 이력 · 세션 · 환경 순서 · 가져온 대화가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
+            // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
-                    || event instanceof AppEvent.SessionsChanged
-                    || event instanceof AppEvent.SessionCwdChanged
                     || event instanceof AppEvent.EnvironmentsChanged
                     || event instanceof AppEvent.MissingPathsChanged
-                    || event instanceof AppEvent.ConversationsChanged) {
+                    || event instanceof AppEvent.ConversationsChanged
+                    || event instanceof AppEvent.RunningConversationsChanged) {
                 Optional.ofNullable(shown.get()).ifPresent(MainWindow::historyChanged);
             }
         });

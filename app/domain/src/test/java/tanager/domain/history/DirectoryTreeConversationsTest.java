@@ -5,7 +5,6 @@ import static tanager.domain.history.DirectoryTreeTest.env;
 import static tanager.domain.history.DirectoryTreeTest.folder;
 import static tanager.domain.history.DirectoryTreeTest.history;
 import static tanager.domain.history.DirectoryTreeTest.path;
-import static tanager.domain.history.DirectoryTreeTest.session;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -43,7 +42,7 @@ class DirectoryTreeConversationsTest {
     private static final TreeQuery ALL = query("", false, 5, Set.of());
 
     private static HistoryTree project(WorkHistory h, List<PastConversation> conversations, TreeQuery q) {
-        return DirectoryTree.project(h, List.of(), conversations, q);
+        return DirectoryTree.project(h, conversations, q);
     }
 
     // 폴더는 라벨, 세션은 #번호, 대화는 ID, 더 보기는 +숨긴 수.
@@ -51,7 +50,6 @@ class DirectoryTreeConversationsTest {
         return nodes.stream()
                 .map(n -> switch (n) {
                     case TreeNode.Folder f -> f.label();
-                    case TreeNode.Session s -> "#" + s.session().number();
                     case TreeNode.Conversation c -> c.conversation().id().value();
                     case TreeNode.MoreConversations m -> "+" + m.hidden();
                 })
@@ -76,7 +74,6 @@ class DirectoryTreeConversationsTest {
             switch (n) {
                 case TreeNode.Folder f -> count += conversationCount(f.children());
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> count++;
-                case TreeNode.Session _ -> {}
             }
         }
         return count;
@@ -94,7 +91,7 @@ class DirectoryTreeConversationsTest {
     class 순서 {
 
         @Test
-        @DisplayName("방문 폴더의 대화는 그 폴더의 자식 끝에 최근 순으로 붙는다")
+        @DisplayName("방문 폴더의 대화는 그 폴더 바로 아래에 최근 순으로 붙는다")
         void conversationsNewestFirst() {
             // given
             List<PastConversation> conversations = List.of(conversation("c1", A, 3), conversation("c2", A, 5));
@@ -110,18 +107,18 @@ class DirectoryTreeConversationsTest {
         }
 
         @Test
-        @DisplayName("폴더의 자식은 세션 → 하위 폴더 → 대화 순이다 — 세션 · 폴더 순서는 지금과 같다")
-        void sessionsThenFoldersThenConversations() {
+        @DisplayName("폴더의 자식은 대화 → 더 보기 → 하위 폴더 순이다(#322) — 세션(일반 셸 창)은 트리에 없다")
+        void conversationsThenMoreThenFolders() {
             // given
             WorkspacePath b = path(WSL_U, "/home/me/a/b");
             List<PastConversation> conversations = List.of(conversation("c1", A, 3), conversation("c2", A, 5));
 
             // when
-            HistoryTree tree = DirectoryTree.project(history(A, b), List.of(session(1, A)), conversations, ALL);
+            HistoryTree tree = project(history(A, b), conversations, query("", false, 1, Set.of()));
 
             // then
             TreeNode.Folder a = folder(env(tree, WSL_U).children().getFirst());
-            assertThat(labels(a.children())).containsExactly("#1", "b", "c2", "c1");
+            assertThat(labels(a.children())).containsExactly("c2", "+1", "b");
         }
 
         @Test
@@ -240,6 +237,45 @@ class DirectoryTreeConversationsTest {
     }
 
     @Nested
+    class 실행_중 {
+
+        @Test
+        @DisplayName("실행 중인 대화만 running 이다 — 같은 폴더의 다른 대화, 출처가 다른 같은 ID 는 아니다(#322)")
+        void onlyRunningConversationIsMarked() {
+            // given
+            List<PastConversation> conversations = List.of(conversation("c1", A, 3), conversation("c2", A, 5));
+            Set<ConversationRef> running = Set.of(
+                    new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1")),
+                    new ConversationRef(VisitSource.SHELL, new ConversationId("c2")));
+
+            // when
+            HistoryTree tree = DirectoryTree.project(history(A), conversations, ALL, Set.of(), running);
+
+            // then
+            assertThat(rootChildren(tree, WSL_U))
+                    .containsExactly(
+                            new TreeNode.Conversation(conversation("c2", A, 5), false, false),
+                            new TreeNode.Conversation(conversation("c1", A, 3), false, true));
+        }
+
+        @Test
+        @DisplayName("실행 중이라도 순서와 보일 수는 그대로다 — 더 보기로 감춰질 수 있다(#322)")
+        void runningDoesNotChangeOrderOrLimit() {
+            // given
+            List<PastConversation> conversations = List.of(conversation("c1", A, 3), conversation("c2", A, 5));
+            Set<ConversationRef> running =
+                    Set.of(new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1")));
+
+            // when
+            HistoryTree tree =
+                    DirectoryTree.project(history(A), conversations, query("", false, 1, Set.of()), Set.of(), running);
+
+            // then
+            assertThat(labels(rootChildren(tree, WSL_U))).containsExactly("c2", "+1");
+        }
+    }
+
+    @Nested
     class 붙는_폴더 {
 
         @Test
@@ -277,22 +313,19 @@ class DirectoryTreeConversationsTest {
         }
 
         @Test
-        @DisplayName("cwd 에 방문 폴더가 없으면 대화는 어디에도 없고 새 폴더 노드도 생기지 않는다 — 방문 없는 중간 폴더 · 세션 폴더 포함")
+        @DisplayName("cwd 에 방문 폴더가 없으면 대화는 어디에도 없고 새 폴더 노드도 생기지 않는다 — 방문 없는 중간 폴더 포함")
         void noVisitedFolderNoConversation() {
-            // given: /home/me 는 방문 없는 중간 폴더, /srv 는 세션만 있는 폴더, /opt 는 아무것도 아니다
+            // given: /home/me 는 방문 없는 중간 폴더, /opt 는 아무것도 아니다
             WorkspacePath b = path(WSL_U, "/home/me/b");
             WorkHistory h = history(A, b);
-            List<SessionLeaf> sessions = List.of(session(1, path(WSL_U, "/srv")));
             List<PastConversation> conversations = List.of(
-                    conversation("mid", path(WSL_U, "/home/me"), 1),
-                    conversation("srv", path(WSL_U, "/srv"), 2),
-                    conversation("opt", path(WSL_U, "/opt/x"), 3));
+                    conversation("mid", path(WSL_U, "/home/me"), 1), conversation("opt", path(WSL_U, "/opt/x"), 3));
 
             // when
-            HistoryTree tree = DirectoryTree.project(h, sessions, conversations, ALL);
+            HistoryTree tree = DirectoryTree.project(h, conversations, ALL);
 
             // then
-            assertThat(tree).isEqualTo(DirectoryTree.project(h, sessions, ALL));
+            assertThat(tree).isEqualTo(DirectoryTree.project(h, ALL));
             assertThat(conversationCount(tree)).isZero();
         }
 
@@ -334,7 +367,7 @@ class DirectoryTreeConversationsTest {
             List<PastConversation> conversations = List.of(conversation("c1", A, 1));
 
             // when
-            HistoryTree tree = DirectoryTree.project(history(A), List.of(), conversations, ALL, Set.of(A));
+            HistoryTree tree = DirectoryTree.project(history(A), conversations, ALL, Set.of(A));
 
             // then
             TreeNode.Folder a = folder(env(tree, WSL_U).children().getFirst());
@@ -347,13 +380,11 @@ class DirectoryTreeConversationsTest {
         void legacyOverloadsMatchEmptyConversations() {
             // given
             WorkHistory h = history(A, path(WSL_U, "/home/me/b"));
-            List<SessionLeaf> sessions = List.of(session(1, A));
 
             // when · then
-            assertThat(DirectoryTree.project(h, sessions, ALL))
-                    .isEqualTo(DirectoryTree.project(h, sessions, List.of(), ALL));
-            assertThat(DirectoryTree.project(h, sessions, ALL, Set.of(A)))
-                    .isEqualTo(DirectoryTree.project(h, sessions, List.of(), ALL, Set.of(A)));
+            assertThat(DirectoryTree.project(h, ALL)).isEqualTo(DirectoryTree.project(h, List.of(), ALL));
+            assertThat(DirectoryTree.project(h, ALL, Set.of(A)))
+                    .isEqualTo(DirectoryTree.project(h, List.of(), ALL, Set.of(A)));
         }
     }
 
@@ -438,7 +469,7 @@ class DirectoryTreeConversationsTest {
             // then
             TreeNode.Folder a = folder(env(tree, WSL_U).children().getFirst());
             assertThat(a.conversations()).isEqualTo(8);
-            assertThat(a.children()).containsExactly(new TreeNode.Conversation(conversations.getLast(), true));
+            assertThat(a.children()).containsExactly(new TreeNode.Conversation(conversations.getLast(), true, false));
         }
 
         @Test
@@ -455,8 +486,8 @@ class DirectoryTreeConversationsTest {
             // then
             assertThat(rootChildren(searched, WSL_U))
                     .containsExactly(
-                            new TreeNode.Conversation(conversations.get(1), true),
-                            new TreeNode.Conversation(conversations.get(0), false));
+                            new TreeNode.Conversation(conversations.get(1), true, false),
+                            new TreeNode.Conversation(conversations.get(0), false, false));
             assertThat(rootChildren(plain, WSL_U)).allMatch(n -> n instanceof TreeNode.Conversation c && !c.matched());
         }
 
@@ -474,20 +505,6 @@ class DirectoryTreeConversationsTest {
             // then
             assertThat(conversationCount(tree)).isZero();
             assertThat(env(tree, WSL_U).children()).isEmpty();
-        }
-
-        @Test
-        @DisplayName("요약에 맞은 대화가 있는 폴더에도 그 폴더의 세션이 매달린다")
-        void titleMatchKeepsSessions() {
-            // given
-            List<PastConversation> conversations = List.of(conversation("c1", A, 1, "로그인"));
-
-            // when
-            HistoryTree tree = DirectoryTree.project(
-                    history(A), List.of(session(1, A)), conversations, query("로그인", false, 5, Set.of()));
-
-            // then
-            assertThat(labels(rootChildren(tree, WSL_U))).containsExactly("#1", "c1");
         }
     }
 

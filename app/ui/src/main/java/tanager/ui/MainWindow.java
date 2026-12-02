@@ -126,7 +126,6 @@ import tanager.ui.palette.MenuCommands;
 import tanager.ui.pane.PaneController;
 import tanager.ui.sidebar.FindQuery;
 import tanager.ui.sidebar.SidebarPanel;
-import tanager.ui.sidebar.SidebarSessions;
 import tanager.ui.status.PrefixIndicator;
 import tanager.ui.status.ResourceStatus;
 import tanager.ui.tabs.TabBar;
@@ -332,7 +331,6 @@ final class MainWindow {
                 ui,
                 MainWindow::copy);
         sidebar.opener(opener);
-        sidebar.sessions(new Sessions());
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
         sidebar.conversations(
                 new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
@@ -1375,41 +1373,6 @@ final class MainWindow {
         public void focus() {
             if (!closing) {
                 focusTerminal();
-            }
-        }
-    }
-
-    /** 사이드바 세션 노드의 포커스 · 재시작 · 닫기(#92). 바꾸는 일은 유스케이스로 하고 화면은 LayoutChanged 로 따라온다. */
-    private final class Sessions implements SidebarSessions {
-        // 포커스가 바뀌면 LayoutChanged 가 키보드 포커스를 옮긴다. 이미 포커스 창이면 이벤트가 없으니 직접 옮긴다
-        @Override
-        public void focus(PaneId pane) {
-            PaneController target = panes.get(pane);
-            if (closing || target == null) {
-                return;
-            }
-            if (workspace.tab().focused().equals(pane)) {
-                target.focus();
-            } else {
-                commands.focus().focus(pane);
-            }
-        }
-
-        @Override
-        public void restart(PaneId pane) {
-            PaneController target = panes.get(pane);
-            if (closing || target == null) {
-                return;
-            }
-            target.restart();
-            focus(pane);
-        }
-
-        // 실행 중인 셸도 묻지 않는다(명시적 선택). 셸은 LayoutChanged 에서 창을 뗄 때 닫히고, 마지막 창이면 LastPaneClosed 로 빈 화면이 된다
-        @Override
-        public void close(PaneId pane) {
-            if (!closing && panes.containsKey(pane)) {
-                commands.close().close(pane);
             }
         }
     }

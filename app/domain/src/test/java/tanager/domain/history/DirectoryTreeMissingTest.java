@@ -22,7 +22,7 @@ class DirectoryTreeMissingTest {
         WorkspacePath gone = path(WIN, "C:\\gone");
         WorkspacePath here = path(WIN, "C:\\here");
         // when
-        HistoryTree tree = DirectoryTree.project(history(gone, here), List.of(), ALL, Set.of(gone));
+        HistoryTree tree = DirectoryTree.project(history(gone, here), ALL, Set.of(gone));
         // then
         List<TreeNode> drive = folder(env(tree, WIN).children().getFirst()).children();
         assertThat(drive).extracting(n -> folder(n).label()).containsExactly("gone", "here");
@@ -35,7 +35,7 @@ class DirectoryTreeMissingTest {
         // given
         WorkspacePath gone = path(WIN, "C:\\Gone");
         // when
-        HistoryTree tree = DirectoryTree.project(history(gone), List.of(), ALL, Set.of(path(WIN, "c:\\gone")));
+        HistoryTree tree = DirectoryTree.project(history(gone), ALL, Set.of(path(WIN, "c:\\gone")));
         // then
         assertThat(folder(env(tree, WIN).children().getFirst()).missing()).isTrue();
     }
@@ -48,7 +48,7 @@ class DirectoryTreeMissingTest {
         WorkspacePath a = path(WIN, "C:\\p\\a");
         WorkspacePath b = path(WIN, "C:\\p\\b");
         // when
-        HistoryTree tree = DirectoryTree.project(history(a, b), List.of(), ALL, Set.of(parent));
+        HistoryTree tree = DirectoryTree.project(history(a, b), ALL, Set.of(parent));
         // then
         TreeNode.Folder p = folder(env(tree, WIN).children().getFirst());
         assertThat(p.visit()).isEmpty();
@@ -62,7 +62,7 @@ class DirectoryTreeMissingTest {
         WorkspacePath gone = path(WIN, "C:\\gone");
         WorkHistory h = history(gone).pin(gone, true).value().orElseThrow();
         // when
-        HistoryTree tree = DirectoryTree.project(h, List.of(), ALL, Set.of(gone));
+        HistoryTree tree = DirectoryTree.project(h, ALL, Set.of(gone));
         // then
         assertThat(tree.pinned()).extracting(PinnedEntry::missing).containsExactly(true);
     }
@@ -74,7 +74,7 @@ class DirectoryTreeMissingTest {
         WorkspacePath gone = path(WIN, "C:\\gone");
         WorkHistory h = history(gone).pin(gone, true).value().orElseThrow();
         // when
-        HistoryTree tree = DirectoryTree.project(h, List.of(), ALL);
+        HistoryTree tree = DirectoryTree.project(h, ALL);
         // then
         assertThat(folder(env(tree, WIN).children().getFirst()).missing()).isFalse();
         assertThat(tree.pinned()).extracting(PinnedEntry::missing).containsExactly(false);

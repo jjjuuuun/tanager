@@ -34,13 +34,9 @@ record SidebarItem(
         PINNED,
         ENVIRONMENT,
         FOLDER,
-        SESSION_RUNNING,
-        SESSION_EXITED,
-        /** 폴더 아래 "대화 N" 묶음(#219). */
-        CONVERSATION_GROUP,
         /** 이전 대화 하나. */
         CONVERSATION,
-        /** 묶음 끝의 "더 보기 · N". */
+        /** 대화 줄들 끝의 "더 보기 · N". */
         MORE_CONVERSATIONS
     }
 
@@ -58,8 +54,9 @@ record SidebarItem(
             }
         }
 
-        /** 대화 줄의 날짜와 요약 안 검색 강조. */
-        record Dated(String date, Optional<ConversationText.Highlight> highlight) implements Decoration {
+        /** 대화 줄의 날짜와 요약 안 검색 강조, 지금 이 앱의 창에서 실행 중인지(줄 앞 초록 점, #322). */
+        record Dated(String date, Optional<ConversationText.Highlight> highlight, boolean running)
+                implements Decoration {
             public Dated {
                 Objects.requireNonNull(date, "date");
                 Objects.requireNonNull(highlight, "highlight");

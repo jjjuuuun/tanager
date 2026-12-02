@@ -13,7 +13,7 @@ import tanager.domain.history.WorkspacePath;
 
 /**
  * 확정된 상태({@link StateActor#snapshot()}) 위에서 트리를 투영한다(#83). 명령 도중의 상태는 보지 않는다. 가져온 대화(모든 origin)는 그 폴더
- * 아래에 놓이고(#215), 사라졌다고 확인된 경로에는 표시가 붙는다(#186). 대화는 폴더마다 최근 20개(또는 그 폴더의 보일 수)까지, 검색 중에는 맞은
+ * 아래에 놓이고(#215), 사라졌다고 확인된 경로(#186)와 실행 중인 대화(#322)에는 표시가 붙는다. 열린 셸 창은 트리에 없다. 대화는 폴더마다 최근 20개(또는 그 폴더의 보일 수)까지, 검색 중에는 맞은
  * 것 전부다(시안 B, ADR-0006 개정 #203).
  */
 public final class HistoryTreeQuery implements QueryHistoryTreeUseCase {
@@ -37,6 +37,6 @@ public final class HistoryTreeQuery implements QueryHistoryTreeUseCase {
                 Set.of(),
                 searching ? Map.of() : shownConversations);
         return DirectoryTree.project(
-                current.history(), current.sessions().leaves(), current.allConversations(), query, current.missing());
+                current.history(), current.allConversations(), query, current.missing(), current.running());
     }
 }

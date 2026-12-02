@@ -155,7 +155,6 @@ class DirectoryTreeSearchProperties {
     private static HistoryTree project(List<VisitedDirectory> entries, String text, boolean showHidden) {
         return DirectoryTree.project(
                 WorkHistory.restore(entries, HistoryPolicy.DEFAULT),
-                List.of(),
                 new TreeQuery(text, showHidden, List.of(WSL, WIN)));
     }
 

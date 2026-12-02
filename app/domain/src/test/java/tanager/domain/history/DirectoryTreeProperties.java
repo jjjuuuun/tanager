@@ -7,7 +7,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +20,6 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Label;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
-import tanager.domain.shared.PaneId;
 
 class DirectoryTreeProperties {
 
@@ -29,10 +27,8 @@ class DirectoryTreeProperties {
     private static final ShellEnvironment WSL = new ShellEnvironment.Wsl("U");
     private static final Instant T = Instant.parse("2026-01-01T00:00:00Z");
 
-    /** 투영 입력 — 대소문자 중복 없는 이력 항목과 세션. */
-    record Input(List<VisitedDirectory> entries, List<SessionLeaf> sessions) {}
-
-    private record SessionSpec(ShellEnvironment env, Optional<WorkspacePath> cwd, int number) {}
+    /** 투영 입력 — 대소문자 중복 없는 이력 항목. */
+    record Input(List<VisitedDirectory> entries) {}
 
     private static WorkspacePath path(ShellEnvironment env, String raw) {
         return WorkspacePath.of(env, raw).value().orElseThrow();
@@ -71,25 +67,9 @@ class DirectoryTreeProperties {
                 .as((p, hidden) -> new VisitedDirectory(p, T, T, 1, false, Optional.empty(), hidden));
     }
 
-    private static Arbitrary<SessionSpec> sessionSpecs() {
-        Arbitrary<Integer> number = Arbitraries.integers().between(1, 4);
-        Arbitrary<SessionSpec> wsl =
-                Combinators.combine(maybe(wslPaths()), number).as((cwd, n) -> new SessionSpec(WSL, cwd, n));
-        Arbitrary<SessionSpec> win =
-                Combinators.combine(maybe(winPaths()), number).as((cwd, n) -> new SessionSpec(WIN, cwd, n));
-        return Arbitraries.oneOf(wsl, win);
-    }
-
-    // cwd 를 아는 세션과 모르는 세션(홈에서 띄워 OSC 가 오기 전)을 섞는다.
-    private static Arbitrary<Optional<WorkspacePath>> maybe(Arbitrary<WorkspacePath> paths) {
-        return Arbitraries.oneOf(paths.map(Optional::of), Arbitraries.just(Optional.<WorkspacePath>empty()));
-    }
-
     @Provide
     Arbitrary<Input> inputs() {
-        return Combinators.combine(
-                        entries().list().ofMaxSize(12), sessionSpecs().list().ofMaxSize(5))
-                .as((entries, specs) -> new Input(uniqueByKey(entries), sessions(specs)));
+        return entries().list().ofMaxSize(12).map(entries -> new Input(uniqueByKey(entries)));
     }
 
     // 대소문자만 다른 Windows 경로는 같은 키다. 먼저 나온 것만 남겨 restore 가 무엇도 합치지 않게 한다.
@@ -99,17 +79,6 @@ class DirectoryTreeProperties {
             unique.putIfAbsent(v.path(), v);
         }
         return List.copyOf(unique.values());
-    }
-
-    // 창 ID 는 세션마다 다르다. 번호는 겹칠 수 있다.
-    private static List<SessionLeaf> sessions(List<SessionSpec> specs) {
-        List<SessionLeaf> out = new ArrayList<>();
-        for (int i = 0; i < specs.size(); i++) {
-            SessionSpec s = specs.get(i);
-            out.add(new SessionLeaf(
-                    new PaneId("p" + i), s.number(), "sh", s.env(), s.cwd(), new SessionStatus.Running()));
-        }
-        return out;
     }
 
     // 검색어가 있어도 #74 불변식이 그대로인지 보려고 빈 검색어 · 구분자 있는 · 없는 검색어를 섞는다.
@@ -125,7 +94,7 @@ class DirectoryTreeProperties {
 
     private static HistoryTree project(Input input, boolean showHidden, String text) {
         WorkHistory h = WorkHistory.restore(input.entries(), HistoryPolicy.DEFAULT);
-        return DirectoryTree.project(h, input.sessions(), new TreeQuery(text, showHidden, List.of(WSL, WIN)));
+        return DirectoryTree.project(h, new TreeQuery(text, showHidden, List.of(WSL, WIN)));
     }
 
     private static void collect(List<TreeNode> nodes, List<TreeNode.Folder> out) {
@@ -143,10 +112,6 @@ class DirectoryTreeProperties {
             collect(e.children(), out);
         }
         return out;
-    }
-
-    private static boolean hasSessionChild(TreeNode.Folder f) {
-        return f.children().stream().anyMatch(c -> c instanceof TreeNode.Session);
     }
 
     @Property
@@ -167,7 +132,7 @@ class DirectoryTreeProperties {
     }
 
     @Property
-    @Label("압축 뒤 방문도 세션도 없는 중간 폴더는 자식이 둘 이상이거나 루트다")
+    @Label("압축 뒤 방문 없는 중간 폴더는 자식이 둘 이상이거나 루트다")
     void unvisitedInnerNodesBranchOrAreRoots(@ForAll("inputs") Input input) {
         // when
         List<TreeNode.Folder> all = folders(project(input, false));
@@ -175,7 +140,7 @@ class DirectoryTreeProperties {
         // then
         for (TreeNode.Folder f : all) {
             boolean isRoot = f.path().parent().isEmpty();
-            if (f.visit().isEmpty() && !hasSessionChild(f) && !isRoot) {
+            if (f.visit().isEmpty() && !isRoot) {
                 assertThat(f.children()).as("압축되지 않은 중간 노드 %s", f.label()).hasSizeGreaterThan(1);
             }
             if (f.visit().isEmpty() && isRoot) {
@@ -215,49 +180,7 @@ class DirectoryTreeProperties {
     }
 
     @Property
-    @Label("모든 세션은 정확히 한 번, 자기 cwd 폴더 아래나(cwd 가 없으면) 자기 환경 노드 바로 아래에 있다")
-    void everySessionHangsOnceUnderItsPlace(@ForAll("inputs") Input input, @ForAll boolean showHidden) {
-        // given
-        HistoryTree tree = project(input, showHidden);
-        Map<SessionLeaf, List<Object>> parents = new HashMap<>();
-
-        // when
-        for (EnvironmentNode e : tree.environments()) {
-            collectSessionParents(e, e.children(), parents);
-        }
-
-        // then
-        assertThat(parents.keySet()).containsExactlyInAnyOrderElementsOf(input.sessions());
-        for (SessionLeaf s : input.sessions()) {
-            List<Object> where = parents.get(s);
-            assertThat(where).as("세션 %s 의 부모", s.pane()).hasSize(1);
-            Object parent = where.get(0);
-            if (s.cwd().isPresent()) {
-                assertThat(parent)
-                        .isInstanceOfSatisfying(
-                                TreeNode.Folder.class,
-                                f -> assertThat(f.path()).isEqualTo(s.cwd().get()));
-            } else {
-                assertThat(parent)
-                        .isInstanceOfSatisfying(
-                                EnvironmentNode.class, e -> assertThat(e.env()).isEqualTo(s.env()));
-            }
-        }
-    }
-
-    private static void collectSessionParents(Object parent, List<TreeNode> nodes, Map<SessionLeaf, List<Object>> out) {
-        for (TreeNode n : nodes) {
-            switch (n) {
-                case TreeNode.Session s ->
-                    out.computeIfAbsent(s.session(), k -> new ArrayList<>()).add(parent);
-                case TreeNode.Folder f -> collectSessionParents(f, f.children(), out);
-                case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
-            }
-        }
-    }
-
-    @Property
-    @Label("대소문자 중복 없는 같은 입력의 투영은 항목 · 세션 순서와 상관없이 표기까지 같은 트리다")
+    @Label("대소문자 중복 없는 같은 입력의 투영은 항목 순서와 상관없이 표기까지 같은 트리다")
     void projectionIgnoresInputOrder(
             @ForAll("inputs") Input input,
             @ForAll boolean showHidden,
@@ -267,19 +190,17 @@ class DirectoryTreeProperties {
         Random random = new Random(seed);
         List<VisitedDirectory> entries = new ArrayList<>(input.entries());
         Collections.shuffle(entries, random);
-        List<SessionLeaf> sessions = new ArrayList<>(input.sessions());
-        Collections.shuffle(sessions, random);
 
         // when
         String original = shape(project(input, showHidden, text));
-        String shuffled = shape(project(new Input(entries, sessions), showHidden, text));
+        String shuffled = shape(project(new Input(entries), showHidden, text));
 
         // then
         assertThat(shuffled).isEqualTo(original);
     }
 
     @Property
-    @Label("형제는 세션(번호 → 창 ID 순)이 먼저, 폴더는 루트 종류 → 라벨 세그먼트(NFC · 대소문자 무시 → 원문) 순이다")
+    @Label("형제 폴더는 루트 종류 → 라벨 세그먼트(NFC · 대소문자 무시 → 원문) 순이다")
     void siblingsFollowSortRules(
             @ForAll("inputs") Input input, @ForAll boolean showHidden, @ForAll("queries") String text) {
         // when
@@ -291,21 +212,13 @@ class DirectoryTreeProperties {
         }
     }
 
-    private static final Comparator<SessionLeaf> SESSION_ORDER = Comparator.comparingInt(SessionLeaf::number)
-            .thenComparing(s -> s.pane().value());
-
     private static final Comparator<String> FOLDED = Comparator.comparing(
             (String s) -> Normalizer.normalize(s, Normalizer.Form.NFC), String.CASE_INSENSITIVE_ORDER);
 
     private static void assertSorted(List<TreeNode> nodes, boolean roots) {
-        List<SessionLeaf> sessions = new ArrayList<>();
         List<TreeNode.Folder> siblings = new ArrayList<>();
         for (TreeNode n : nodes) {
             switch (n) {
-                case TreeNode.Session s -> {
-                    assertThat(siblings).as("폴더 뒤의 세션 %s", s.session().pane()).isEmpty();
-                    sessions.add(s.session());
-                }
                 case TreeNode.Folder f -> {
                     siblings.add(f);
                     assertSorted(f.children(), false);
@@ -313,7 +226,6 @@ class DirectoryTreeProperties {
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
             }
         }
-        assertThat(sessions).isSortedAccordingTo(SESSION_ORDER);
         for (int i = 1; i < siblings.size(); i++) {
             TreeNode.Folder a = siblings.get(i - 1);
             TreeNode.Folder b = siblings.get(i);
@@ -372,7 +284,7 @@ class DirectoryTreeProperties {
         return Integer.compare(a.size(), b.size());
     }
 
-    // 환경 → 자식 순서 · 라벨 · 경로 표기 · 방문 여부 · 세션 창 ID 를 그대로(대소문자 보존) 펼친다.
+    // 환경 → 자식 순서 · 라벨 · 경로 표기 · 방문 여부를 그대로(대소문자 보존) 펼친다.
     private static String shape(HistoryTree tree) {
         StringBuilder sb = new StringBuilder();
         for (EnvironmentNode e : tree.environments()) {
@@ -386,8 +298,6 @@ class DirectoryTreeProperties {
         for (TreeNode n : nodes) {
             sb.append("  ".repeat(depth));
             switch (n) {
-                case TreeNode.Session s ->
-                    sb.append('#').append(s.session().pane().value()).append('\n');
                 case TreeNode.Folder f -> {
                     sb.append(f.label())
                             .append('|')

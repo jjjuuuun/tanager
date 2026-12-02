@@ -1,14 +1,9 @@
 package tanager.ui.sidebar;
 
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
-import java.awt.Graphics;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
-import javax.swing.Icon;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingConstants;
@@ -26,7 +21,6 @@ import tanager.ui.theme.ThemeColors;
  * 표시 · 대화 날짜)은 오른쪽 끝에 붙인다. 트리 폭을 모르면(화면에 놓이기 전) 글자에 맞춘다.
  */
 final class SidebarRenderer extends DefaultTreeCellRenderer {
-    private static final int DOT = 8;
     private static final int RIGHT_MARGIN = 4;
     private static final int MIN_GAP = 6;
     private static final float SMALL_POINTS = 12f;
@@ -56,9 +50,6 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
         setToolTipText(item.tooltip().orElse(null));
         setForeground(ThemeColors.get(colorOf(item)));
         switch (item.kind()) {
-            case SESSION_RUNNING -> setIcon(new Dot(ColorToken.OK));
-            case SESSION_EXITED -> setIcon(new Dot(ColorToken.BAD));
-            case CONVERSATION_GROUP -> setIcon(ConversationIcon.group(getFont(), getFontMetrics(getFont())));
             case CONVERSATION, MORE_CONVERSATIONS -> setIcon(null);
             case PINNED_SECTION, PINNED, ENVIRONMENT, FOLDER -> {}
         }
@@ -66,7 +57,7 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             case SidebarItem.Decoration.Dated dated -> {
                 line.setForeground(getForeground());
                 line.setToolTipText(getToolTipText());
-                line.show(item.label(), dated.date(), dated.highlight(), getFont(), available);
+                line.show(item.label(), dated.date(), dated.highlight(), dated.running(), getFont(), available);
                 return line;
             }
             case SidebarItem.Decoration.ClaudeUse claude -> trailing(claude.conversations());
@@ -113,9 +104,9 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     // 검색어에 맞은 노드는 강조색(#85), 숨긴 · 사라진 폴더는 흐리게(#86 · #186). 대화 줄은 흐리지 않고 맞은 부분만 강조한다(#219)
     private static ColorToken colorOf(SidebarItem item) {
         return switch (item.kind()) {
-            case CONVERSATION, CONVERSATION_GROUP -> ColorToken.TEXT;
+            case CONVERSATION -> ColorToken.TEXT;
             case MORE_CONVERSATIONS, ENVIRONMENT, PINNED_SECTION -> ColorToken.MUTED;
-            case PINNED, FOLDER, SESSION_RUNNING, SESSION_EXITED -> {
+            case PINNED, FOLDER -> {
                 if (item.matched()) {
                     yield ColorToken.ACCENT;
                 }
@@ -126,31 +117,5 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
 
     private static String hex(ColorToken token) {
         return String.format("#%06x", ThemeColors.get(token).getRGB() & 0xFFFFFF);
-    }
-
-    /** 세션 상태 점(실행 중 = ok, 끝남 = bad). */
-    private record Dot(ColorToken token) implements Icon {
-        @Override
-        public void paintIcon(Component c, Graphics g, int x, int y) {
-            Graphics2D g2 = (Graphics2D) g.create();
-            try {
-                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-                Color color = ThemeColors.get(token);
-                g2.setColor(color);
-                g2.fillOval(x + 2, y + (getIconHeight() - DOT) / 2, DOT, DOT);
-            } finally {
-                g2.dispose();
-            }
-        }
-
-        @Override
-        public int getIconWidth() {
-            return DOT + 4;
-        }
-
-        @Override
-        public int getIconHeight() {
-            return DOT + 4;
-        }
     }
 }

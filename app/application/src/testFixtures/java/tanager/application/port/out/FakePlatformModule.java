@@ -36,6 +36,7 @@ public final class FakePlatformModule implements PlatformModule {
     private Optional<RuntimeException> shellsFailure = Optional.empty();
     private SystemAppearance appearance = SystemAppearance.DEFAULT;
     private final FakeResourceProbe resources = new FakeResourceProbe();
+    private final FakeAppProcesses processes = new FakeAppProcesses();
     private final RecordingSystemTools systemTools = new RecordingSystemTools();
     private DirectoryProbe directories = new FakeDirectoryProbe();
     private HostFiles hostFiles = new FakeHostFiles();
@@ -268,6 +269,12 @@ public final class FakePlatformModule implements PlatformModule {
     @Override
     public OsInfo osInfo(OperatingSystem os) {
         return OsInfo.of(os);
+    }
+
+    /** 기본 {@link FakeAppProcesses}(값을 바꾸려면 이것을 설정한다). */
+    @Override
+    public FakeAppProcesses processes() {
+        return processes;
     }
 
     /** 기본 {@link FakeResourceProbe}(값을 바꾸려면 이것을 설정한다). */

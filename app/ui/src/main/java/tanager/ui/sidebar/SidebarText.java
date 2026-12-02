@@ -6,8 +6,6 @@ import java.util.Locale;
 import java.util.Optional;
 import tanager.domain.history.Alias;
 import tanager.domain.history.PastConversation;
-import tanager.domain.history.SessionLeaf;
-import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
@@ -31,15 +29,6 @@ final class SidebarText {
         };
     }
 
-    /** "#1 bash", 끝났으면 "#1 bash · 종료 3". */
-    static String session(SessionLeaf session) {
-        String name = "#" + session.number() + " " + session.shellName();
-        return switch (session.status()) {
-            case SessionStatus.Running _ -> name;
-            case SessionStatus.Exited(int code) -> Msg.SIDEBAR_SESSION_EXITED.text(name, code);
-        };
-    }
-
     /** 전체 경로, 방문 기록이 있으면 " · 방문 N회 · 최근 날짜 시각"(현지 시각). */
     static String folderTooltip(WorkspacePath path, Optional<VisitedDirectory> visit, ZoneId zone) {
         return visit.map(v -> Msg.SIDEBAR_FOLDER_VISITS.text(
@@ -59,9 +48,9 @@ final class SidebarText {
     }
 
     /**
-     * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 툴팁 기준 폭 — {@link tanager.ui.theme.Spacing#TOOLTIP_WIDTH}) · 절대 시각과 세션 ID 앞 8자 · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
+     * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 툴팁 기준 폭 — {@link tanager.ui.theme.Spacing#TOOLTIP_WIDTH}) · 절대 시각과 세션 ID 앞 8자 · (실행 중이면 그 사실) · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
      */
-    static String conversationTooltip(PastConversation conversation, ZoneId zone, Locale locale) {
+    static String conversationTooltip(PastConversation conversation, boolean running, ZoneId zone, Locale locale) {
         String summary = ConversationText.summary(conversation);
         String id = conversation.id().value();
         String shortId = id.substring(0, Math.min(ID_PREFIX, id.length()));
@@ -73,6 +62,7 @@ final class SidebarText {
         return html
                 + Html.escape(ConversationDates.full(conversation.lastActive(), zone, locale)) + " · "
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
+                + (running ? Html.escape(Msg.SIDEBAR_CONVERSATION_RUNNING.text()) + "<br>" : "")
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
     }
 

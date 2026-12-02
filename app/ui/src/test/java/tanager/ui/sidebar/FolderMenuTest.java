@@ -12,7 +12,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 
-/** 폴더 · 환경 · 세션 메뉴의 항목과 활성 규칙(순수, #86, FR-HIS-04 · 06). */
+/** 폴더 · 환경 · 대화 메뉴의 항목과 활성 규칙(순수, #86, FR-HIS-04 · 06). */
 class FolderMenuTest {
     private static final ShellEnvironment WIN = new ShellEnvironment.Windows();
     private static final WorkspacePath INFRA =
@@ -58,7 +58,7 @@ class FolderMenuTest {
     }
 
     @Test
-    @DisplayName("방문 기록이 없는 노드(압축 중간 · 세션만 있는 폴더)는 경로 복사만 활성이다")
+    @DisplayName("방문 기록이 없는 노드(압축 중간)는 경로 복사만 활성이다")
     void unvisitedFolderOnlyCopies() {
         // when
         List<MenuItem> items = FolderMenu.items(new MenuTarget.Folder(INFRA, Optional.empty()));
@@ -83,17 +83,6 @@ class FolderMenuTest {
     }
 
     @Test
-    @DisplayName("세션 메뉴는 경로를 알 때만 경로 복사가 활성이다")
-    void sessionMenu() {
-        assertThat(enabled(FolderMenu.items(
-                        new MenuTarget.Session(new tanager.domain.shared.PaneId("p1"), Optional.of(INFRA), false))))
-                .containsExactly(MenuAction.COPY_PATH);
-        assertThat(enabled(FolderMenu.items(
-                        new MenuTarget.Session(new tanager.domain.shared.PaneId("p1"), Optional.empty(), true))))
-                .isEmpty();
-    }
-
-    @Test
     @DisplayName("고정 · 별칭이 있는 항목의 기록 삭제만 확인을 묻는다")
     void forgetAsksOnlyForPinnedOrAliased() {
         assertThat(FolderMenu.needsConfirm(visit(true, Optional.empty(), false)))
@@ -105,7 +94,7 @@ class FolderMenuTest {
     }
 
     @Test
-    @DisplayName("대화 메뉴는 요약 복사 하나이고 요약이 있을 때만 활성이다. 묶음 · 더 보기에는 이 메뉴가 없다(#219)")
+    @DisplayName("대화 메뉴는 요약 복사 하나이고 요약이 있을 때만 활성이다(#219)")
     void conversationMenu() {
         // given
         tanager.domain.history.PastConversation titled = new tanager.domain.history.PastConversation(
@@ -128,8 +117,6 @@ class FolderMenuTest {
         assertThat(items).extracting(MenuItem::label).containsExactly("요약 복사");
         assertThat(enabled(items)).containsExactly(MenuAction.COPY_SUMMARY);
         assertThat(enabled(FolderMenu.items(new MenuTarget.Conversation(untitled))))
-                .isEmpty();
-        assertThat(FolderMenu.items(new MenuTarget.ConversationGroup(INFRA, true)))
                 .isEmpty();
     }
 }

@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import tanager.application.port.out.AppConfig;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
@@ -28,6 +29,7 @@ import tanager.domain.workspace.Workspace;
  * @param window 메인 창의 위치 · 크기 · 최대화 · 패널 상태(FR-RES-03, #180). 시작 때는 복원한 값, 그 뒤는 UI 가 기록한 값이다
  * @param conversations 가져온 이전 대화(FR-TK-09, #215). origin 마다 목록이고 빈 목록은 두지 않는다. 저장하지 않는다 — 요약은 개인
  *     정보라 메모리에만 둔다(SDD §7.3, ADR-0020)
+ * @param running 지금 이 앱의 창에서 실행 중인 대화(#322). 저장하지 않는다
  * @param vacated 마지막 창을 닫아 비운 자리(#291). 있으면 화면은 빈 화면이고 그 창의 셸은 없다. 작업 공간은 그 창 하나를 그대로 든다 — 탭이 하나
  *     이상이라는 불변식을 지키고, 저장 형식을 바꾸지 않은 채 다음 시작을 그 창(셸 · 마지막 경로)으로 하게. 새 창이 생기면 그 창을 빼고 비운다
  */
@@ -41,6 +43,7 @@ public record AppState(
         Set<WorkspacePath> missing,
         WindowState window,
         Map<ImportOrigin, List<PastConversation>> conversations,
+        Set<ConversationRef> running,
         Optional<PaneId> vacated) {
 
     public AppState {
@@ -53,6 +56,7 @@ public record AppState(
         missing = Set.copyOf(missing);
         Objects.requireNonNull(window, "window");
         conversations = copyOf(conversations);
+        running = Set.copyOf(running);
         Objects.requireNonNull(vacated, "vacated");
         if (vacated.isPresent() && !workspace.specs().keySet().equals(Set.of(vacated.get()))) {
             throw new IllegalArgumentException("비운 자리는 작업 공간의 유일한 창이어야 한다: " + vacated.get());
@@ -88,49 +92,110 @@ public record AppState(
                 Set.of(),
                 WindowState.DEFAULT,
                 Map.of(),
+                Set.of(),
                 Optional.empty());
     }
 
     /** 이력만 바꾼 새 상태. */
     public AppState withHistory(WorkHistory next) {
         return new AppState(
-                next, sessions, store, environments, workspace, settings, missing, window, conversations, vacated);
+                next,
+                sessions,
+                store,
+                environments,
+                workspace,
+                settings,
+                missing,
+                window,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 세션들만 바꾼 새 상태. */
     public AppState withSessions(LiveSessions next) {
         return new AppState(
-                history, next, store, environments, workspace, settings, missing, window, conversations, vacated);
+                history,
+                next,
+                store,
+                environments,
+                workspace,
+                settings,
+                missing,
+                window,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 환경 순서만 바꾼 새 상태. */
     public AppState withEnvironments(List<ShellEnvironment> next) {
         return new AppState(
-                history, sessions, store, next, workspace, settings, missing, window, conversations, vacated);
+                history, sessions, store, next, workspace, settings, missing, window, conversations, running, vacated);
     }
 
     /** 저장소 상태만 바꾼 새 상태. */
     public AppState withStore(HistoryStore next) {
         return new AppState(
-                history, sessions, next, environments, workspace, settings, missing, window, conversations, vacated);
+                history,
+                sessions,
+                next,
+                environments,
+                workspace,
+                settings,
+                missing,
+                window,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 작업 공간만 바꾼 새 상태. */
     public AppState withWorkspace(Workspace next) {
         return new AppState(
-                history, sessions, store, environments, next, settings, missing, window, conversations, vacated);
+                history,
+                sessions,
+                store,
+                environments,
+                next,
+                settings,
+                missing,
+                window,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 비운 자리만 바꾼 새 상태(#291). */
     public AppState withVacated(Optional<PaneId> next) {
         return new AppState(
-                history, sessions, store, environments, workspace, settings, missing, window, conversations, next);
+                history,
+                sessions,
+                store,
+                environments,
+                workspace,
+                settings,
+                missing,
+                window,
+                conversations,
+                running,
+                next);
     }
 
     /** 창 상태만 바꾼 새 상태(#180). */
     public AppState withWindow(WindowState next) {
         return new AppState(
-                history, sessions, store, environments, workspace, settings, missing, next, conversations, vacated);
+                history,
+                sessions,
+                store,
+                environments,
+                workspace,
+                settings,
+                missing,
+                next,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 설정만 바꾼 새 상태. */
@@ -145,19 +210,46 @@ public record AppState(
                 missing,
                 window,
                 conversations,
+                running,
                 vacated);
     }
 
     /** 사라진 경로 집합만 바꾼 새 상태. */
     public AppState withMissing(Set<WorkspacePath> next) {
         return new AppState(
-                history, sessions, store, environments, workspace, settings, next, window, conversations, vacated);
+                history,
+                sessions,
+                store,
+                environments,
+                workspace,
+                settings,
+                next,
+                window,
+                conversations,
+                running,
+                vacated);
     }
 
     /** 가져온 대화만 바꾼 새 상태(#215). */
     public AppState withConversations(Map<ImportOrigin, List<PastConversation>> next) {
         return new AppState(
-                history, sessions, store, environments, workspace, settings, missing, window, next, vacated);
+                history, sessions, store, environments, workspace, settings, missing, window, next, running, vacated);
+    }
+
+    /** 실행 중인 대화만 바꾼 새 상태(#322). */
+    public AppState withRunning(Set<ConversationRef> next) {
+        return new AppState(
+                history,
+                sessions,
+                store,
+                environments,
+                workspace,
+                settings,
+                missing,
+                window,
+                conversations,
+                next,
+                vacated);
     }
 
     /** 모든 origin 의 대화(트리 투영 입력). */

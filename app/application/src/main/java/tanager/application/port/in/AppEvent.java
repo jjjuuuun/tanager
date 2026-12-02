@@ -12,6 +12,7 @@ import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.ShellExecutable;
 import tanager.application.port.out.WorkspaceLoadNotice;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
@@ -125,6 +126,13 @@ public sealed interface AppEvent {
                 copy.put(e.getKey(), List.copyOf(e.getValue()));
             }
             conversations = Map.copyOf(copy);
+        }
+    }
+
+    /** 지금 이 앱의 창에서 실행 중인 대화가 바뀌었다(#322). 새 집합 전체를 싣는다 — 사이드바 대화 줄의 초록 점. 저장하지 않는다. */
+    record RunningConversationsChanged(Set<ConversationRef> running) implements AppEvent {
+        public RunningConversationsChanged {
+            running = Set.copyOf(running);
         }
     }
 

@@ -7,8 +7,6 @@ import static tanager.domain.history.DirectoryTreeTest.history;
 import static tanager.domain.history.DirectoryTreeTest.labels;
 import static tanager.domain.history.DirectoryTreeTest.path;
 import static tanager.domain.history.DirectoryTreeTest.project;
-import static tanager.domain.history.DirectoryTreeTest.session;
-import static tanager.domain.history.DirectoryTreeTest.sessionAtHome;
 
 import java.text.Normalizer;
 import java.util.ArrayList;
@@ -61,7 +59,7 @@ class DirectoryTreeSearchTest {
             WorkspacePath web = path(WSL_U, "/srv/web");
 
             // when
-            HistoryTree tree = project(history(api, client, web), List.of(), q("api"));
+            HistoryTree tree = project(history(api, client, web), q("api"));
 
             // then
             List<TreeNode> roots = env(tree, WSL_U).children();
@@ -79,7 +77,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(path(WSL_U, "/srv/web"), path(WSL_U, "/srv/db"));
 
             // when
-            HistoryTree tree = project(h, List.of(), q("web"));
+            HistoryTree tree = project(h, q("web"));
 
             // then
             assertThat(labels(env(tree, WSL_U).children())).containsExactly("/srv/web");
@@ -93,7 +91,7 @@ class DirectoryTreeSearchTest {
             WorkspacePath api = path(WSL_U, "/home/me/proj/api");
 
             // when
-            HistoryTree tree = project(history(me, api), List.of(), q("api"));
+            HistoryTree tree = project(history(me, api), q("api"));
 
             // then
             TreeNode.Folder root = folder(env(tree, WSL_U).children().get(0));
@@ -112,7 +110,7 @@ class DirectoryTreeSearchTest {
             WorkspacePath api = path(WSL_U, "/home/me/proj/api");
 
             // when
-            HistoryTree tree = project(history(proj, api), List.of(), q("proj"));
+            HistoryTree tree = project(history(proj, api), q("proj"));
 
             // then
             TreeNode.Folder f = folder(env(tree, WSL_U).children().get(0));
@@ -129,8 +127,8 @@ class DirectoryTreeSearchTest {
             WorkspacePath proj = path(WSL_U, "/home/me/proj");
 
             // when
-            HistoryTree withHome = project(history(home, proj), List.of(), q("home"));
-            HistoryTree withoutHome = project(history(proj), List.of(), q("home"));
+            HistoryTree withHome = project(history(home, proj), q("home"));
+            HistoryTree withoutHome = project(history(proj), q("home"));
 
             // then
             assertThat(matchedPaths(withHome, WSL_U)).containsExactly(home);
@@ -147,7 +145,7 @@ class DirectoryTreeSearchTest {
             WorkspacePath other = path(WSL_U, "/srv/proj");
 
             // when
-            HistoryTree tree = project(history(api, other), List.of(), q("me/proj"));
+            HistoryTree tree = project(history(api, other), q("me/proj"));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(api);
@@ -162,8 +160,7 @@ class DirectoryTreeSearchTest {
             WorkspacePath other = path(WIN, "D:\\other");
 
             // when
-            HistoryTree tree =
-                    project(history(infra, other), List.of(), new TreeQuery("work\\inf", false, List.of(WIN)));
+            HistoryTree tree = project(history(infra, other), new TreeQuery("work\\inf", false, List.of(WIN)));
 
             // then
             assertThat(matchedPaths(tree, WIN)).containsExactly(infra);
@@ -177,8 +174,8 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(infra, path(WIN, "D:\\other"));
 
             // when
-            HistoryTree byTail = project(h, List.of(), new TreeQuery("work/inf", false, List.of(WIN)));
-            HistoryTree byDrive = project(h, List.of(), new TreeQuery("c:/work", false, List.of(WIN)));
+            HistoryTree byTail = project(h, new TreeQuery("work/inf", false, List.of(WIN)));
+            HistoryTree byDrive = project(h, new TreeQuery("c:/work", false, List.of(WIN)));
 
             // then
             assertThat(matchedPaths(byTail, WIN)).containsExactly(infra);
@@ -192,7 +189,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(path(WSL_U, "/srv/web"));
 
             // when
-            HistoryTree tree = project(h, List.of(), q("srv\\web"));
+            HistoryTree tree = project(h, q("srv\\web"));
 
             // then
             assertThat(env(tree, WSL_U).children()).isEmpty();
@@ -205,10 +202,10 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(path(WIN, "C:\\Work\\a"), path(WIN, "C:\\work\\b"), path(WIN, "C:\\work\\bb"));
 
             // when
-            TreeNode.Folder unfiltered = folder(env(project(h, List.of(), new TreeQuery("", false, List.of(WIN))), WIN)
+            TreeNode.Folder unfiltered = folder(env(project(h, new TreeQuery("", false, List.of(WIN))), WIN)
                     .children()
                     .get(0));
-            TreeNode.Folder searched = folder(env(project(h, List.of(), new TreeQuery("b", false, List.of(WIN))), WIN)
+            TreeNode.Folder searched = folder(env(project(h, new TreeQuery("b", false, List.of(WIN))), WIN)
                     .children()
                     .get(0));
 
@@ -226,7 +223,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(path(WSL_U, "/a/api"), path(WSL_U, "/b/web"));
 
             // when
-            HistoryTree tree = project(h, List.of(), q("  api\t"));
+            HistoryTree tree = project(h, q("  api\t"));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(path(WSL_U, "/a/api"));
@@ -236,7 +233,7 @@ class DirectoryTreeSearchTest {
         @DisplayName("검색어가 일치하는 항목이 없으면 환경 노드는 남고 자식이 없다")
         void noMatchLeavesEmptyEnvironment() {
             // when
-            HistoryTree tree = project(history(path(WSL_U, "/a/api")), List.of(), q("zzz"));
+            HistoryTree tree = project(history(path(WSL_U, "/a/api")), q("zzz"));
 
             // then
             assertThat(tree.environments()).extracting(EnvironmentNode::env).containsExactly(WSL_U);
@@ -255,8 +252,8 @@ class DirectoryTreeSearchTest {
                     history(path(WSL_U, "/home/me/proj/api"), path(WSL_U, "/srv/Api2"), path(WSL_U, "/srv/web"));
 
             // when
-            HistoryTree upper = project(h, List.of(), q("API"));
-            HistoryTree lower = project(h, List.of(), q("api"));
+            HistoryTree upper = project(h, q("API"));
+            HistoryTree lower = project(h, q("api"));
 
             // then
             assertThat(upper).isEqualTo(lower);
@@ -271,7 +268,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = aliased(history(infra, path(WIN, "C:\\work\\web")), infra, "인프라");
 
             // when
-            HistoryTree tree = project(h, List.of(), new TreeQuery("인프", false, List.of(WIN)));
+            HistoryTree tree = project(h, new TreeQuery("인프", false, List.of(WIN)));
 
             // then
             assertThat(matchedPaths(tree, WIN)).containsExactly(infra);
@@ -285,9 +282,9 @@ class DirectoryTreeSearchTest {
             WorkHistory h = aliased(history(infra), infra, "Prod 서버");
 
             // when
-            HistoryTree byName = project(h, List.of(), new TreeQuery("infra", false, List.of(WIN)));
-            HistoryTree byAlias = project(h, List.of(), new TreeQuery("prod 서", false, List.of(WIN)));
-            HistoryTree byPath = project(h, List.of(), new TreeQuery("work\\infra", false, List.of(WIN)));
+            HistoryTree byName = project(h, new TreeQuery("infra", false, List.of(WIN)));
+            HistoryTree byAlias = project(h, new TreeQuery("prod 서", false, List.of(WIN)));
+            HistoryTree byPath = project(h, new TreeQuery("work\\infra", false, List.of(WIN)));
 
             // then
             assertThat(matchedPaths(byName, WIN)).containsExactly(infra);
@@ -303,7 +300,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = aliased(history(p), p, "dev/ops");
 
             // when
-            HistoryTree tree = project(h, List.of(), q("dev/o"));
+            HistoryTree tree = project(h, q("dev/o"));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(p);
@@ -319,7 +316,7 @@ class DirectoryTreeSearchTest {
             assertThat(nfd).isNotEqualTo(nfc);
 
             // when
-            HistoryTree tree = project(history(p, path(WSL_U, "/work/other")), List.of(), q(nfd));
+            HistoryTree tree = project(history(p, path(WSL_U, "/work/other")), q(nfd));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(p);
@@ -333,7 +330,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = aliased(history(p), p, Normalizer.normalize("한글", Normalizer.Form.NFD));
 
             // when
-            HistoryTree tree = project(h, List.of(), q(Normalizer.normalize("한글", Normalizer.Form.NFC)));
+            HistoryTree tree = project(h, q(Normalizer.normalize("한글", Normalizer.Form.NFC)));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(p);
@@ -349,11 +346,10 @@ class DirectoryTreeSearchTest {
             // given
             WorkspacePath p = path(WSL_U, "/home/me/proj");
             WorkHistory h = history(p, path(WSL_U, "/srv/web"));
-            List<SessionLeaf> sessions = List.of(session(1, p), sessionAtHome(2, WSL_U));
 
             // when
-            HistoryTree unfiltered = project(h, sessions, q(""));
-            HistoryTree blank = project(h, sessions, q(" \t "));
+            HistoryTree unfiltered = project(h, q(""));
+            HistoryTree blank = project(h, q(" \t "));
 
             // then
             assertThat(blank).isEqualTo(unfiltered);
@@ -362,81 +358,7 @@ class DirectoryTreeSearchTest {
     }
 
     @Nested
-    class 세션과_숨김 {
-
-        @Test
-        @DisplayName("맞은 폴더의 세션은 남고 맞지 않은 폴더의 세션은 빠진다")
-        void sessionsFollowSurvivingFolders() {
-            // given
-            WorkspacePath api = path(WSL_U, "/srv/api");
-            WorkspacePath web = path(WSL_U, "/srv/web");
-
-            // when
-            HistoryTree tree = project(history(api, web), List.of(session(1, api), session(2, web)), q("api"));
-
-            // then
-            TreeNode.Folder f = folder(env(tree, WSL_U).children().get(0));
-            assertThat(f.path()).isEqualTo(api);
-            assertThat(labels(f.children())).containsExactly("#1");
-            assertThat(allFolders(env(tree, WSL_U).children())).hasSize(1);
-        }
-
-        @Test
-        @DisplayName("맞은 폴더 아래의 조상 폴더에 달린 세션은 그 폴더가 남으므로 남는다")
-        void sessionOnKeptAncestorStays() {
-            // given
-            WorkspacePath me = path(WSL_U, "/home/me");
-            WorkspacePath api = path(WSL_U, "/home/me/api");
-
-            // when
-            HistoryTree tree = project(history(api), List.of(session(1, me)), q("api"));
-
-            // then
-            TreeNode.Folder root = folder(env(tree, WSL_U).children().get(0));
-            assertThat(root.path()).isEqualTo(me);
-            assertThat(root.matched()).isFalse();
-            assertThat(labels(root.children())).containsExactly("#1", "api");
-        }
-
-        @Test
-        @DisplayName("세션만 있는 폴더는 이름이 맞아도 일치하지 않아 사라진다")
-        void sessionOnlyFolderIsNeverMatched() {
-            // given
-            WorkspacePath api = path(WSL_U, "/srv/api");
-
-            // when
-            HistoryTree tree = project(history(path(WSL_U, "/srv/web")), List.of(session(1, api)), q("api"));
-
-            // then
-            assertThat(env(tree, WSL_U).children()).isEmpty();
-        }
-
-        @Test
-        @DisplayName("거르기 중 사라진 세션 때문에 남은 폴더가 압축되고 남은 세션은 압축을 막는다")
-        void droppedSessionsAllowCompression() {
-            // given
-            WorkspacePath web = path(WSL_U, "/srv/web");
-            WorkspacePath db = path(WSL_U, "/srv/db");
-
-            // when
-            HistoryTree tree = project(history(web, db), List.of(session(1, db)), q("web"));
-
-            // then
-            assertThat(labels(env(tree, WSL_U).children())).containsExactly("/srv/web");
-        }
-
-        @Test
-        @DisplayName("cwd 를 모르는 세션은 검색 중에는 환경 아래에서도 빠진다")
-        void homeSessionDroppedWhileSearching() {
-            // given
-            WorkHistory h = history(path(WSL_U, "/srv/api"));
-
-            // when
-            HistoryTree searching = project(h, List.of(sessionAtHome(1, WSL_U)), q("api"));
-
-            // then
-            assertThat(labels(env(searching, WSL_U).children())).containsExactly("/srv/api");
-        }
+    class 숨김 {
 
         @Test
         @DisplayName("숨긴 항목은 showHidden=false 면 이름이 맞아도 찾지 않는다")
@@ -449,21 +371,7 @@ class DirectoryTreeSearchTest {
                     .orElseThrow();
 
             // when
-            HistoryTree tree = project(h, List.of(), new TreeQuery("api", false, List.of(WSL_U)));
-
-            // then
-            assertThat(env(tree, WSL_U).children()).isEmpty();
-        }
-
-        @Test
-        @DisplayName("숨긴 항목에 세션이 있어도 방문이 없어 이름이 맞지 않으므로 세션과 함께 빠진다")
-        void hiddenWithSessionDropped() {
-            // given
-            WorkspacePath api = path(WSL_U, "/srv/api");
-            WorkHistory h = history(api).hide(api, true).value().orElseThrow();
-
-            // when
-            HistoryTree tree = project(h, List.of(session(1, api)), new TreeQuery("api", false, List.of(WSL_U)));
+            HistoryTree tree = project(h, new TreeQuery("api", false, List.of(WSL_U)));
 
             // then
             assertThat(env(tree, WSL_U).children()).isEmpty();
@@ -477,7 +385,7 @@ class DirectoryTreeSearchTest {
             WorkHistory h = history(api).hide(api, true).value().orElseThrow();
 
             // when
-            HistoryTree tree = project(h, List.of(), new TreeQuery("api", true, List.of(WSL_U)));
+            HistoryTree tree = project(h, new TreeQuery("api", true, List.of(WSL_U)));
 
             // then
             assertThat(matchedPaths(tree, WSL_U)).containsExactly(api);

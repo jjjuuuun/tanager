@@ -99,6 +99,19 @@ class MacPlatformModuleTest {
     }
 
     @Test
+    @DisplayName("processes() 는 아직 어떤 프로세스도 이 앱의 것으로 보지 않는다(M7 에서 채운다)")
+    void processesUnknown() {
+        // when / then
+        assertThat(new MacPlatformModule()
+                        .processes()
+                        .runsInPane(
+                                new ShellEnvironment.Windows(),
+                                ProcessHandle.current().pid(),
+                                "0"))
+                .isFalse();
+    }
+
+    @Test
     @DisplayName("appearance() 는 테마를 모르고 애니메이션을 켠다(M7 에서 OS 설정을 읽는다)")
     void appearanceEnablesAnimations() {
         // when / then
