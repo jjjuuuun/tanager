@@ -16,7 +16,7 @@ import tanager.ui.theme.Themed;
 
 /**
  * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업
- * 폴더 · 도구함 · 산출물(#330, 누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
+ * 폴더 · 도구함 · 산출물 · Claude 데이터(#330, 누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
  * 막대), 맨 아래 사용률 아이콘(#326)과 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 — #302). EDT 에서만 만진다.
  */
 public final class ActivityRail {
@@ -60,6 +60,7 @@ public final class ActivityRail {
                         case FOLDERS -> ChromeIcon.Shape.FOLDERS;
                         case TOOLKIT -> ChromeIcon.Shape.TOOLKIT;
                         case ARTIFACTS -> ChromeIcon.Shape.ARTIFACTS;
+                        case DATA -> ChromeIcon.Shape.DATA;
                     },
                     ChromeButton.Mark.ACCENT_BAR);
             button.setToolTipText(
@@ -67,6 +68,7 @@ public final class ActivityRail {
                         case FOLDERS -> Msg.SIDEBAR_TITLE.text();
                         case TOOLKIT -> Msg.TOOLKIT_TITLE.text();
                         case ARTIFACTS -> Msg.ARTIFACTS_TITLE.text();
+                        case DATA -> Msg.DATA_TITLE.text();
                     });
             button.addActionListener(e -> actions.press(view));
             views.put(view, button);

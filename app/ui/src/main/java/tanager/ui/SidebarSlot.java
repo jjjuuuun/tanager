@@ -19,7 +19,7 @@ import tanager.ui.motion.Animator;
 import tanager.ui.motion.Motion;
 
 /**
- * 왼쪽 사이드바가 놓이는 자리(#152). 화면 하나를 보인다 — 작업 폴더 · 도구함(#287) · 산출물(#330, ADR-0006 개정). 레일 버튼 · 단축키 · 보기
+ * 왼쪽 사이드바가 놓이는 자리(#152). 화면 하나를 보인다 — 작업 폴더 · 도구함(#287) · 산출물 · Claude 데이터(#330, ADR-0006 개정). 레일 버튼 · 단축키 · 보기
  * 메뉴는 {@link #press}: VS Code 활동 막대처럼 그 화면을 보이고, 이미 보이는 화면이면 접는다. 보이기 · 숨기기는 사이드바를 왼쪽으로 밀어 넣고 빼는
  * 전환이다.
  *
@@ -87,6 +87,7 @@ final class SidebarSlot {
         return switch (view) {
             case FOLDERS, TOOLKIT -> Optional.empty();
             case ARTIFACTS -> Optional.of("artifacts");
+            case DATA -> Optional.of("data");
         };
     }
 

@@ -50,7 +50,7 @@ class ActivityRailTest {
     }
 
     @Test
-    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · 산출물 · 맨 아래 테마 버튼을 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
+    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · 산출물 · Claude 데이터 · 맨 아래 테마 버튼을 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
     void railButtonsCallActions() {
         // given
         ActivityRail rail = rail();
@@ -62,7 +62,7 @@ class ActivityRailTest {
         rail.themeButton().doClick();
 
         // then
-        assertThat(calls).containsExactly("FOLDERS", "TOOLKIT", "ARTIFACTS", "theme");
+        assertThat(calls).containsExactly("FOLDERS", "TOOLKIT", "ARTIFACTS", "DATA", "theme");
         assertThat(rail.component().getPreferredSize().width).isEqualTo(48);
         assertThat(rail.component().getBackground()).isEqualTo(ThemeColors.get(ColorToken.HEADER));
         assertThat(rail.button(SidebarView.FOLDERS).isFocusable()).isFalse();

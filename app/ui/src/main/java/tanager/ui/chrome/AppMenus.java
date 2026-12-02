@@ -210,6 +210,7 @@ public final class AppMenus {
                                 Msg.ARTIFACTS_TITLE,
                                 new KeyAction.ToggleArtifacts(),
                                 state.showing(SidebarView.ARTIFACTS)),
+                        toggle(keymap, Msg.DATA_TITLE, new KeyAction.ToggleToolData(), state.showing(SidebarView.DATA)),
                         plain(Msg.MENU_SIDEBAR_WIDER, new Command.SidebarWider()),
                         plain(Msg.MENU_SIDEBAR_NARROWER, new Command.SidebarNarrower()),
                         toggle(keymap, Msg.MENU_STATUS_BAR, new KeyAction.ToggleStatusBar(), state.statusBar()),
