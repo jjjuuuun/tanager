@@ -96,6 +96,7 @@ public final class TanagerApp {
                         assembly.conversations(),
                         assembly.resumeConversation(),
                         assembly.toolkit(),
+                        assembly.usage(),
                         assembly.appearance(),
                         language,
                         // state.json 은 조립 때 이미 읽었다 — 처음 그리는 배치가 복원한 작업 공간이다(#179)
