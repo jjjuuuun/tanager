@@ -9,12 +9,12 @@ import java.util.Set;
 /**
  * 앱 창의 위치 · 크기 · 최대화와 패널 상태(SDD §5.4 · §9.2, FR-RES-03).
  *
- * <p>불변식: {@code toolkitCollapsed} 의 원소는 비어 있지 않고 겹치지 않는다(순서 유지). 원소는 도구함 종류 섹션 id 원문이다 — 뜻은 UI 가
+ * <p>불변식: {@code toolkitCollapsed} 의 원소는 비어 있지 않고 겹치지 않는다(순서 유지). 원소는 도구함 그룹 · 섹션 id 원문이다 — 뜻은 UI 가
  * 정하고(#217), 모르는 id 는 UI 가 무시한다.
  *
  * @param bounds 창의 자리. 비면 OS 가 정한 자리. 화면 밖인지는 UI 가 판정한다
  * @param maximized 최대화했는지. 최대화 전 자리는 {@code bounds} 다
- * @param toolkitCollapsed 도구함 패널에서 접은 종류 섹션 id({@code window.toolkit.collapsed})
+ * @param toolkitCollapsed 도구함 패널에서 접은 그룹 · 종류 섹션 id({@code window.toolkit.collapsed})
  */
 public record WindowState(
         Optional<Bounds> bounds,

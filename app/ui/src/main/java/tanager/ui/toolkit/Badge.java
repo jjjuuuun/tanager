@@ -5,12 +5,12 @@ import tanager.domain.toolkit.ToolkitItem;
 import tanager.ui.i18n.Msg;
 
 /**
- * 항목 줄 오른쪽의 2글자 배지(ADR-0006 개정 #203). 이 프로젝트(PROJECT)는 기본이라 배지가 없다. 가려진 항목은 범위 배지 자리에 {@link #SHADOWED}
+ * 항목 줄 오른쪽의 2글자 배지(ADR-0006 개정 #203). 이 프로젝트(PROJECT) · 사용자(USER)는 그룹({@link
+ * ToolkitGroup})이 말해 주므로 배지가 없다(#324). 가려진 항목은 범위 배지 자리에 {@link #SHADOWED}
  * 를 단다.
  */
 public enum Badge {
     NONE(Optional.empty()),
-    USER(Optional.of(Msg.TOOLKIT_BADGE_USER)),
     LOCAL(Optional.of(Msg.TOOLKIT_BADGE_LOCAL)),
     PARENT(Optional.of(Msg.TOOLKIT_BADGE_PARENT)),
     MANAGED(Optional.of(Msg.TOOLKIT_BADGE_MANAGED)),
@@ -33,8 +33,7 @@ public enum Badge {
             return SHADOWED;
         }
         return switch (item.scope()) {
-            case PROJECT -> NONE;
-            case USER -> USER;
+            case PROJECT, USER -> NONE;
             case LOCAL -> LOCAL;
             case PARENT -> PARENT;
             case MANAGED -> MANAGED;

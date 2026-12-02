@@ -134,8 +134,8 @@ import tanager.ui.theme.Spacing;
 import tanager.ui.theme.Themed;
 import tanager.ui.toolkit.ToolkitCommands;
 import tanager.ui.toolkit.ToolkitController;
+import tanager.ui.toolkit.ToolkitFold;
 import tanager.ui.toolkit.ToolkitPanel;
-import tanager.ui.toolkit.ToolkitSection;
 import tanager.ui.toolkit.ToolkitTarget;
 
 /**
@@ -319,7 +319,7 @@ final class MainWindow {
         this.toolkitPanel = new ToolkitPanel(
                 toolkitQuery,
                 motion,
-                ToolkitSection.fromIds(window.toolkitCollapsed()),
+                ToolkitFold.fromIds(window.toolkitCollapsed()),
                 InstantSource.system(),
                 ZoneId.systemDefault());
         Coalescer.Timer timer = Coalescer.Timer.swing();
@@ -374,7 +374,7 @@ final class MainWindow {
                 frame,
                 window,
                 sidebarSlot,
-                () -> ToolkitSection.ids(toolkitPanel.collapsed()),
+                () -> ToolkitFold.ids(toolkitPanel.collapsed()),
                 windowState,
                 new Dimension(WIDTH, HEIGHT));
         toolkitPanel.onCollapsedChanged(windowTracker::toolkitChanged);
