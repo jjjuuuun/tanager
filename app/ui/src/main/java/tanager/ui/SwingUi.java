@@ -45,6 +45,7 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
+import tanager.ui.files.ConversationTitles;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.i18n.Msg;
@@ -142,6 +143,7 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
+        AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -162,6 +164,11 @@ public final class SwingUi {
             }
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
+            }
+            // 산출물 화면의 대화 이름(#330). 창이 생기기 전에 온 것은 만들 때 넣는다
+            if (event instanceof AppEvent.ConversationsChanged(var listed)) {
+                latestTitles.set(ConversationTitles.of(listed));
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
             }
             // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
@@ -226,6 +233,7 @@ public final class SwingUi {
                     osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
+            window.titlesChanged(latestTitles.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,

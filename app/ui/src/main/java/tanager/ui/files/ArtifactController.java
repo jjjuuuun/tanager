@@ -25,6 +25,9 @@ public final class ArtifactController {
     private Optional<WorkspacePath> read = Optional.empty();
     private Optional<Subscription> running = Optional.empty();
     private boolean visible;
+    private ConversationTitles titles = ConversationTitles.NONE;
+    // 지금 그린 보고 — 제목이 바뀌면 다시 읽지 않고 이것을 다시 그린다
+    private Optional<ArtifactReport> last = Optional.empty();
 
     public ArtifactController(QueryArtifactsUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone) {
         this.query = Objects.requireNonNull(query, "query");
@@ -43,6 +46,12 @@ public final class ArtifactController {
                 ask(path);
             }
         });
+    }
+
+    /** 사이드바의 대화 제목이 바뀌었다 — 이름만 다시 그린다. */
+    public void titles(ConversationTitles next) {
+        titles = Objects.requireNonNull(next, "next");
+        last.ifPresent(this::render);
     }
 
     /** 화면이 보이거나 가려졌다. 보이면 아직 읽지 않은 대상을 읽고, 가려지면 읽던 것을 멈춘다. */
@@ -69,6 +78,7 @@ public final class ArtifactController {
         stop();
         if (!read.equals(Optional.of(folder))) {
             // 다른 폴더의 줄을 남기지 않는다
+            last = Optional.empty();
             panel.show(List.of(), Msg.TOOLKIT_LOADING.text(), true);
         }
         panel.title(Msg.ARTIFACTS_TITLE_PATH.text(ArtifactNodes.name(folder)), folder.path());
@@ -82,7 +92,16 @@ public final class ArtifactController {
     }
 
     private void received(ArtifactReport report) {
-        List<FileNode> nodes = ArtifactNodes.of(report, clock.instant(), zone);
+        last = Optional.of(report);
+        render(report);
+        if (report.complete()) {
+            read = Optional.of(report.folder());
+            running = Optional.empty();
+        }
+    }
+
+    private void render(ArtifactReport report) {
+        List<FileNode> nodes = ArtifactNodes.of(report, titles, clock.instant(), zone);
         String status = "";
         if (!report.complete()) {
             status = Msg.TOOLKIT_LOADING.text();
@@ -90,10 +109,6 @@ public final class ArtifactController {
             status = Msg.ARTIFACTS_EMPTY.text();
         }
         panel.show(nodes, status, !report.complete());
-        if (report.complete()) {
-            read = Optional.of(report.folder());
-            running = Optional.empty();
-        }
     }
 
     private void stop() {
@@ -101,6 +116,7 @@ public final class ArtifactController {
             running.get().cancel();
             running = Optional.empty();
             read = Optional.empty();
+            last = Optional.empty();
             panel.show(List.of(), "", false);
         }
     }

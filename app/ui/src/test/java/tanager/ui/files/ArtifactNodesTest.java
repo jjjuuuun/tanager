@@ -31,7 +31,7 @@ class ArtifactNodesTest {
     }
 
     private static List<FileNode> nodes(ArtifactPart... parts) {
-        return ArtifactNodes.of(new ArtifactReport(WORK, List.of(parts), true), NOW, UTC);
+        return ArtifactNodes.of(new ArtifactReport(WORK, List.of(parts), true), ConversationTitles.NONE, NOW, UTC);
     }
 
     @Test
@@ -86,6 +86,35 @@ class ArtifactNodesTest {
         assertThat(tasks.target()).contains(new FileNode.Target(path("/tmp/t"), FileNode.Opens.FOLDER, true));
         assertThat(groups.getLast().children().getFirst().label()).isEqualTo("agent-a1");
         assertThat(groups.getLast().children().getFirst().detail()).isEqualTo("5.0 GB 이상");
+    }
+
+    @Test
+    @DisplayName("사이드바가 가진 대화 제목이 있으면 대화 묶음 · 임시 폴더 줄의 이름으로 쓰고, ID 는 툴팁에 남긴다")
+    void usesKnownTitles() {
+        // given
+        ConversationTitles titles = ConversationTitlesTest.titles(UBUNTU, ID, Optional.of("로그인 고치기"));
+        List<ArtifactPart> parts = List.of(
+                new ArtifactPart.Files(new ConversationFiles(
+                        new ProviderId("claude-code"),
+                        ID,
+                        NOW,
+                        List.of(new TouchedFile(path("/etc/hosts"), TouchedFile.Change.EDITED, true)),
+                        0)),
+                new ArtifactPart.Temporary(
+                        ID,
+                        ArtifactPart.TemporaryKind.TASKS,
+                        new StoredItem(path("/tmp/t"), 1, 1, false, Optional.empty())));
+
+        // when
+        List<FileNode> groups = ArtifactNodes.of(new ArtifactReport(WORK, parts, true), titles, NOW, UTC);
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(conversation.label()).isEqualTo("로그인 고치기");
+        assertThat(conversation.id()).isEqualTo(ID.value());
+        assertThat(conversation.detail()).isEqualTo("오늘 03:00");
+        assertThat(conversation.tooltip()).startsWith("로그인 고치기").contains(ID.value());
+        assertThat(groups.getLast().children().getFirst().label()).isEqualTo("작업 출력 · 로그인 고치기");
     }
 
     @Test

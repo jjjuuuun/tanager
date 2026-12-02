@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import tanager.application.port.in.ArtifactReport;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ConversationFiles;
@@ -16,15 +17,15 @@ import tanager.ui.i18n.Msg;
 import tanager.ui.toolkit.ToolkitDates;
 
 /**
- * 산출물 보고 → 줄(순수, FR-TK-12, #330): 만든 · 고친 파일(대화별) / 임시 파일(대화별) / 작업 폴더. 빈 묶음은 보이지 않는다. 대화는 마지막 시각과 ID 앞부분으로
- * 알아본다 — 대화 글은 보이지 않는다.
+ * 산출물 보고 → 줄(순수, FR-TK-12, #330): 만든 · 고친 파일(대화별) / 임시 파일(대화별) / 작업 폴더. 빈 묶음은 보이지 않는다. 대화 이름은
+ * 사이드바가 이미 가진 제목이고, 없으면 ID 앞부분이다 — 기록의 본문은 보이지 않는다.
  */
 final class ArtifactNodes {
     private static final int SHORT_ID = 8;
 
     private ArtifactNodes() {}
 
-    static List<FileNode> of(ArtifactReport report, Instant now, ZoneId zone) {
+    static List<FileNode> of(ArtifactReport report, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> conversations = new ArrayList<>();
         List<FileNode> temporary = new ArrayList<>();
         List<FileNode> worktrees = new ArrayList<>();
@@ -33,11 +34,11 @@ final class ArtifactNodes {
         for (ArtifactPart part : report.parts()) {
             switch (part) {
                 case ArtifactPart.Files(ConversationFiles found) -> {
-                    conversations.add(conversation(report.folder(), found, now, zone));
+                    conversations.add(conversation(report.folder(), found, titles, now, zone));
                     files += found.files().size() + found.omitted();
                 }
                 case ArtifactPart.Temporary(ConversationId id, ArtifactPart.TemporaryKind kind, StoredItem item) ->
-                    temporary.add(temporary(id, kind, item, now, zone));
+                    temporary.add(temporary(id, kind, item, titles, now, zone));
                 case ArtifactPart.Worktree(StoredItem item) ->
                     worktrees.add(folder(name(item.path()), name(item.path()), item, now, zone));
                 case ArtifactPart.OlderConversations(int count) -> older += count;
@@ -77,7 +78,7 @@ final class ArtifactNodes {
     }
 
     private static FileNode conversation(
-            WorkspacePath folder, ConversationFiles conversation, Instant now, ZoneId zone) {
+            WorkspacePath folder, ConversationFiles conversation, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> created = new ArrayList<>();
         List<FileNode> edited = new ArrayList<>();
         for (TouchedFile file : conversation.files()) {
@@ -99,17 +100,22 @@ final class ArtifactNodes {
             children.add(
                     FileNode.group("omitted", Msg.ARTIFACTS_OMITTED.text(conversation.omitted()), "", "", List.of()));
         }
+        String about = Msg.ARTIFACTS_CONVERSATION_TIP.text(conversation.id().value());
         return FileNode.group(
                 conversation.id().value(),
-                label(conversation.id()),
+                label(folder.env(), conversation.id(), titles),
                 ToolkitDates.format(conversation.lastActive(), now, zone),
-                Msg.ARTIFACTS_CONVERSATION_TIP.text(conversation.id().value()),
+                titles.of(folder.env(), conversation.id())
+                        .map(title -> title + " · " + about)
+                        .orElse(about),
                 children);
     }
 
-    private static String label(ConversationId id) {
-        return Msg.ARTIFACTS_CONVERSATION.text(
-                id.value().substring(0, Math.min(SHORT_ID, id.value().length())));
+    /** 대화 이름: 사이드바의 제목, 모르면 "대화 0a1b2c3d". */
+    static String label(ShellEnvironment env, ConversationId id, ConversationTitles titles) {
+        return titles.of(env, id)
+                .orElseGet(() -> Msg.ARTIFACTS_CONVERSATION.text(
+                        id.value().substring(0, Math.min(SHORT_ID, id.value().length()))));
     }
 
     private static FileNode file(WorkspacePath folder, TouchedFile file) {
@@ -139,13 +145,19 @@ final class ArtifactNodes {
     }
 
     private static FileNode temporary(
-            ConversationId id, ArtifactPart.TemporaryKind kind, StoredItem item, Instant now, ZoneId zone) {
+            ConversationId id,
+            ArtifactPart.TemporaryKind kind,
+            StoredItem item,
+            ConversationTitles titles,
+            Instant now,
+            ZoneId zone) {
         Msg name = switch (kind) {
             case SCRATCHPAD -> Msg.ARTIFACTS_SCRATCHPAD;
             case TASKS -> Msg.ARTIFACTS_TASKS;
             case IMAGES -> Msg.ARTIFACTS_IMAGES;
         };
-        return folder(id.value() + "/" + kind, name.text() + " · " + label(id), item, now, zone);
+        String label = label(item.path().env(), id, titles);
+        return folder(id.value() + "/" + kind, name.text() + " · " + label, item, now, zone);
     }
 
     /** 크기 · 시각이 붙은 폴더 줄. */

@@ -22,10 +22,14 @@ import org.junit.jupiter.api.Test;
 import tanager.application.port.in.ArtifactReport;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.out.Subscription;
+import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ConversationFiles;
+import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
+import tanager.domain.toolkit.TouchedFile;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitTarget.Signal;
@@ -161,6 +165,38 @@ class ArtifactControllerTest {
         // then
         assertThat(query.asked).hasSize(2);
         assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더");
+    }
+
+    @Test
+    @DisplayName("대화 제목이 나중에 오면 다시 읽지 않고 이름만 바꿔 그린다 — 다른 대상으로 바꾼 뒤에는 옛 결과를 그리지 않는다")
+    void titlesArriveLater() {
+        // given
+        ConversationId id = new ConversationId("c1");
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        ArtifactPart files = new ArtifactPart.Files(new ConversationFiles(
+                new ProviderId("claude-code"),
+                id,
+                Instant.EPOCH,
+                List.of(new TouchedFile(path("/w/a/f"), TouchedFile.Change.CREATED, true)),
+                0));
+        query.listener.accept(new ArtifactReport(A, List.of(files), true));
+        assertThat(panel.visibleRows()).containsExactly("만들고 고친 파일", "대화 c1");
+
+        // when
+        controller.titles(ConversationTitlesTest.titles(UBUNTU, id, Optional.of("로그인 고치기")));
+
+        // then
+        assertThat(panel.visibleRows()).containsExactly("만들고 고친 파일", "로그인 고치기");
+        assertThat(query.asked).hasSize(1);
+
+        // when
+        controller.signal(new Signal.Selected(B));
+        controller.titles(ConversationTitles.NONE);
+
+        // then
+        assertThat(panel.visibleRows()).isEmpty();
+        assertThat(panel.reading()).isTrue();
     }
 
     @Test
