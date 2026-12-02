@@ -17,7 +17,8 @@ import tanager.ui.keys.Keymap;
  * 제목 표시줄 메뉴 막대의 내용(#273, ADR-0006 개정 창 구성 A "메뉴 내용"). 순수 모델이라 Swing 없이 본다. 단축키 글자는 지금 키 표에서 온다(#183).
  */
 class AppMenusTest {
-    private static final AppMenus.State ALL_SHOWN = new AppMenus.State(true, true, true, ThemeMode.SYSTEM);
+    private static final AppMenus.State ALL_SHOWN =
+            new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.SYSTEM);
 
     // 항목 하나를 한 줄 글자로: 이름 [키] [✓ · ☐], 하위 메뉴는 ▸, 구분선은 ─
     private static List<String> lines(List<AppMenus.Entry> entries) {
@@ -89,14 +90,17 @@ class AppMenusTest {
             "보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 사이드바 넓게 · 좁게(#294) · 상태줄 켜고 끄기(✓) │ 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트 — 테마는 설정 메뉴로(#302)")
     void viewMenu() {
         // when
-        AppMenus.Menu view =
-                menu(AppMenus.menus(Keymap.defaults(), new AppMenus.State(true, false, true, ThemeMode.DARK)), 'V');
+        AppMenus.Menu view = menu(
+                AppMenus.menus(
+                        Keymap.defaults(), new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.DARK)),
+                'V');
 
         // then
         assertThat(lines(view.entries()))
                 .containsExactly(
                         "작업 폴더 Ctrl+Shift+E ✓",
                         "도구함 Ctrl+Shift+K ☐",
+                        "산출물 ☐",
                         "사이드바 넓게",
                         "사이드바 좁게",
                         "상태줄 ✓",
@@ -142,8 +146,8 @@ class AppMenusTest {
     @DisplayName("설정 › 테마 ▸ 는 시스템 · 다크 · 라이트이고 설정의 테마에 ✓ — 보기 메뉴에는 없다(#302)")
     void themeSubmenu() {
         // when
-        List<AppMenus.Menu> menus =
-                AppMenus.menus(Keymap.defaults(), new AppMenus.State(true, true, true, ThemeMode.LIGHT));
+        List<AppMenus.Menu> menus = AppMenus.menus(
+                Keymap.defaults(), new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.LIGHT));
         AppMenus.Submenu theme = menu(menus, 'S').entries().stream()
                 .filter(AppMenus.Submenu.class::isInstance)
                 .map(AppMenus.Submenu.class::cast)

@@ -17,6 +17,7 @@ import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.workspace.PanelState;
+import tanager.ui.chrome.SidebarView;
 import tanager.ui.motion.Motion;
 
 /**
@@ -33,7 +34,7 @@ class SidebarSplitTest {
 
     private SidebarSlot slot(PanelState state) {
         rail.setPreferredSize(new Dimension(RAIL, 0));
-        return new SidebarSlot(new JPanel(), new JPanel(), () -> OFF, state, SidebarSlot.View.FOLDERS);
+        return new SidebarSlot(SidebarScreens.of(new JPanel(), new JPanel()), () -> OFF, state, SidebarView.FOLDERS);
     }
 
     private SidebarSplit split(SidebarSlot slot, int width) {

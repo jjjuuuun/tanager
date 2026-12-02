@@ -35,6 +35,8 @@ public final class ChromeIcon implements Icon {
         SUN,
         /** 달 — 다크 테마(레일 테마 버튼, #302). */
         MOON,
+        /** 산출물 — 새로 만든 문서(레일, #330). */
+        ARTIFACTS,
         /** 사용률 계기판(레일, #326). */
         USAGE,
         /** ⋯ 더 보기. */
@@ -115,6 +117,19 @@ public final class ChromeIcon implements Icon {
                 Area moon = new Area(new Ellipse2D.Float(2.5f, 2.5f, 11, 11));
                 moon.subtract(new Area(new Ellipse2D.Float(6, 0.5f, 10, 10)));
                 g.draw(moon);
+            }
+            case ARTIFACTS -> {
+                // 모서리를 접은 문서와 그 안의 +
+                Path2D page = new Path2D.Float();
+                page.moveTo(3.5f, 2);
+                page.lineTo(9.5f, 2);
+                page.lineTo(12.5f, 5);
+                page.lineTo(12.5f, 14);
+                page.lineTo(3.5f, 14);
+                page.closePath();
+                g.draw(page);
+                g.draw(new Line2D.Float(8, 7, 8, 11.5f));
+                g.draw(new Line2D.Float(5.75f, 9.25f, 10.25f, 9.25f));
             }
             case USAGE -> {
                 // 계기판: 위쪽 반원 눈금과 바늘

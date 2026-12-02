@@ -9,6 +9,7 @@ import java.awt.Insets;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JCheckBoxMenuItem;
@@ -38,7 +39,8 @@ import tanager.ui.theme.Spacing;
  * 안쪽 여백이 공통 기준({@link Spacing}) 이상인지 본다. 화면에 띄우지 않으므로 headless 로 돈다.
  */
 class PaddingSweepTest {
-    private static final AppMenus.State STATE = new AppMenus.State(true, true, true, ThemeMode.SYSTEM);
+    private static final AppMenus.State STATE =
+            new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.SYSTEM);
     private LookAndFeel previous;
 
     @BeforeEach

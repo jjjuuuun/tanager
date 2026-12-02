@@ -1,7 +1,10 @@
 package tanager.ui.chrome;
 
 import java.awt.Dimension;
+import java.util.EnumMap;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
@@ -13,7 +16,7 @@ import tanager.ui.theme.Themed;
 
 /**
  * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업
- * 폴더 · 도구함(누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
+ * 폴더 · 도구함 · 산출물(#330, 누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
  * 막대), 맨 아래 사용률 아이콘(#326)과 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 — #302). EDT 에서만 만진다.
  */
 public final class ActivityRail {
@@ -27,11 +30,8 @@ public final class ActivityRail {
 
     /** 레일이 부르는 일. EDT 에서 불린다. */
     public interface Actions {
-        /** 사이드바에 작업 폴더를 보인다. 이미 보이면 사이드바를 접는다. */
-        void toggleSidebar();
-
-        /** 사이드바에 도구함을 보인다. 이미 보이면 사이드바를 접는다. */
-        void toggleToolkit();
+        /** 사이드바에 {@code view} 를 보인다. 이미 보이면 사이드바를 접는다. */
+        void press(SidebarView view);
 
         /** 테마 버튼을 눌렀다 — {@code invoker} 옆에 테마 메뉴를 띄운다. */
         void theme(JComponent invoker);
@@ -43,8 +43,7 @@ public final class ActivityRail {
             return new Dimension(ActivityRail.WIDTH, super.getPreferredSize().height);
         }
     };
-    private final ChromeButton folders = button(ChromeIcon.Shape.FOLDERS, ChromeButton.Mark.ACCENT_BAR);
-    private final ChromeButton toolkit = button(ChromeIcon.Shape.TOOLKIT, ChromeButton.Mark.ACCENT_BAR);
+    private final Map<SidebarView, ChromeButton> views = new EnumMap<>(SidebarView.class);
     private final ChromeButton usage = button(ChromeIcon.Shape.USAGE, ChromeButton.Mark.NONE);
     private final ChromeButton theme = button(ChromeIcon.Shape.MOON, ChromeButton.Mark.NONE);
 
@@ -53,14 +52,26 @@ public final class ActivityRail {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         Themed.background(panel, ColorToken.HEADER);
         panel.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
-        folders.setToolTipText(Msg.SIDEBAR_TITLE.text());
-        toolkit.setToolTipText(Msg.TOOLKIT_TITLE.text());
         theme.setToolTipText(Msg.MENU_THEME.text());
-        folders.addActionListener(e -> actions.toggleSidebar());
-        toolkit.addActionListener(e -> actions.toggleToolkit());
         theme.addActionListener(e -> actions.theme(theme));
-        panel.add(folders);
-        panel.add(toolkit);
+        for (SidebarView view : SidebarView.values()) {
+            ChromeButton button = button(
+                    switch (view) {
+                        case FOLDERS -> ChromeIcon.Shape.FOLDERS;
+                        case TOOLKIT -> ChromeIcon.Shape.TOOLKIT;
+                        case ARTIFACTS -> ChromeIcon.Shape.ARTIFACTS;
+                    },
+                    ChromeButton.Mark.ACCENT_BAR);
+            button.setToolTipText(
+                    switch (view) {
+                        case FOLDERS -> Msg.SIDEBAR_TITLE.text();
+                        case TOOLKIT -> Msg.TOOLKIT_TITLE.text();
+                        case ARTIFACTS -> Msg.ARTIFACTS_TITLE.text();
+                    });
+            button.addActionListener(e -> actions.press(view));
+            views.put(view, button);
+            panel.add(button);
+        }
         panel.add(Box.createVerticalGlue());
         panel.add(usage);
         panel.add(theme);
@@ -71,10 +82,9 @@ public final class ActivityRail {
         return panel;
     }
 
-    /** 사이드바가 보이는 화면에 맞춰 켜짐 표시를 바꾼다. */
-    public void shown(boolean sidebar, boolean toolkitShown) {
-        folders.setSelected(sidebar);
-        toolkit.setSelected(toolkitShown);
+    /** 사이드바가 보이는 화면에 맞춰 켜짐 표시를 바꾼다. 접혔으면 empty. */
+    public void shown(Optional<SidebarView> shown) {
+        views.forEach((view, button) -> button.setSelected(shown.equals(Optional.of(view))));
     }
 
     /** 지금 깔린 테마에 맞춰 테마 버튼 아이콘을 바꾼다 — 다크면 달, 라이트면 해. */
@@ -87,12 +97,8 @@ public final class ActivityRail {
         return usage;
     }
 
-    ChromeButton foldersButton() {
-        return folders;
-    }
-
-    ChromeButton toolkitButton() {
-        return toolkit;
+    ChromeButton button(SidebarView view) {
+        return views.get(view);
     }
 
     ChromeButton themeButton() {

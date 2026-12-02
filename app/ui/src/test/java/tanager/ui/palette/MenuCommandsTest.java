@@ -12,13 +12,15 @@ import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.domain.layout.Orientation;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.SidebarView;
 import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
 /** 메뉴 막대의 항목이 명령 팔레트의 기본 명령이다(#275) — 이름 · 단축키 · 하는 일이 메뉴와 같다. */
 class MenuCommandsTest {
-    private static final AppMenus.State STATE = new AppMenus.State(true, true, true, ThemeMode.SYSTEM);
+    private static final AppMenus.State STATE =
+            new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.SYSTEM);
 
     private final List<AppMenus.Command> ran = new ArrayList<>();
 

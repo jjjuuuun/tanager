@@ -1,0 +1,98 @@
+package tanager.ui.files;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tanager.application.port.in.ArtifactReport;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ConversationFiles;
+import tanager.domain.toolkit.ProviderId;
+import tanager.domain.toolkit.StoredItem;
+import tanager.domain.toolkit.TouchedFile;
+
+/** 산출물 보고 → 화면 줄(FR-TK-12, #330). 글자는 테스트 JVM 의 한국어다. */
+class ArtifactNodesTest {
+    private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
+    private static final WorkspacePath WORK = path("/home/user/work");
+    private static final Instant NOW = Instant.parse("2026-12-02T03:00:00Z");
+    private static final ZoneId UTC = ZoneId.of("UTC");
+    private static final ConversationId ID = new ConversationId("0a1b2c3d-0000-4000-8000-000000000001");
+
+    private static WorkspacePath path(String raw) {
+        return WorkspacePath.of(UBUNTU, raw).value().orElseThrow();
+    }
+
+    private static List<FileNode> nodes(ArtifactPart... parts) {
+        return ArtifactNodes.of(new ArtifactReport(WORK, List.of(parts), true), NOW, UTC);
+    }
+
+    @Test
+    @DisplayName("대화마다 만든 파일 · 고친 파일로 나누고, 이름 뒤에 담긴 폴더(고른 폴더 안은 상대 경로)를 붙이며 지금 없는 파일은 흐리게 보인다")
+    void splitsCreatedAndEdited() {
+        // when
+        List<FileNode> groups = nodes(
+                new ArtifactPart.Files(new ConversationFiles(
+                        new ProviderId("claude-code"),
+                        ID,
+                        NOW,
+                        List.of(
+                                new TouchedFile(path("/home/user/work/src/A.java"), TouchedFile.Change.CREATED, true),
+                                new TouchedFile(path("/etc/hosts"), TouchedFile.Change.EDITED, false)),
+                        3)),
+                new ArtifactPart.OlderConversations(7));
+
+        // then
+        assertThat(groups).hasSize(1);
+        assertThat(groups.getFirst().detail()).isEqualTo("5");
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(conversation.label()).isEqualTo("대화 0a1b2c3d");
+        assertThat(conversation.detail()).isEqualTo("오늘 03:00");
+        assertThat(conversation.children()).extracting(FileNode::label).containsExactly("만든 파일", "고친 파일", "그 밖에 3개");
+        FileNode created = conversation.children().get(0).children().getFirst();
+        FileNode edited = conversation.children().get(1).children().getFirst();
+        assertThat(created.label()).isEqualTo("A.java · src");
+        assertThat(created.dim()).isFalse();
+        assertThat(edited.label()).isEqualTo("hosts · /etc");
+        assertThat(edited.dim()).isTrue();
+        assertThat(edited.target().orElseThrow().exists()).isFalse();
+        assertThat(groups.getFirst().children().getLast().label()).isEqualTo("더 오래된 대화 7개는 읽지 않았다");
+    }
+
+    @Test
+    @DisplayName("임시 폴더 · 작업 폴더는 크기 · 시각이 붙은 폴더 줄이고, 빈 묶음은 없다")
+    void foldersHaveSizes() {
+        // when
+        List<FileNode> groups = nodes(
+                new ArtifactPart.Temporary(
+                        ID,
+                        ArtifactPart.TemporaryKind.TASKS,
+                        new StoredItem(path("/tmp/t"), 3 * 1024 * 1024 / 2, 4, false, Optional.of(NOW))),
+                new ArtifactPart.Worktree(new StoredItem(
+                        path("/home/user/work/.claude/worktrees/agent-a1"), 5L << 30, 9, true, Optional.empty())));
+
+        // then
+        assertThat(groups).extracting(FileNode::id).containsExactly("temporary", "worktrees");
+        FileNode tasks = groups.getFirst().children().getFirst();
+        assertThat(tasks.label()).isEqualTo("작업 출력 · 대화 0a1b2c3d");
+        assertThat(tasks.detail()).isEqualTo("1.5 MB · 오늘 03:00");
+        assertThat(tasks.target()).contains(new FileNode.Target(path("/tmp/t"), FileNode.Opens.FOLDER, true));
+        assertThat(groups.getLast().children().getFirst().label()).isEqualTo("agent-a1");
+        assertThat(groups.getLast().children().getFirst().detail()).isEqualTo("5.0 GB 이상");
+    }
+
+    @Test
+    @DisplayName("담긴 폴더는 폴더 경계로 자른다 — 이름이 비슷한 옆 폴더는 밖이다")
+    void relativePaths() {
+        assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work2/a"))).isEqualTo("a · /home/user/work2");
+        assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work/a"))).isEqualTo("a");
+        assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work/x/y/a"))).isEqualTo("a · x/y");
+    }
+}

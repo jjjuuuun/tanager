@@ -8,6 +8,7 @@ import java.util.Optional;
 import tanager.domain.workspace.Bounds;
 import tanager.domain.workspace.PanelState;
 import tanager.domain.workspace.WindowState;
+import tanager.ui.chrome.SidebarView;
 
 /**
  * 프레임의 지금 모습을 저장할 창 상태로 옮긴다(FR-RES-03, #180). 순수 — 프레임을 읽는 일은 {@link MainWindow} 가 한다.
@@ -38,28 +39,35 @@ final class WindowCapture {
             }
             bounds = Optional.of(new Bounds(frame.x, frame.y, frame.width, frame.height));
         }
-        return new WindowState(bounds, maximized, current.sidebar(), current.toolkit(), current.toolkitCollapsed());
+        return new WindowState(
+                bounds,
+                maximized,
+                current.sidebar(),
+                current.toolkit(),
+                current.toolkitCollapsed(),
+                current.sidebarView());
     }
 
     /**
-     * 사이드바를 보이거나 접었거나 화면 · 폭을 바꿨다. 스키마는 그대로 두고(#287) {@code sidebar.visible} = 작업 폴더를 보임, {@code
+     * 사이드바를 보이거나 접었거나 화면 · 폭을 바꿨다. 스키마는 그대로 두고(#287) {@code sidebar.visible} = 도구함이 아닌 화면을 보임(작업 폴더가 아니면 {@code sidebar.view} 에 이름, #330 — 이름을 모르는 예전 앱은 작업 폴더를 보인다), {@code
      * toolkit.visible} = 도구함을 보임, {@code sidebar.width} = 두 화면이 같이 쓰는 사이드바 폭(#294)으로 쓴다. {@code toolkit.width} 는
      * 그대로 둔다.
      *
      * @param slot 사이드바 자리의 표시 여부 · 폭({@link SidebarSlot#state()})
      */
-    static WindowState sidebar(WindowState current, PanelState slot, SidebarSlot.View view) {
+    static WindowState sidebar(WindowState current, PanelState slot, SidebarView view) {
         Objects.requireNonNull(current, "current");
         Objects.requireNonNull(slot, "slot");
         Objects.requireNonNull(view, "view");
         return new WindowState(
                 current.bounds(),
                 current.maximized(),
-                new PanelState(slot.visible() && view == SidebarSlot.View.FOLDERS, slot.width()),
+                new PanelState(slot.visible() && view != SidebarView.TOOLKIT, slot.width()),
                 new PanelState(
-                        slot.visible() && view == SidebarSlot.View.TOOLKIT,
+                        slot.visible() && view == SidebarView.TOOLKIT,
                         current.toolkit().width()),
-                current.toolkitCollapsed());
+                current.toolkitCollapsed(),
+                slot.visible() ? SidebarSlot.idOf(view) : Optional.empty());
     }
 
     /** 도구함의 접은 섹션이 바뀌었다(#217). */
