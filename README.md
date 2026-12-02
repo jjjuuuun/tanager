@@ -5,13 +5,13 @@
 **English** | [한국어](README.ko.md)
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.1.0-blue)](https://github.com/jjjuuuun/tanager/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/jjjuuuun/tanager/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1** and **cmd** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
+A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1**, **cmd** and **Git Bash** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
 
 > [!NOTE]
-> **Latest release: v1.1.0.** A tidier window: the toolkit is now a view in the left sidebar, the sidebar can be resized, and Tanager stays open when you close the last pane. The status bar fits on one line with `[Windows]` and `[WSL]` groups, live graphs and four colour levels. The settings window applies changes when you press **Save** or **Apply**, and you can choose the interface language. See the [roadmap](#roadmap).
+> **Latest release: v1.2.0.** Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
 
 ## Why Tanager?
 
@@ -23,7 +23,7 @@ If you run Claude Code (or any long-lived shell work) inside WSL, a reboot wipes
 |---|---|
 | WSL distros, Windows PowerShell 5.1 and cmd in one window (auto-detected) | v0.2.0 |
 | Soft, eye-friendly theme (rounded corners, short transitions), Korean-ready terminal font (D2Coding) | v0.2.0 |
-| Folder → session tree of every directory you visited, per environment; pin, alias, search | v0.3.0 |
+| Folder tree of every directory you visited, per environment; pin, alias, search | v0.3.0 |
 | tmux-style splits — split, resize, move, swap, zoom, close — **with keyboard and mouse** | v0.4.0 |
 | Restore tabs, splits and each pane's last directory after a restart | v0.5.0 |
 | Tabs, custom key bindings, tmux-style prefix mode | v0.5.0 |
@@ -34,9 +34,13 @@ If you run Claude Code (or any long-lived shell work) inside WSL, a reboot wipes
 | Pick a shell for a new tab or split, reopen a pane with another shell, set the default shell | v1.0.0 |
 | Rail switches the left sidebar between folders and toolkit, resizable sidebar, Tanager stays open after the last pane closes, **Settings** menu and theme button on the rail | v1.1.0 |
 | One-line status bar with `[Windows]` / `[WSL]` tags, live graphs, four colour levels and WSL CPU; settings saved with **Save** / **Apply**; interface language choice | v1.1.0 |
+| Git Bash (auto-detected when Git for Windows is installed), program file of each shell in **Settings › Shell** | v1.2.0 |
+| Extended keys for programs that ask for them, such as <kbd>Shift</kbd>+<kbd>Enter</kbd> in Claude Code; default keys that stay out of the way of shells | v1.2.0 |
+| Conversations directly under their folder with a green dot for running ones, **Local** / **Global** groups in the toolkit, drop a pane on the empty part of the tab row for a new tab | v1.2.0 |
+| Claude Code 5-hour and weekly usage icon, **Artifacts** view (what Claude made in a folder) and **Claude data** view (how much space it takes) | v1.2.0 |
 | macOS | v2.0.0 (planned) |
 
-PowerShell 7 (`pwsh`) and custom shell profiles are intentionally out of scope.
+PowerShell 7 (`pwsh`), custom shell profiles and standalone MSYS2 or Cygwin are intentionally out of scope.
 
 ## Install
 
@@ -56,73 +60,87 @@ Each release also includes `SHA256SUMS.txt`, the SHA-256 checksums of its files 
 ### The window
 
 - **Title bar**: the logo, the menu bar (**File**, **Edit**, **View**, **Terminal**, **Settings**, **Help**) and a search box in the middle.
-- **Rail** on the left: **Folders** and **Toolkit** switch the sidebar between the folder tree and the toolkit. Clicking the view that is already shown collapses the sidebar. The button at the bottom of the rail (a sun or a moon) chooses the theme: **Dark**, **Light** or **System**.
+- **Rail** on the left: **Folders**, **Toolkit**, **Artifacts** and **Claude data** choose what the sidebar shows. Clicking the view that is already shown collapses the sidebar. At the bottom are the Claude Code usage icon and the theme button (a sun or a moon), which chooses **Dark**, **Light** or **System**.
 - **Sidebar**: drag its right edge to change its width (double-click the edge for the default width), or use **View › Wider sidebar / Narrower sidebar**. **«** in its header collapses it.
-- **Tab row** above the terminals: **+** opens a tab with the default shell and **▾** lets you choose the shell.
+- **Tab row** above the terminals: **+** opens a tab with the default shell and **▾** lets you choose the shell. Drop a pane's header on **+**, or anywhere to the right of it, to move the pane to a new tab.
 - **Panes**: each header shows the environment and the current directory. The focused pane and the pane under the mouse also show ▥ ▤ (split), □ (zoom), **⋯** (the pane menu) and × (close).
 - **Status bar**: the current directory and, on one line, a `[Windows]` group and, while a WSL pane is open, a `[WSL <distro>]` group, for example `[Windows] CPU ▁▃ 4%   Memory ▂▃ 10.3/15.7 GB (66%)   Disk C: 120/456 GB (26%)  │  [WSL Ubuntu-24.04] CPU ▁ 2%   Memory ▁▂ 1.6/10.7 GB (15%)   Disk 121/1007 GB (12%)`. Each item reads name → graph → value.
 - **Empty screen**: closing the last pane keeps Tanager open and shows a button for each shell it found, with the default marked. Quit with the window's close button, <kbd>Alt</kbd>+<kbd>F4</kbd> or **File › Exit**.
 
 ### Working with Tanager
 
-1. Launch `Tanager.exe`. The first time, Tanager lists the shells it found on this PC — your WSL distros, Windows PowerShell 5.1 and cmd. Pick one with the arrow keys and <kbd>Enter</kbd> (or <kbd>1</kbd>–<kbd>9</kbd>).
+1. Launch `Tanager.exe`. The first time, Tanager lists the shells it found on this PC — your WSL distros, Windows PowerShell 5.1, cmd and, if Git for Windows is installed, Git Bash. Pick one with the arrow keys and <kbd>Enter</kbd> (or <kbd>1</kbd>–<kbd>9</kbd>).
 2. After that, Tanager **reopens your last workspace**: tabs, splits, each pane's shell and last directory, the focused pane and the window position. Each pane starts a new shell in its last directory (running programs are not restored). A directory that no longer exists opens in the home directory with a notice in the pane header.
 3. The shell runs in a full terminal (ConPTY). Korean text and IME input work thanks to the bundled D2Coding font.
-4. As you `cd`, the pane header and the status bar show where the shell is, and the folder appears in the **sidebar** under its environment ("WSL · Ubuntu", "Windows"). Running sessions hang under the folder they are in. Folders that no longer exist are greyed out.
+4. As you `cd`, the pane header and the status bar show where the shell is, and the folder appears in the **sidebar** under its environment ("WSL · Ubuntu", "Windows"; Git Bash folders are under "Windows"). Past Claude Code conversations are directly under their folder; open shells are not listed in the tree. Folders that no longer exist are greyed out.
 5. Split the window with the keys below or the pane header buttons. Drag the dividers to resize, and drag a pane by its header (≡) onto another pane to move or swap it.
-6. **Tabs**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> or **+** opens one. Double-click a tab to rename it, drag tabs to reorder them, and drag a pane's header onto a tab (or onto **+**) to move the pane there.
+6. **Tabs**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> or **+** opens one. Double-click a tab to rename it, drag tabs to reorder them, and drag a pane's header onto a tab to move the pane there. Drop it on **+**, or on the empty space to the right, for a new tab (also **Terminal › Move this pane to a new tab**). A pane that is alone in its tab stays where it is.
 7. **Choose a shell**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd>, **▾** in the tab row or the pane menu opens any shell **in a new tab**, **to the right** or **below** (<kbd>Alt</kbd>+click in the **▾** list splits to the right). The pane menu can also **Reopen with another shell** — the folder is kept and translated between WSL and Windows (`/mnt/c/work` → `C:\work`) — and **Use as default shell** for the panes you open next.
 8. **Search box and command palette**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> finds folders in the sidebar. Type `>` first, or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, to find any menu command by name and run it with <kbd>Enter</kbd>.
 9. In the sidebar:
    - Double-click a folder, press <kbd>Enter</kbd> or drag it onto a pane to open it in a new pane (drop it in the centre of a pane for a new tab). Right-click it for **Open here ▸ Right / Below** and **Open with another shell ▸** — WSL and Windows paths are translated.
-   - Click a session to jump to its pane. Its menu can also restart or close it.
+   - Double-click a conversation to resume it. A green dot marks a conversation that is running in a Tanager pane now.
    - The folder menu (right-click, the menu key or <kbd>Shift</kbd>+<kbd>F10</kbd>) also copies the path, pins, sets an alias, hides or removes it from history.
 10. The **status bar** shows CPU and memory with a small graph of recent use (0–100 %), and colours CPU, memory and disk by level: low (under 50 %), moderate, high (75 % and up) and critical (your warning threshold and up; for CPU, after it lasts 10 seconds). The tooltip shows the level and where each level starts. The Windows disk is the drive of the focused pane, or the system drive when the pane is in WSL's own file system. The WSL group shows the CPU and memory used inside WSL and its Linux disk; it is measured every 5 seconds and only while a WSL pane is open, so a stopped WSL VM is never woken up. Click an item to open Task Manager or Disk Cleanup, and right-click to turn items off. When the bar is narrow, the graphs are hidden first, then the percentages. **View › Status bar** hides the whole bar.
-11. **View** also changes the terminal text size (<kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd>, 8–32 pt). The text size change is temporary and does not touch your font size setting. The theme is in the **Settings** menu and on the rail.
+11. **View** also changes the terminal text size (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd>, 8–32 pt). The text size change is temporary and does not touch your font size setting. The theme is in the **Settings** menu and on the rail.
 12. When a shell exits, its pane shows the exit code. <kbd>Enter</kbd> restarts it in the last directory it reported, <kbd>Tab</kbd> picks another shell and <kbd>Esc</kbd> closes the pane. Closing the last pane or tab shows the empty screen; pick a shell there or open a folder from the sidebar to start again.
 
 The theme follows the Windows light / dark mode unless you choose one. The interface language follows the Windows display language (English, or Korean when it is Korean) unless you choose one in **Settings › General › Language**. History and the workspace are saved to `%APPDATA%\Tanager\state.json` within a second of every change.
 
-### Toolkit and Claude Code conversations
+### Claude Code: toolkit, conversations, artifacts and usage
 
-Both only read files and never change your Claude Code settings.
+All of these only read files and never change your Claude Code settings.
 
-- **Toolkit** (a view in the left sidebar: **Toolkit** on the rail or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>; it replaces the folder tree while shown): select a folder or a session, or `cd` in the focused pane, to see the Claude Code skills and commands, subagents, memory (`CLAUDE.md`, rules), MCP servers, hooks and permissions that apply there. Items from the project and its parent folders, your user settings and managed settings are badged, and shadowed items are greyed out. WSL panes read the distro's own `~/.claude`. Secret values (MCP `env`, headers, tokens) are masked as `••••`. `CLAUDE_CONFIG_DIR` is honoured. **Find** (<kbd>Ctrl</kbd>+<kbd>F</kbd>) narrows the list. Open an item for its details: **Type /name** sends `/name ` to the focused pane without pressing Enter (skills and commands), **Open file** opens the source in your default editor, and **Copy path** copies it (the button shows ✓ for a moment).
-- **Past conversations**: folders where you used Claude Code show a speech-bubble icon and a collapsed **Conversations N** group with the most recent conversations. Double-click one, or choose **Resume**, to open a new pane in that folder and run `claude --resume <id>`. The folder menu has **claude --continue here**. Only the working directory, the start of the first message and the file time are read, and they are kept in memory only.
+- **Toolkit** (a view in the left sidebar: **Toolkit** on the rail or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>; it replaces the folder tree while shown): select a folder or a conversation, or `cd` in the focused pane, to see the Claude Code skills and commands, subagents, memory (`CLAUDE.md`, rules), MCP servers, hooks and permissions that apply there. Items are in two groups: **Local** (used only in this folder: the project, personal settings and parent folders) and **Global** (used in every folder: your home folder and your organization). Badges tell local, parent and managed items apart, and shadowed items are greyed out. WSL panes read the distro's own `~/.claude`. Secret values (MCP `env`, headers, tokens) are masked as `••••`. `CLAUDE_CONFIG_DIR` is honoured. **Find** (<kbd>Ctrl</kbd>+<kbd>F</kbd>) narrows the list. Open an item for its details: **Type /name** sends `/name ` to the focused pane without pressing Enter (skills and commands), **Open file** opens the source in your default editor, and **Copy path** copies it (the button shows ✓ for a moment).
+- **Past conversations**: folders where you used Claude Code show a speech-bubble icon with the number of conversations, and the 20 most recent ones directly under the folder (**Show more** adds 20). Double-click one, or choose **Resume**, to open a new pane in that folder and run `claude --resume <id>`. The folder menu has **claude --continue here**. Only the working directory, the start of the first message and the file time are read, and they are kept in memory only. A green dot marks a conversation that is running in a Tanager pane now; Tanager checks every 5 seconds, using only the conversation ID, process number and start time that Claude Code saves for each process, and whether the process was started from a Tanager pane. In WSL, conversations in a tmux server or an editor started from a Tanager pane get a dot too.
+- **Artifacts** (on the rail): what Claude made in the folder you selected, or in the folder of the focused pane. **Files made and changed** lists the files of each conversation (named as in the folder tree), including those of subagents; files made by running commands are not included. **Temporary files** and **Subagent work folders** show what is left over. Double-click to open, right-click to copy the path. Files that could run when opened, such as `.bat` or `.py`, open their folder instead. Conversations are read only while this view is shown, and only paths are kept, in memory.
+- **Claude data** (on the rail): how much space **Conversation history**, **Rewind snapshots** and **Internal files** take in your home folders, largest first. Sizes only; nothing can be deleted from here, and other folders in `~/.claude` are not counted.
+- **Usage** (icon at the bottom of the rail): the colour shows the higher of your 5-hour and weekly Claude Code usage. Point at it for the percentages, the reset times and how old the values are. To connect it:
+  1. Point at the icon and choose **How to connect…**. For WSL, open a terminal of that distro first.
+  2. If you have no status line script, save the script shown there and add `statusLine` to your Claude Code settings. If you already use one, add the one line shown there.
+  3. The values appear after Claude Code gives its first answer, and change only while Claude Code is working.
+
+  The script saves only the usage values to `tanager-usage.json` in your Claude Code user folder (usually `~/.claude`). If you already save them to another file, set it in **Settings › Claude Code locations › Usage file**. Tanager does not read your sign-in.
 
 ### Key bindings
 
-Default key bindings (Windows). Tanager's keys work even while a shell has the focus, and take precedence over shell keys such as <kbd>Alt</kbd>+<kbd>←</kbd> in bash. Every key can be changed in **Settings › Keys** (`keys.bindings` in `config.json`).
+Default key bindings (Windows). Tanager's keys work even while a shell has the focus, and the shell does not receive them. The defaults avoid the keys that shells and Claude Code use, except <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd>. Every key can be changed in **Settings › Keys** (`keys.bindings` in `config.json`), which warns you when you pick a key that shells or Claude Code use.
+
+**Changed in v1.2.0:** move focus was <kbd>Alt</kbd>+arrows, swap was <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd>, and text size was <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>-</kbd> / <kbd>0</kbd>. Keys you set yourself are kept. If <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+arrows clash with a shortcut of your graphics driver, choose other keys.
 
 | Action | Keys | Mouse |
 |---|---|---|
 | Split right / down | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> / <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd> | Pane header ▥ / ▤, or **⋯** ▸ Split |
-| Move focus | <kbd>Alt</kbd>+<kbd>←↑→↓</kbd> | Click a pane |
+| Move focus | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←↑→↓</kbd> | Click a pane |
 | Resize (5 %) | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←↑→↓</kbd> | Drag the divider (double-click = 50:50) |
 | Zoom | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> | Pane header □ or double-click the header |
 | Close pane | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd> | Pane header × |
-| Move / swap panes | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (swap) | Drag the header ≡ onto another pane's edge (move) or centre (swap) |
+| Move / swap panes | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (swap) | Drag the header ≡ onto another pane's edge (move) or centre (swap) |
 | New tab (default shell) | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | **+** in the tab row |
 | Choose a shell (new tab, right, below, reopen, default) | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | **▾** in the tab row, or **⋯** in the pane header |
 | Next / previous tab | <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Click a tab, or scroll the tab row |
 | Go to tab 1–9 | <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> | — |
 | Rename / reorder / close a tab | — | Double-click / drag / middle-click or × |
-| Move a pane to another tab | — | Drag the header ≡ onto a tab, or onto **+** for a new tab |
+| Move a pane to another tab | — | Drag the header ≡ onto a tab |
+| Move a pane to a new tab | — (can be set) | Drag the header ≡ onto **+** or the empty space to its right, or **Terminal › Move this pane to a new tab** |
 | Open a folder from history | <kbd>Enter</kbd> in the sidebar | Double-click, or drag it onto a pane |
 | Find folders | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Search box in the title bar |
 | Open in folder… | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> | **File** menu |
 | Command palette | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Type `>` in the search box |
 | Show folders in the sidebar, or collapse it | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | **Folders** on the rail, or **View › Folders** |
 | Show the toolkit in the sidebar, or collapse it | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> | **Toolkit** on the rail, or **View › Toolkit** |
+| Show artifacts / Claude data in the sidebar, or collapse it | — (can be set) | **Artifacts** / **Claude data** on the rail or in the **View** menu |
 | Sidebar width | — | Drag the sidebar's right edge (double-click = default width), or **View › Wider sidebar / Narrower sidebar** |
-| Terminal text bigger / smaller / original size | <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd> | **View** menu |
+| Terminal text bigger / smaller / original size | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd> | **View** menu |
 | Settings | <kbd>Ctrl</kbd>+<kbd>,</kbd> | **Settings › Settings…** |
 | Theme | — | The theme button at the bottom of the rail, or **Settings › Theme** |
 | Menu bar | <kbd>Alt</kbd> (press and release), then the underlined letter | Click a menu |
 
 <kbd>Alt</kbd> pressed together with another key, such as <kbd>Alt</kbd>+<kbd>F</kbd>, is not taken by the menu bar and goes to the shell. Copy and paste in the terminal are <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> (also in the **Edit** menu).
 
-**Prefix mode (tmux style, off by default).** Set a prefix key such as `ctrl B` in **Settings › Keys** (or `"keys": { "prefix": "ctrl B" }`). After the prefix, the next key within 1.5 seconds is read as a command, and `PREFIX` shows in the status bar while Tanager waits.
+Programs that ask for extended keys (the kitty keyboard protocol), such as Claude Code, get <kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> and similar keys as separate keys.
+
+**Prefix mode (tmux style, off by default).** Set a prefix key such as <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd> in **Settings › Keys** (or `"keys": { "prefix": "ctrl shift A" }`). tmux's own <kbd>Ctrl</kbd>+<kbd>B</kbd> works too, but Claude Code uses it to run things in the background, and you would have to press it twice there. After the prefix, the next key within 1.5 seconds is read as a command, and `PREFIX` shows in the status bar while Tanager waits.
 
 | After the prefix | Action |
 |---|---|
@@ -134,7 +152,7 @@ Default key bindings (Windows). Tanager's keys work even while a shell has the f
 | <kbd>c</kbd> / <kbd>n</kbd> / <kbd>p</kbd> | New / next / previous tab |
 | <kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd> | Go to tab 1–9, tab 10 |
 
-Tanager learns where each shell is through a small shell-integration hook that reports the current directory after every prompt (OSC 7 for bash, OSC 9;9 for PowerShell and cmd). It never records the commands you type or their output — only directories.
+Tanager learns where each shell is through a small shell-integration hook that reports the current directory after every prompt (OSC 7 for bash in WSL, OSC 9;9 for PowerShell, cmd and Git Bash). It never records the commands you type or their output — only directories.
 
 ### Settings
 
@@ -143,6 +161,8 @@ Tanager learns where each shell is through a small shell-integration hook that r
 Changes take effect when you press **Save** (apply, save to `%APPDATA%\Tanager\config.json` and close) or **Apply** (apply and save, keep the window open) — including the theme, the font and the colours of running terminals. Changed settings are marked with a dot and the bottom of the window counts **Unsaved changes**. **Cancel**, <kbd>Esc</kbd> or the close button asks whether to **Save** or **Discard** them. **↺ Changed** puts one setting back to its default, and **Reset to defaults** does a whole category; both are saved with the rest. Values that cannot be used, such as a font without Korean glyphs or a key that is already taken, are marked, and **Save** and **Apply** stay off until you fix them.
 
 **Language** (**General › Language**): **System** (the Windows display language), **English** or **한국어**. It applies after you restart Tanager.
+
+**Shell programs** (**Shell**): **WSL program**, **Windows PowerShell program**, **Command Prompt program** and **Git Bash program** show the file Tanager uses, with ✓ when connected. Use **Browse…** for another location, such as the `bin\bash.exe` of a portable Git. Only the location can change: the file must be `wsl.exe`, `powershell.exe`, `cmd.exe` or `bash.exe` on a local drive. If it can no longer be used, Tanager uses the file it finds itself and says so in the status bar. New panes use the change.
 
 **Terminal colour schemes**: Soft Midnight and Soft Paper are built in. Pick one for the dark theme and one for the light theme, or **Import scheme…** to add a `.json` scheme (it is checked first and copied to `%APPDATA%\Tanager\schemes\`).
 
@@ -163,7 +183,7 @@ There is no menu item to open the settings file, but you can still edit `%APPDAT
 }
 ```
 
-The values above are the defaults, except `keys.bindings`, which is empty by default (the line shows an override). The action ids for `keys.bindings` and `toolkit.paths` (non-default Claude Code locations) are described in the [design document](docs/plans/02-SDD.html) §8.2 and §9.3.
+The values above are the defaults, except `keys.bindings`, which is empty by default (the line shows an override). The action ids for `keys.bindings`, `toolkit.paths` (non-default Claude Code locations) and `shells.executables` (program file of each shell) are described in the [design document](docs/plans/02-SDD.html) §8.2 and §9.3.
 
 ## Build from source
 
@@ -196,7 +216,7 @@ app/
 │   ├── persistence/       state and settings (JSON)
 │   └── toolkit/claude/    reads Claude Code configuration (read-only)
 ├── platform/
-│   ├── windows/           WSL · PowerShell 5.1 · cmd specifics
+│   ├── windows/           WSL · PowerShell 5.1 · cmd · Git Bash specifics
 │   └── macos/             macOS specifics (v2.0.0)
 ├── ui/                    Swing + FlatLaf + JediTerm UI
 ├── bootstrap/             composition root and packaging
@@ -238,7 +258,8 @@ The full rules (in Korean) are in [`.claude/rules/git.md`](.claude/rules/git.md)
 | v0.4.0 | Splits — split, resize, zoom, swap and move with keyboard and mouse, open from the tree ✅ |
 | v0.5.0 | Restore, tabs, settings, themes, resource monitor — with a preview of the toolkit and Claude Code conversations ✅ |
 | v1.0.0 | Toolkit panel and Claude Code conversations, menu bar, settings window, command palette, shell picker, stabilisation ✅ |
-| **v1.1.0** | Usability polish — toolkit in the sidebar, resizable sidebar, one-line status bar, empty screen, settings saved with Save / Apply, language setting ✅ |
+| v1.1.0 | Usability polish — toolkit in the sidebar, resizable sidebar, one-line status bar, empty screen, settings saved with Save / Apply, language setting ✅ |
+| **v1.2.0** | More shells and Claude Code views — Git Bash, shell program files, standard keys for Claude Code, simpler folder tree, Local / Global toolkit, usage icon, Artifacts and Claude data ✅ |
 | v2.0.0 | macOS (next, planned) |
 
 ## License
