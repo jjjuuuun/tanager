@@ -29,7 +29,8 @@ final class ShellExecutableEditor implements FieldEditor {
     private static final String CHECK = "✓";
     private static final String WARNING = "⚠";
     private static final int CONTROL_HEIGHT = 28;
-    private static final int COLUMNS = 34;
+    // 900 폭 창에서 가장 긴 자동 경로(powershell.exe)가 다 보이는 너비. 좁은 창에서는 줄 배치가 줄인다
+    private static final int COLUMNS = 42;
 
     private final SettingField field;
     private final ShellTool tool;
