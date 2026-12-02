@@ -62,6 +62,7 @@ final class WorkspaceJson {
     private static final String MAXIMIZED = "maximized";
     private static final String SIDEBAR = "sidebar";
     private static final String TOOLKIT = "toolkit";
+    private static final String VIEW = "view";
     private static final String VISIBLE = "visible";
     private static final String WIDTH = "width";
     private static final String COLLAPSED = "collapsed";
@@ -313,7 +314,18 @@ final class WorkspaceJson {
                 maximized != null && maximized.booleanValue(),
                 sidebar.get(),
                 toolkit.get(),
-                collapsed(window.get(TOOLKIT))));
+                collapsed(window.get(TOOLKIT)),
+                view(window.get(SIDEBAR))));
+    }
+
+    // 사이드바 화면 이름(#330). 없거나 문자열이 아니면 작업 폴더 · 도구함이다(예전 파일) — 화면 상태라 틀린 값도 창 상태를 버리지 않는다
+    private static Optional<String> view(JsonNode sidebar) {
+        return sidebar instanceof ObjectNode panel
+                        && panel.get(VIEW) instanceof JsonNode view
+                        && view.isString()
+                        && !view.stringValue().isBlank()
+                ? Optional.of(view.stringValue())
+                : Optional.empty();
     }
 
     // 도구함의 접은 종류 섹션 id(#217). 접기는 다시 하면 되는 화면 상태라 틀린 값은 창 상태를 버리지 않고 없는 것으로 읽는다 — 배열이 아니면 빈 목록,
@@ -434,6 +446,9 @@ final class WorkspaceJson {
         out.put(MAXIMIZED, state.maximized());
         panel(out, SIDEBAR, state.sidebar());
         panel(out, TOOLKIT, state.toolkit());
+        ObjectNode sidebar = (ObjectNode) out.get(SIDEBAR);
+        // 비면 지운다 — 남기면 다른 화면으로 바꾼 뒤에도 옛 화면으로 뜬다
+        state.sidebarView().ifPresentOrElse(view -> sidebar.put(VIEW, view), () -> sidebar.remove(VIEW));
         // 비면 지운다 — 남기면 모두 편 뒤에도 load 때 읽은 옛 목록이 다시 쓰인다
         ObjectNode toolkit = (ObjectNode) out.get(TOOLKIT);
         if (state.toolkitCollapsed().isEmpty()) {

@@ -33,7 +33,8 @@ public final class ClaudeSettingsContributor implements SettingsContributor {
             ClaudePaths.EXTRA_PROJECT_DIRS,
             ClaudePaths.PROJECT_DIR_NAME,
             ClaudePaths.MANAGED_DIR,
-            ClaudePaths.USAGE_FILE);
+            ClaudePaths.USAGE_FILE,
+            ClaudePaths.TEMP_DIR);
 
     private final ToolkitProvider provider;
 

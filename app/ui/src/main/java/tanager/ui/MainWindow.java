@@ -35,6 +35,7 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -59,6 +60,7 @@ import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
@@ -99,6 +101,12 @@ import tanager.ui.chrome.EmptyView;
 import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.chrome.ShellTips;
+import tanager.ui.chrome.SidebarView;
+import tanager.ui.files.ArtifactController;
+import tanager.ui.files.ConversationTitles;
+import tanager.ui.files.FileNode;
+import tanager.ui.files.FileOpening;
+import tanager.ui.files.FileTreePanel;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
@@ -216,6 +224,7 @@ final class MainWindow {
     private final SidebarSplit sidebarSplit;
     private final ToolkitPanel toolkitPanel;
     private final ToolkitController toolkit;
+    private final ArtifactController artifacts;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
     private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
     private final WindowTracker windowTracker;
@@ -252,6 +261,7 @@ final class MainWindow {
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkitQuery,
             WatchUsageUseCase usage,
+            QueryArtifactsUseCase artifacts,
             Runnable onShutdown,
             TerminalSettings settings,
             Supplier<Motion> motion,
@@ -356,10 +366,26 @@ final class MainWindow {
                 background,
                 ui,
                 this::notify));
-        sidebar.onSelect(path -> toolkit.signal(new ToolkitTarget.Signal.Selected(path)));
+        sidebar.onSelect(path -> target(new ToolkitTarget.Signal.Selected(path)));
+        // 산출물(FR-TK-12, #330): 도구함과 같은 대상을 따라가고, 보이는 동안에만 읽는다
+        Objects.requireNonNull(artifacts, "artifacts");
+        FileTreePanel artifactPanel =
+                new FileTreePanel(Msg.ARTIFACTS_TITLE.text(), true, motion, new FileActions(artifacts::hostPath));
+        artifactPanel.onCollapse(this::collapseSidebar);
+        this.artifacts =
+                new ArtifactController(artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault());
         // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
         // 바뀐다(#180)
-        this.sidebarSlot = SidebarSlot.restored(sidebar.component(), toolkitPanel.component(), motion, window);
+        this.sidebarSlot = SidebarSlot.restored(
+                Map.of(
+                        SidebarView.FOLDERS,
+                        sidebar.component(),
+                        SidebarView.TOOLKIT,
+                        toolkitPanel.component(),
+                        SidebarView.ARTIFACTS,
+                        artifactPanel.component()),
+                motion,
+                window);
         // 터미널(JediTerm)이 키를 먼저 먹지 않게 포커스와 상관없이 가로챈다
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().addChangeListener(menuWatcher);
@@ -420,7 +446,13 @@ final class MainWindow {
         focused().focus();
         showStatusOf(workspace.tab().focused());
         refreshTabs();
-        toolkit.signal(new ToolkitTarget.Signal.Focused(cwdOf(workspace.tab().focused())));
+        target(new ToolkitTarget.Signal.Focused(cwdOf(workspace.tab().focused())));
+    }
+
+    // 도구함 · 산출물이 같은 대상을 본다
+    private void target(ToolkitTarget.Signal signal) {
+        toolkit.signal(signal);
+        artifacts.signal(signal);
     }
 
     private Optional<WorkspacePath> cwdOf(PaneId id) {
@@ -438,6 +470,11 @@ final class MainWindow {
             all.addAll(tab.root().panes());
         }
         return all;
+    }
+
+    /** 사이드바가 가진 대화 제목이 바뀌었다(#330) — 산출물 화면의 대화 이름에 쓴다. EDT 에서 부른다. */
+    void titlesChanged(ConversationTitles titles) {
+        artifacts.titles(titles);
     }
 
     /** 이력 · 세션 · 환경 순서가 바뀌었다 — 사이드바를 다음 틱에 한 번 다시 그린다(#84). EDT 에서 부른다. */
@@ -489,7 +526,7 @@ final class MainWindow {
         showStatusOf(next.tab().focused());
         refreshTabs();
         if (focusMoved) {
-            toolkit.signal(new ToolkitTarget.Signal.Focused(cwdOf(next.tab().focused())));
+            target(new ToolkitTarget.Signal.Focused(cwdOf(next.tab().focused())));
             // 같은 대상이면 위 신호는 묻지 않는다 — 포커스 때 다시 읽기(FR-TK-08). 대상이 바뀌어 읽는 중이면 겹쳐 묻지 않는다
             toolkit.recheck();
             toolkitPanel.actionsChanged();
@@ -566,7 +603,7 @@ final class MainWindow {
         paneCards.show(paneSlot, EMPTY_CARD);
         statusLeft.setText("");
         refreshTabs();
-        toolkit.signal(new ToolkitTarget.Signal.Focused(Optional.empty()));
+        target(new ToolkitTarget.Signal.Focused(Optional.empty()));
         toolkitPanel.actionsChanged();
         emptyView.focus();
         loadEmptyShells(true);
@@ -636,8 +673,9 @@ final class MainWindow {
         switch (action) {
             case LayoutAction layout -> run(layout);
             case TabAction tab -> logFailure(commands.runTab(tab));
-            case KeyAction.ToggleSidebar toggle -> toggleSidebar();
-            case KeyAction.ToggleToolkit toggle -> toggleToolkit();
+            case KeyAction.ToggleSidebar toggle -> press(SidebarView.FOLDERS);
+            case KeyAction.ToggleToolkit toggle -> press(SidebarView.TOOLKIT);
+            case KeyAction.ToggleArtifacts toggle -> press(SidebarView.ARTIFACTS);
             case KeyAction.SearchTree search -> searchFromTitle("");
             case KeyAction.ChooseShell choose -> showShellPopup();
             case KeyAction.OpenSettings open -> openSettingsWindow();
@@ -654,13 +692,8 @@ final class MainWindow {
     }
 
     // 레일 · 단축키 · 보기 메뉴(#287): 그 화면을 사이드바에 보이고, 이미 보이면 접는다
-    private void toggleSidebar() {
-        sidebarSlot.press(SidebarSlot.View.FOLDERS);
-        sidebarChanged();
-    }
-
-    private void toggleToolkit() {
-        sidebarSlot.press(SidebarSlot.View.TOOLKIT);
+    private void press(SidebarView view) {
+        sidebarSlot.press(view);
         sidebarChanged();
     }
 
@@ -671,8 +704,8 @@ final class MainWindow {
     }
 
     private void openFolders() {
-        if (!sidebarSlot.showing(SidebarSlot.View.FOLDERS)) {
-            sidebarSlot.open(SidebarSlot.View.FOLDERS);
+        if (!sidebarSlot.showing(SidebarView.FOLDERS)) {
+            sidebarSlot.open(SidebarView.FOLDERS);
             sidebarChanged();
         }
     }
@@ -690,7 +723,12 @@ final class MainWindow {
 
     // 레일 표시를 패널 상태에 맞춘다
     private void chromeChanged() {
-        rail.shown(sidebarSlot.showing(SidebarSlot.View.FOLDERS), sidebarSlot.showing(SidebarSlot.View.TOOLKIT));
+        rail.shown(shownView());
+        artifacts.shown(sidebarSlot.showing(SidebarView.ARTIFACTS));
+    }
+
+    private Optional<SidebarView> shownView() {
+        return sidebarSlot != null && sidebarSlot.shown() ? Optional.of(sidebarSlot.view()) : Optional.empty();
     }
 
     // 폴더 글자를 치면(명령 > 가 아니면) 사이드바를 작업 폴더 화면으로 펼친다 — 거른 결과가 보이게(#287: 도구함 화면이었어도)
@@ -768,8 +806,7 @@ final class MainWindow {
         return AppMenus.menus(
                 keys.current(),
                 new AppMenus.State(
-                        sidebarSlot != null && sidebarSlot.showing(SidebarSlot.View.FOLDERS),
-                        sidebarSlot != null && sidebarSlot.showing(SidebarSlot.View.TOOLKIT),
+                        shownView(),
                         statusBar.isVisible(),
                         settingsFile.current().appearance().theme()));
     }
@@ -910,13 +947,8 @@ final class MainWindow {
     /** 왼쪽 레일(#273). */
     private final class Rail implements ActivityRail.Actions {
         @Override
-        public void toggleSidebar() {
-            MainWindow.this.toggleSidebar();
-        }
-
-        @Override
-        public void toggleToolkit() {
-            MainWindow.this.toggleToolkit();
+        public void press(SidebarView view) {
+            MainWindow.this.press(view);
         }
 
         @Override
@@ -1154,8 +1186,7 @@ final class MainWindow {
         if (pane != null) {
             pane.cwdReported(cwd);
             cwds.put(paneId, cwd);
-            toolkit.signal(
-                    new ToolkitTarget.Signal.Moved(workspace.tab().focused().equals(paneId), cwd));
+            target(new ToolkitTarget.Signal.Moved(workspace.tab().focused().equals(paneId), cwd));
         }
     }
 
@@ -1352,6 +1383,42 @@ final class MainWindow {
             if (!closing && !workspace.tab().focused().equals(id) && panes.containsKey(id)) {
                 commands.focus().focus(id);
             }
+        }
+    }
+
+    /** 산출물 줄의 열기 · 경로 복사(#330). 열기는 {@link FileOpening} 판정대로 OS 에 넘긴다. */
+    private final class FileActions implements FileTreePanel.Actions {
+        private final Function<WorkspacePath, Optional<Path>> hostPath;
+
+        FileActions(Function<WorkspacePath, Optional<Path>> hostPath) {
+            this.hostPath = hostPath;
+        }
+
+        @Override
+        public void open(FileNode.Target target) {
+            String shown = target.path().path();
+            Optional<FileOpening.Plan> plan = hostPath.apply(target.path()).map(host -> FileOpening.plan(target, host));
+            if (plan.isEmpty()) {
+                MainWindow.this.notify(List.of(Msg.FILES_OPEN_FAILED.text(shown)));
+                return;
+            }
+            background.execute(() -> {
+                Optional<String> message = plan.get().folderInstead()
+                        ? Optional.of(Msg.FILES_FOLDER_INSTEAD.text(shown))
+                        : Optional.empty();
+                try {
+                    openWithDesktop(plan.get().target());
+                } catch (IOException | RuntimeException e) {
+                    LOG.log(System.Logger.Level.WARNING, "산출물을 OS 로 열지 못했다", e);
+                    message = Optional.of(Msg.FILES_OPEN_FAILED.text(shown));
+                }
+                message.ifPresent(text -> ui.execute(() -> MainWindow.this.notify(List.of(text))));
+            });
+        }
+
+        @Override
+        public void copy(FileNode.Target target) {
+            MainWindow.copy(target.path().path());
         }
     }
 

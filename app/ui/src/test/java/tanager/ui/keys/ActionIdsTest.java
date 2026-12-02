@@ -54,6 +54,8 @@ class ActionIdsTest {
         assertThat(ActionIds.actionOf("tree.search")).contains(new KeyAction.SearchTree());
         assertThat(ActionIds.actionOf("settings.open")).contains(new KeyAction.OpenSettings());
         assertThat(ActionIds.actionOf("toolkit.toggle")).contains(new KeyAction.ToggleToolkit());
+        assertThat(ActionIds.actionOf("artifacts.toggle")).contains(new KeyAction.ToggleArtifacts());
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ToggleArtifacts())).isEmpty();
     }
 
     @Test

@@ -6,6 +6,7 @@ import java.awt.Insets;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import javax.swing.Action;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.out.ThemeMode;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.SidebarView;
 import tanager.ui.keys.Keymap;
 import tanager.ui.tabs.TitleSearch;
 import tanager.ui.theme.SoftDarkLaf;
@@ -28,7 +30,8 @@ import tanager.ui.theme.Spacing;
  * ↑ ↓ 로 고르고 Enter 로 실행, Esc 로 닫는다. headless 라 팝업을 화면에 띄우지 않고 목록 상태를 본다.
  */
 class CommandPaletteTest {
-    private static final AppMenus.State STATE = new AppMenus.State(true, true, true, ThemeMode.SYSTEM);
+    private static final AppMenus.State STATE =
+            new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.SYSTEM);
 
     private final List<AppMenus.Command> menuRan = new ArrayList<>();
     private final TestCommandContributor extra = new TestCommandContributor();

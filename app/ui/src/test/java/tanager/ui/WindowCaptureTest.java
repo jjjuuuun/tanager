@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import tanager.domain.workspace.Bounds;
 import tanager.domain.workspace.PanelState;
 import tanager.domain.workspace.WindowState;
+import tanager.ui.chrome.SidebarView;
 
 /** 프레임의 자리 · 확장 상태 · 사이드바를 저장할 창 상태로 옮긴다(FR-RES-03, #180). 화면 없이 값만 본다. */
 class WindowCaptureTest {
@@ -97,8 +98,8 @@ class WindowCaptureTest {
     @DisplayName("사이드바를 접으면 보이지 않음만 바꾸고 폭은 기억한다")
     void sidebarHiddenKeepsWidth() {
         // when
-        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 236), SidebarSlot.View.FOLDERS);
-        WindowState shownAgain = WindowCapture.sidebar(hidden, new PanelState(true, 236), SidebarSlot.View.FOLDERS);
+        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 236), SidebarView.FOLDERS);
+        WindowState shownAgain = WindowCapture.sidebar(hidden, new PanelState(true, 236), SidebarView.FOLDERS);
 
         // then
         assertThat(hidden.sidebar()).isEqualTo(new PanelState(false, 236));
@@ -111,8 +112,8 @@ class WindowCaptureTest {
     @DisplayName("사이드바가 도구함을 보이면 sidebar 는 안 보임 · toolkit 은 보임으로 쓴다 — 스키마는 그대로, 두 폭은 기억한다(#287)")
     void toolkitViewRecordsAsToolkitVisible() {
         // when
-        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 236), SidebarSlot.View.TOOLKIT);
-        WindowState hidden = WindowCapture.sidebar(toolkit, new PanelState(false, 236), SidebarSlot.View.TOOLKIT);
+        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 236), SidebarView.TOOLKIT);
+        WindowState hidden = WindowCapture.sidebar(toolkit, new PanelState(false, 236), SidebarView.TOOLKIT);
 
         // then
         assertThat(toolkit.sidebar()).isEqualTo(new PanelState(false, 236));
@@ -142,7 +143,7 @@ class WindowCaptureTest {
 
         // when
         WindowState moved = WindowCapture.framed(folded, new Rectangle(1, 2, 300, 200), Frame.NORMAL);
-        WindowState hidden = WindowCapture.sidebar(moved, new PanelState(false, 236), SidebarSlot.View.FOLDERS);
+        WindowState hidden = WindowCapture.sidebar(moved, new PanelState(false, 236), SidebarView.FOLDERS);
 
         // then
         assertThat(moved.toolkitCollapsed()).containsExactly("SKILL", "HOOK");
@@ -153,14 +154,32 @@ class WindowCaptureTest {
     @DisplayName("사이드바 폭을 끌어 바꾸면 sidebar.width 에 쓴다 - 스키마 그대로, 도구함 폭은 그대로다(#294)")
     void sidebarRecordsWidth() {
         // when
-        WindowState folders = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarSlot.View.FOLDERS);
-        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarSlot.View.TOOLKIT);
-        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 320), SidebarSlot.View.TOOLKIT);
+        WindowState folders = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarView.FOLDERS);
+        WindowState toolkit = WindowCapture.sidebar(PLACED, new PanelState(true, 320), SidebarView.TOOLKIT);
+        WindowState hidden = WindowCapture.sidebar(PLACED, new PanelState(false, 320), SidebarView.TOOLKIT);
 
         // then
         assertThat(folders.sidebar()).isEqualTo(new PanelState(true, 320));
         assertThat(toolkit.sidebar()).isEqualTo(new PanelState(false, 320));
         assertThat(toolkit.toolkit()).isEqualTo(new PanelState(true, 300));
         assertThat(hidden.sidebar()).isEqualTo(new PanelState(false, 320));
+    }
+
+    @Test
+    @DisplayName("산출물 화면은 sidebar 보임 + 화면 이름으로 쓴다 — 예전 앱은 작업 폴더로 읽는다. 다른 화면으로 바꾸거나 접으면 이름을 지운다(#330)")
+    void artifactsRecordTheirName() {
+        // when
+        WindowState artifacts = WindowCapture.sidebar(PLACED, new PanelState(true, 236), SidebarView.ARTIFACTS);
+        WindowState moved = WindowCapture.framed(artifacts, new Rectangle(1, 2, 300, 200), Frame.NORMAL);
+        WindowState toolkit = WindowCapture.sidebar(artifacts, new PanelState(true, 236), SidebarView.TOOLKIT);
+        WindowState hidden = WindowCapture.sidebar(artifacts, new PanelState(false, 236), SidebarView.ARTIFACTS);
+
+        // then
+        assertThat(artifacts.sidebar().visible()).isTrue();
+        assertThat(artifacts.toolkit().visible()).isFalse();
+        assertThat(moved.sidebarView()).contains("artifacts");
+        assertThat(toolkit.sidebarView()).isEmpty();
+        assertThat(hidden.sidebarView()).isEmpty();
+        assertThat(hidden.sidebar().visible()).isFalse();
     }
 }

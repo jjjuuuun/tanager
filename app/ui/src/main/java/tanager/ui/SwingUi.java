@@ -26,6 +26,7 @@ import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
@@ -44,6 +45,7 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
+import tanager.ui.files.ConversationTitles;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.i18n.Msg;
@@ -94,6 +96,7 @@ public final class SwingUi {
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
      * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
+     * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
      * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
@@ -122,6 +125,7 @@ public final class SwingUi {
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
             WatchUsageUseCase usage,
+            QueryArtifactsUseCase artifacts,
             ApplyThemeUseCase appearance,
             UiLanguage startLanguage,
             Workspace initial,
@@ -139,6 +143,7 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
+        AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -159,6 +164,11 @@ public final class SwingUi {
             }
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
+            }
+            // 산출물 화면의 대화 이름(#330). 창이 생기기 전에 온 것은 만들 때 넣는다
+            if (event instanceof AppEvent.ConversationsChanged(var listed)) {
+                latestTitles.set(ConversationTitles.of(listed));
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
             }
             // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
@@ -211,6 +221,7 @@ public final class SwingUi {
                     resume,
                     toolkit,
                     usage,
+                    artifacts,
                     onShutdown,
                     terminal,
                     motion,
@@ -222,6 +233,7 @@ public final class SwingUi {
                     osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
+            window.titlesChanged(latestTitles.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,

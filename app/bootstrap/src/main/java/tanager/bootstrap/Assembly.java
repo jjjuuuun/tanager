@@ -27,6 +27,7 @@ import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
+import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordEnvironmentsUseCase;
@@ -39,6 +40,7 @@ import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
+import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
@@ -56,6 +58,7 @@ import tanager.application.port.out.UiDispatcher;
 import tanager.application.port.out.UsageSource;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.service.AppearanceWatcher;
+import tanager.application.service.ArtifactQueryService;
 import tanager.application.service.ColorSchemeLibrary;
 import tanager.application.service.ConversationImporter;
 import tanager.application.service.ConversationResumer;
@@ -127,6 +130,7 @@ final class Assembly {
     private final MissingPathScanner missingPaths;
     private final ToolkitQueryService toolkit;
     private final UsageWatcher usage;
+    private final ArtifactQueryService artifacts;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
     private final SettingsRegistry settingsRegistry;
@@ -153,6 +157,7 @@ final class Assembly {
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
             UsageWatcher usage,
+            ArtifactQueryService artifacts,
             ConversationImporter conversations,
             ConversationResumer resumer,
             SettingsRegistry settingsRegistry,
@@ -176,6 +181,7 @@ final class Assembly {
         this.missingPaths = missingPaths;
         this.toolkit = toolkit;
         this.usage = usage;
+        this.artifacts = artifacts;
         this.conversations = conversations;
         this.resumer = resumer;
         this.settingsRegistry = settingsRegistry;
@@ -328,6 +334,13 @@ final class Assembly {
                 task -> Thread.ofVirtual().name("tanager-usage").start(task),
                 InstantSource.system(),
                 ui);
+        ArtifactQueryService artifacts = new ArtifactQueryService(
+                loadAll(ArtifactSource.class, "산출물 공급자"),
+                platform.hostFiles(),
+                () -> settings.current().toolkit(),
+                task -> Thread.ofVirtual().name("tanager-artifacts").start(task),
+                InstantSource.system(),
+                ui);
         return new Assembly(
                 catalog,
                 starter,
@@ -347,6 +360,7 @@ final class Assembly {
                 missingPaths,
                 toolkit,
                 usage,
+                artifacts,
                 conversations,
                 resumer,
                 collectSettings(platform.shellExecutables().tools()),
@@ -500,6 +514,11 @@ final class Assembly {
     /** 레일 아이콘의 AI 도구 사용률(FR-TK-11, #326). */
     WatchUsageUseCase usage() {
         return usage;
+    }
+
+    /** 산출물 화면의 조회(FR-TK-12, #330). */
+    QueryArtifactsUseCase artifacts() {
+        return artifacts;
     }
 
     /** 이전 대화 가져오기 — 창 활성화 때 오래된 기록을 다시 읽는다(FR-TK-09, #215). */
