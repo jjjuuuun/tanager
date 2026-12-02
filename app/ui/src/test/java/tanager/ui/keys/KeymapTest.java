@@ -22,6 +22,7 @@ import tanager.domain.layout.Orientation;
 class KeymapTest {
     private static final int ALT_SHIFT = ALT_DOWN_MASK | SHIFT_DOWN_MASK;
     private static final int CTRL_SHIFT = CTRL_DOWN_MASK | SHIFT_DOWN_MASK;
+    private static final int CTRL_ALT = CTRL_DOWN_MASK | ALT_DOWN_MASK;
 
     static Stream<Arguments> table() {
         return Stream.of(
@@ -30,18 +31,18 @@ class KeymapTest {
                 Arguments.of(KeyEvent.VK_ADD, ALT_SHIFT, new LayoutAction.Split(Orientation.ROW)),
                 Arguments.of(KeyEvent.VK_MINUS, ALT_SHIFT, new LayoutAction.Split(Orientation.COLUMN)),
                 Arguments.of(KeyEvent.VK_SUBTRACT, ALT_SHIFT, new LayoutAction.Split(Orientation.COLUMN)),
-                Arguments.of(KeyEvent.VK_LEFT, ALT_DOWN_MASK, new LayoutAction.Focus(Direction.LEFT)),
-                Arguments.of(KeyEvent.VK_RIGHT, ALT_DOWN_MASK, new LayoutAction.Focus(Direction.RIGHT)),
-                Arguments.of(KeyEvent.VK_UP, ALT_DOWN_MASK, new LayoutAction.Focus(Direction.UP)),
-                Arguments.of(KeyEvent.VK_DOWN, ALT_DOWN_MASK, new LayoutAction.Focus(Direction.DOWN)),
+                Arguments.of(KeyEvent.VK_LEFT, CTRL_ALT, new LayoutAction.Focus(Direction.LEFT)),
+                Arguments.of(KeyEvent.VK_RIGHT, CTRL_ALT, new LayoutAction.Focus(Direction.RIGHT)),
+                Arguments.of(KeyEvent.VK_UP, CTRL_ALT, new LayoutAction.Focus(Direction.UP)),
+                Arguments.of(KeyEvent.VK_DOWN, CTRL_ALT, new LayoutAction.Focus(Direction.DOWN)),
                 Arguments.of(KeyEvent.VK_LEFT, ALT_SHIFT, new LayoutAction.Resize(Direction.LEFT)),
                 Arguments.of(KeyEvent.VK_RIGHT, ALT_SHIFT, new LayoutAction.Resize(Direction.RIGHT)),
                 Arguments.of(KeyEvent.VK_UP, ALT_SHIFT, new LayoutAction.Resize(Direction.UP)),
                 Arguments.of(KeyEvent.VK_DOWN, ALT_SHIFT, new LayoutAction.Resize(Direction.DOWN)),
                 Arguments.of(KeyEvent.VK_Z, CTRL_SHIFT, new LayoutAction.Zoom()),
                 Arguments.of(KeyEvent.VK_W, CTRL_SHIFT, new LayoutAction.Close()),
-                Arguments.of(KeyEvent.VK_LEFT, CTRL_SHIFT, new LayoutAction.Swap(Direction.LEFT)),
-                Arguments.of(KeyEvent.VK_RIGHT, CTRL_SHIFT, new LayoutAction.Swap(Direction.RIGHT)));
+                Arguments.of(KeyEvent.VK_LEFT, CTRL_ALT | SHIFT_DOWN_MASK, new LayoutAction.Swap(Direction.LEFT)),
+                Arguments.of(KeyEvent.VK_RIGHT, CTRL_ALT | SHIFT_DOWN_MASK, new LayoutAction.Swap(Direction.RIGHT)));
     }
 
     @ParameterizedTest(name = "[{index}] {2}")
@@ -59,7 +60,7 @@ class KeymapTest {
     @DisplayName("마우스 버튼을 누른 채여도 키보드 수식키만 본다")
     void mouseButtonsIgnored() {
         // when
-        Optional<KeyAction> action = Keymap.defaults().actionFor(KeyEvent.VK_LEFT, ALT_DOWN_MASK | BUTTON1_DOWN_MASK);
+        Optional<KeyAction> action = Keymap.defaults().actionFor(KeyEvent.VK_LEFT, CTRL_ALT | BUTTON1_DOWN_MASK);
 
         // then
         assertThat(action).contains(new LayoutAction.Focus(Direction.LEFT));
@@ -80,14 +81,27 @@ class KeymapTest {
                 Arguments.of(KeyEvent.VK_W, CTRL_DOWN_MASK),
                 Arguments.of(KeyEvent.VK_UP, CTRL_SHIFT),
                 Arguments.of(KeyEvent.VK_DOWN, CTRL_SHIFT),
-                // AltGr(Windows 는 Ctrl+Alt 로 온다) — 다른 자판의 글자 입력이다
-                Arguments.of(KeyEvent.VK_LEFT, CTRL_DOWN_MASK | ALT_DOWN_MASK),
-                Arguments.of(KeyEvent.VK_EQUALS, CTRL_DOWN_MASK | ALT_DOWN_MASK | SHIFT_DOWN_MASK),
+                // #329: 셸 · Claude Code 가 쓰는 키 — 예전 기본 키
+                Arguments.of(KeyEvent.VK_LEFT, ALT_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_RIGHT, ALT_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_UP, ALT_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_DOWN, ALT_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_LEFT, CTRL_SHIFT),
+                Arguments.of(KeyEvent.VK_RIGHT, CTRL_SHIFT),
+                Arguments.of(KeyEvent.VK_EQUALS, CTRL_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_MINUS, CTRL_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_MINUS, CTRL_SHIFT),
+                Arguments.of(KeyEvent.VK_0, CTRL_DOWN_MASK),
+                // AltGr(Windows 는 Ctrl+Alt+AltGr 로 온다) — 다른 자판의 글자 입력이다
+                Arguments.of(KeyEvent.VK_0, CTRL_ALT | ALT_GRAPH_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_EQUALS, CTRL_ALT | ALT_GRAPH_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_LEFT, CTRL_ALT | ALT_GRAPH_DOWN_MASK),
+                Arguments.of(KeyEvent.VK_EQUALS, CTRL_ALT | SHIFT_DOWN_MASK),
                 Arguments.of(KeyEvent.VK_LEFT, ALT_GRAPH_DOWN_MASK),
                 Arguments.of(KeyEvent.VK_MINUS, ALT_GRAPH_DOWN_MASK | SHIFT_DOWN_MASK),
                 // 수식키가 더 붙으면 다른 키다
                 Arguments.of(KeyEvent.VK_Z, CTRL_SHIFT | ALT_DOWN_MASK),
-                Arguments.of(KeyEvent.VK_LEFT, ALT_DOWN_MASK | META_DOWN_MASK));
+                Arguments.of(KeyEvent.VK_LEFT, CTRL_ALT | META_DOWN_MASK));
     }
 
     @ParameterizedTest(name = "[{index}] key={0} mods={1}")
@@ -105,12 +119,12 @@ class KeymapTest {
         return Stream.of(
                 Arguments.of(new LayoutAction.Split(Orientation.ROW), "Alt+Shift+="),
                 Arguments.of(new LayoutAction.Split(Orientation.COLUMN), "Alt+Shift+-"),
-                Arguments.of(new LayoutAction.Focus(Direction.LEFT), "Alt+←"),
-                Arguments.of(new LayoutAction.Focus(Direction.UP), "Alt+↑"),
+                Arguments.of(new LayoutAction.Focus(Direction.LEFT), "Ctrl+Alt+←"),
+                Arguments.of(new LayoutAction.Focus(Direction.UP), "Ctrl+Alt+↑"),
                 Arguments.of(new LayoutAction.Resize(Direction.DOWN), "Alt+Shift+↓"),
                 Arguments.of(new LayoutAction.Zoom(), "Ctrl+Shift+Z"),
                 Arguments.of(new LayoutAction.Close(), "Ctrl+Shift+W"),
-                Arguments.of(new LayoutAction.Swap(Direction.RIGHT), "Ctrl+Shift+→"));
+                Arguments.of(new LayoutAction.Swap(Direction.RIGHT), "Ctrl+Alt+Shift+→"));
     }
 
     @ParameterizedTest(name = "[{index}] {1}")
@@ -169,29 +183,29 @@ class KeymapTest {
     }
 
     @Test
-    @DisplayName("열 번째 탭(tab.select10)에는 기본 키가 없다 — prefix 0 으로만 간다. Ctrl+0 은 글자 원래 크기다(#273)")
+    @DisplayName("열 번째 탭(tab.select10)에는 기본 키가 없다 — prefix 0 으로만 간다. Ctrl+0 은 셸로 간다(#329)")
     void noDefaultForTenth() {
         // then
-        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_0, CTRL_DOWN_MASK)).contains(new KeyAction.FontReset());
+        assertThat(Keymap.defaults().actionFor(KeyEvent.VK_0, CTRL_DOWN_MASK)).isEmpty();
         assertThat(Keymap.defaults().keyOf(new TabAction.Select(10))).isEmpty();
     }
 
     static Stream<Arguments> chromeKeys() {
         return Stream.of(
                 Arguments.of(KeyEvent.VK_O, CTRL_SHIFT, new KeyAction.OpenFolder(), "Ctrl+Shift+O"),
-                Arguments.of(KeyEvent.VK_EQUALS, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
-                Arguments.of(KeyEvent.VK_PLUS, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
-                Arguments.of(KeyEvent.VK_ADD, CTRL_DOWN_MASK, new KeyAction.FontBigger(), "Ctrl+="),
-                Arguments.of(KeyEvent.VK_MINUS, CTRL_DOWN_MASK, new KeyAction.FontSmaller(), "Ctrl+-"),
-                Arguments.of(KeyEvent.VK_SUBTRACT, CTRL_DOWN_MASK, new KeyAction.FontSmaller(), "Ctrl+-"),
-                Arguments.of(KeyEvent.VK_0, CTRL_DOWN_MASK, new KeyAction.FontReset(), "Ctrl+0"),
-                Arguments.of(KeyEvent.VK_NUMPAD0, CTRL_DOWN_MASK, new KeyAction.FontReset(), "Ctrl+0"),
+                Arguments.of(KeyEvent.VK_EQUALS, CTRL_ALT, new KeyAction.FontBigger(), "Ctrl+Alt+="),
+                Arguments.of(KeyEvent.VK_PLUS, CTRL_ALT, new KeyAction.FontBigger(), "Ctrl+Alt+="),
+                Arguments.of(KeyEvent.VK_ADD, CTRL_ALT, new KeyAction.FontBigger(), "Ctrl+Alt+="),
+                Arguments.of(KeyEvent.VK_MINUS, CTRL_ALT, new KeyAction.FontSmaller(), "Ctrl+Alt+-"),
+                Arguments.of(KeyEvent.VK_SUBTRACT, CTRL_ALT, new KeyAction.FontSmaller(), "Ctrl+Alt+-"),
+                Arguments.of(KeyEvent.VK_0, CTRL_ALT, new KeyAction.FontReset(), "Ctrl+Alt+0"),
+                Arguments.of(KeyEvent.VK_NUMPAD0, CTRL_ALT, new KeyAction.FontReset(), "Ctrl+Alt+0"),
                 Arguments.of(KeyEvent.VK_P, CTRL_SHIFT, new KeyAction.CommandPalette(), "Ctrl+Shift+P"));
     }
 
     @ParameterizedTest(name = "{3}")
     @MethodSource("chromeKeys")
-    @DisplayName("창 구성 A 의 키(#273, SDD §8.2): 폴더에서 열기 Ctrl+Shift+O · 글자 Ctrl+= / - / 0 · 명령 팔레트 Ctrl+Shift+P")
+    @DisplayName("창 구성 A 의 키(#273, SDD §8.2): 폴더에서 열기 Ctrl+Shift+O · 글자 Ctrl+Alt+= / - / 0 · 명령 팔레트 Ctrl+Shift+P")
     void chromeKeyBindings(int keyCode, int modifiers, KeyAction action, String label) {
         // then
         assertThat(Keymap.defaults().actionFor(keyCode, modifiers)).contains(action);

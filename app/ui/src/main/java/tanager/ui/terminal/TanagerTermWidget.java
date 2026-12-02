@@ -1,6 +1,11 @@
 package tanager.ui.terminal;
 
+import com.jediterm.terminal.TerminalDisplay;
+import com.jediterm.terminal.TerminalStarter;
 import com.jediterm.terminal.TextStyle;
+import com.jediterm.terminal.TtyBasedArrayDataStream;
+import com.jediterm.terminal.TtyConnector;
+import com.jediterm.terminal.model.JediTerminal;
 import com.jediterm.terminal.model.StyleState;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.terminal.ui.JediTermWidget;
@@ -12,6 +17,7 @@ import java.awt.Graphics2D;
 import java.awt.Shape;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
 import java.text.AttributedString;
 import java.util.Objects;
 import java.util.Optional;
@@ -25,6 +31,9 @@ import tanager.ui.measure.PaneMeter;
  *
  * <p>설정({@link TerminalSettings})이 바뀌면 다시 만들지 않고 따라간다(#185): 색은 다시 그리고, 글꼴은 칸 크기를 다시 재 달라졌으면 셸에
  * resize 를 한 번 보내고, 스크롤백은 넘치는 오래된 줄을 버린다. {@link #close()} 하면 설정에서 떨어진다.
+ *
+ * <p>안쪽 프로그램이 키 전달 방식(kitty 키보드 프로토콜 등)을 켜면 그 방식으로 키를 보낸다({@link KeyProtocolTracker} ·
+ * {@link ExtendedKeys}, #329). 상태는 위젯마다 따로라 세션을 다시 띄우면 꺼진 채 시작한다.
  *
  * <p>측정 모드(#222)이면 키({@code KEY_TYPED}) · 버퍼 변경 · 그림 끝을 {@link PaneMeter} 에 알린다. 꺼져 있으면 버퍼 고리를 달지 않는다.
  */
@@ -92,6 +101,63 @@ public final class TanagerTermWidget extends JediTermWidget {
         return new BundledBoldPanel((TerminalSettings) settingsProvider, terminalTextBuffer, styleState);
     }
 
+    // 상위 생성자 안에서 불린다. 화면은 createTerminalPanel 이 만든 패널이다
+    @Override
+    protected JediTerminal createTerminal(TerminalDisplay display, TerminalTextBuffer buffer, StyleState style) {
+        return new KeyProtocolTerminal((BundledBoldPanel) display, buffer, style);
+    }
+
+    @Override
+    protected TerminalStarter createTerminalStarter(JediTerminal terminal, TtyConnector connector) {
+        KeyProtocolTracker tracker = ((KeyProtocolTerminal) terminal).tracker;
+        return new TerminalStarter(
+                terminal,
+                connector,
+                new TrackedDataStream(connector, getTypeAheadManager()::onTerminalStateChanged, tracker),
+                getTypeAheadManager(),
+                getExecutorServiceManager());
+    }
+
+    /** 에뮬레이터가 한 글자씩 읽는 순간 키 전달 방식을 따라가게 한다. 묶어 읽는 일반 글자에는 시퀀스가 없다. */
+    private static final class TrackedDataStream extends TtyBasedArrayDataStream {
+        private final KeyProtocolTracker tracker;
+
+        TrackedDataStream(TtyConnector connector, Runnable beforeWait, KeyProtocolTracker tracker) {
+            super(connector, beforeWait);
+            this.tracker = tracker;
+        }
+
+        @Override
+        public char getChar() throws IOException {
+            char c = super.getChar();
+            tracker.accept(c);
+            return c;
+        }
+    }
+
+    /**
+     * 켜진 방식의 바이트를 먼저 쓰는 터미널. JediTerm 의 키 처리기는 단축키(복사 · 붙여넣기)를 먼저 보고 나서 이 표를 묻는다 — 여기서 답하면 그 뒤의
+     * 글자 이벤트도 JediTerm 이 삼킨다.
+     */
+    private static final class KeyProtocolTerminal extends JediTerminal {
+        private final BundledBoldPanel panel;
+        private final KeyProtocolTracker tracker = new KeyProtocolTracker(this::deviceStatusReport);
+
+        KeyProtocolTerminal(BundledBoldPanel panel, TerminalTextBuffer buffer, StyleState style) {
+            super(panel, buffer, style);
+            this.panel = panel;
+            panel.keys = tracker;
+        }
+
+        @Override
+        public byte[] getCodeForKey(int key, int modifiersEx) {
+            return panel.pressed
+                    .filter(press -> press.getKeyCode() == key)
+                    .flatMap(press -> ExtendedKeys.encode(tracker.protocol(), press))
+                    .orElseGet(() -> super.getCodeForKey(key, modifiersEx));
+        }
+    }
+
     /** 지금 컴포넌트 크기에 들어가는 열 · 행. 아직 배치되지 않아 크기가 없으면 비어 있다. */
     public Optional<TerminalSize> currentSize() {
         return Optional.ofNullable(getTerminalPanel().getTerminalSizeFromComponent())
@@ -122,6 +188,9 @@ public final class TanagerTermWidget extends JediTermWidget {
         // 커서 칸(0부터)과 줄(1부터) — JediTerm 의 커서는 private 이라 따로 기억한다
         private volatile int cursorColumn;
         private volatile int cursorLine;
+        // 지금 처리 중인 누름(EDT 전용). JediTerm 은 getCodeForKey 에 글자 · 숫자패드 여부를 넘기지 않는다
+        private Optional<KeyEvent> pressed = Optional.empty();
+        private KeyProtocolTracker keys;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
@@ -146,7 +215,20 @@ public final class TanagerTermWidget extends JediTermWidget {
             if (e.getID() == KeyEvent.KEY_TYPED) {
                 meter.keyTyped();
             }
-            super.processKeyEvent(e);
+            if (e.getID() != KeyEvent.KEY_PRESSED) {
+                super.processKeyEvent(e);
+                return;
+            }
+            // JediTerm 은 글자가 ' ' 인 Ctrl+누름을 표를 묻기 전에 NUL 로 보낸다
+            if (e.getKeyChar() == ' ' && ExtendedKeys.encode(keys.protocol(), e).isPresent()) {
+                e.setKeyChar(KeyEvent.CHAR_UNDEFINED);
+            }
+            pressed = Optional.of(e);
+            try {
+                super.processKeyEvent(e);
+            } finally {
+                pressed = Optional.empty();
+            }
         }
 
         @Override

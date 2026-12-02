@@ -110,6 +110,7 @@ public enum Msg {
     SETTINGS_WINDOW_KEY_NONE("settingsWindow.keyNone"),
     SETTINGS_WINDOW_KEY_TAKEN("settingsWindow.keyTaken"),
     SETTINGS_WINDOW_KEY_RESERVED("settingsWindow.keyReserved"),
+    SETTINGS_WINDOW_KEY_SHELL("settingsWindow.keyShell"),
     SETTINGS_WINDOW_KEY_PREFIX("settingsWindow.keyPrefix"),
     SETTINGS_WINDOW_RANGE("settingsWindow.range"),
     SETTINGS_WINDOW_BLANK("settingsWindow.blank"),

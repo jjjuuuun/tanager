@@ -101,9 +101,9 @@ class AppMenusTest {
                         "사이드바 좁게",
                         "상태줄 ✓",
                         "─",
-                        "글자 크게 Ctrl+=",
-                        "글자 작게 Ctrl+-",
-                        "원래 크기 Ctrl+0",
+                        "글자 크게 Ctrl+Alt+=",
+                        "글자 작게 Ctrl+Alt+-",
+                        "원래 크기 Ctrl+Alt+0",
                         "─",
                         "명령 팔레트 Ctrl+Shift+P");
     }

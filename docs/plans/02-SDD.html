@@ -503,16 +503,16 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 </ul></div>
 </div>
 <h3>8.2 키 바인딩 (기본값, Windows)</h3>
-<p>macOS 에서는 <kbd>Ctrl</kbd> 자리가 <kbd>Cmd</kbd> 로 바뀐다(<code>PlatformModule.defaultKeymap()</code>). prefix 모드는 기본 꺼짐이며 <code>keys.prefix</code>(예 <code>"ctrl B"</code>)를 적으면 켜진다(M6, #193). prefix 를 누르면 1.5초 동안 다음 키 하나를 아래 prefix 열로 해석하고 상태줄에 <code>PREFIX</code> 를 보인다. 화살표 · <kbd>Ctrl</kbd>+화살표는 누른 키로, <kbd>%</kbd> · <kbd>"</kbd> · <kbd>{</kbd> 같은 글자 키는 자판마다 키 코드가 달라 그 키가 만든 글자로 판정한다. 열에 없는 키 · <kbd>Esc</kbd> · 시간 초과는 취소이고 그 키는 셸로 가지 않는다(시간 초과 뒤에 누른 키는 간다). prefix 를 두 번 누르면 두 번째는 그대로 셸로 간다(tmux 관례, <kbd>Ctrl</kbd>+<kbd>B</kbd> → 0x02). prefix 키는 재정의와 같은 예약 키 규칙을 따르고 기본 · 재정의 키와 겹치면 알리고 prefix 모드를 끈다. 탭 · 명령 팔레트 열(<kbd>c</kbd> <kbd>n</kbd> <kbd>p</kbd> <kbd>0…9</kbd> · <kbd>:</kbd>)은 그 기능(#181 등)이 들어올 때 더한다.</p>
+<p>macOS 에서는 <kbd>Ctrl</kbd> 자리가 <kbd>Cmd</kbd> 로 바뀐다(<code>PlatformModule.defaultKeymap()</code>). prefix 모드는 기본 꺼짐이며 <code>keys.prefix</code>(예 <code>"ctrl shift A"</code>)를 적으면 켜진다(M6, #193). prefix 를 누르면 1.5초 동안 다음 키 하나를 아래 prefix 열로 해석하고 상태줄에 <code>PREFIX</code> 를 보인다. 화살표 · <kbd>Ctrl</kbd>+화살표는 누른 키로, <kbd>%</kbd> · <kbd>"</kbd> · <kbd>{</kbd> 같은 글자 키는 자판마다 키 코드가 달라 그 키가 만든 글자로 판정한다. 열에 없는 키 · <kbd>Esc</kbd> · 시간 초과는 취소이고 그 키는 셸로 가지 않는다(시간 초과 뒤에 누른 키는 간다). prefix 를 두 번 누르면 두 번째는 그대로 셸로 간다(tmux 관례, prefix 가 <kbd>Ctrl</kbd>+<kbd>B</kbd> 면 0x02). <kbd>Ctrl</kbd>+<kbd>B</kbd> 는 Claude Code 의 백그라운드 실행 키라 권하지 않는다 — 설정 창에서 고르면 알린다(#329). prefix 키는 재정의와 같은 예약 키 규칙을 따르고 기본 · 재정의 키와 겹치면 알리고 prefix 모드를 끈다. 탭 · 명령 팔레트 열(<kbd>c</kbd> <kbd>n</kbd> <kbd>p</kbd> <kbd>0…9</kbd> · <kbd>:</kbd>)은 그 기능(#181 등)이 들어올 때 더한다.</p>
 <div class="tbl-wrap"><table>
-<tr><th>동작</th><th>기본 키</th><th>prefix 모드 (Ctrl+B 다음)</th></tr>
+<tr><th>동작</th><th>기본 키</th><th>prefix 모드 (prefix 다음)</th></tr>
 <tr><td>오른쪽으로 분할</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd></td><td><kbd>%</kbd></td></tr>
 <tr><td>아래로 분할</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>-</kbd></td><td><kbd>"</kbd></td></tr>
-<tr><td>포커스 이동</td><td><kbd>Alt</kbd>+<kbd>←↑→↓</kbd></td><td><kbd>←↑→↓</kbd></td></tr>
+<tr><td>포커스 이동</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←↑→↓</kbd></td><td><kbd>←↑→↓</kbd></td></tr>
 <tr><td>크기 조절 (5%)</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←↑→↓</kbd></td><td><kbd>Ctrl</kbd>+<kbd>←↑→↓</kbd></td></tr>
 <tr><td>줌 토글</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td><td><kbd>z</kbd></td></tr>
 <tr><td>창 닫기</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td><td><kbd>x</kbd></td></tr>
-<tr><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd></td><td><kbd>{</kbd> <kbd>}</kbd></td></tr>
+<tr><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd></td><td><kbd>{</kbd> <kbd>}</kbd></td></tr>
 <tr><td>새 탭 / 탭 전환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>Tab</kbd>, <kbd>Ctrl</kbd>+<kbd>1…9</kbd></td><td><kbd>c</kbd> / <kbd>n</kbd> <kbd>p</kbd> <kbd>0…9</kbd></td></tr>
 <tr><td>새 창 (프로파일 선택)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>—</td></tr>
 <tr><td>사이드바에 작업 폴더 / 도구함 보이기(보이는 화면이면 접기, ADR-0006 개정 #287)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd></td><td>—</td></tr>
@@ -520,21 +520,29 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>명령 팔레트 (찾기 상자를 <code>&gt;</code> 를 넣은 채 연다, #275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td><td><kbd>:</kbd></td></tr>
 <tr><td>폴더에서 열기… (가운데 찾기 상자로 가서 고른 폴더를 연다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> ✱</td><td>—</td></tr>
 <tr><td>설정 창 (#274 — 이미 열려 있으면 앞으로. config.json 열기는 <code>settings.openJson</code> — 기본 키 없음, 화면에는 없다 #302)</td><td><kbd>Ctrl</kbd>+<kbd>,</kbd></td><td>—</td></tr>
-<tr><td>터미널 글자 크게 / 작게 / 원래 크기 (임시 배율 — 설정의 <code>terminal.size</code> 는 바꾸지 않는다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd></td><td>—</td></tr>
+<tr><td>터미널 글자 크게 / 작게 / 원래 크기 (임시 배율 — 설정의 <code>terminal.size</code> 는 바꾸지 않는다, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd></td><td>—</td></tr>
 </table></div>
-<p class="small muted">셸·에디터가 쓰는 키(<kbd>Ctrl</kbd>+<kbd>C</kbd>, <kbd>Ctrl</kbd>+<kbd>R</kbd> 등)는 기본 바인딩에 쓰지 않는다. 설정에서 바꿀 때 충돌을 검사한다(FR-CFG-01).</p>
+<p class="small muted"><b>Tanager 키는 셸 키를 가리지 않는다</b>(#329, ADR-0024). 셸 · 에디터 · Claude Code 가 쓰는 키(<kbd>Ctrl</kbd>+글자, <kbd>Alt</kbd>+글자, <kbd>Alt</kbd>+<kbd>←→↑↓</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd> 등)는 기본 바인딩에 쓰지 않는다. 예외는 탭 고르기 <kbd>Ctrl</kbd>+<kbd>1…9</kbd> 다(사용자 결정 2026-12-02). 설정에서 바꿀 때 충돌을 검사한다(FR-CFG-01). 포커스 · 교환 · 글자 크기의 옛 기본 키(<kbd>Alt</kbd>+<kbd>←↑→↓</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> · <kbd>Ctrl</kbd>+<kbd>=</kbd>/<kbd>-</kbd>/<kbd>0</kbd>)는 v1.2.0 에서 옮겼고, 사용자가 직접 지정한 키는 그대로 듣는다.</p>
 <p class="small muted">✱ 시안(ADR-0006 개정 창 구성 A)의 <kbd>Ctrl</kbd>+<kbd>O</kbd> 는 nano 의 저장(Write Out) · readline 의 <code>operate-and-get-next</code> 와 겹쳐 위 원칙과 부딪힌다. 그래서 기본 키는 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> 다(#277 리뷰 결정, #273). <kbd>Ctrl</kbd>+<kbd>O</kbd> 는 셸에 남긴다.</p>
 <p class="small muted">메뉴 막대(창 구성 A, #273): <kbd>Alt</kbd> 를 다른 키 없이 눌렀다 떼면 메뉴 막대에 포커스가 가고, 밑줄 글자 <kbd>F</kbd> 파일 · <kbd>E</kbd> 편집 · <kbd>V</kbd> 보기 · <kbd>T</kbd> 터미널 · <kbd>H</kbd> 도움말로 연다. <kbd>Alt</kbd>+<kbd>F</kbd> 처럼 <kbd>Alt</kbd> 와 함께 누른 키는 메뉴를 열지 않고 셸로 간다(readline 의 <kbd>Alt</kbd>+<kbd>F</kbd> · <kbd>B</kbd> 단어 이동).</p>
-<p class="small muted">레이아웃 키는 메인 창이 터미널보다 먼저 가로챈다(#148). 그래서 셸이 같은 키를 써도(readline 의 <kbd>Alt</kbd>+<kbd>←</kbd>/<kbd>→</kbd> 단어 이동 등) <b>레이아웃 키가 우선</b>하고 셸에는 가지 않는다. 가로챈 키가 만드는 글자도 셸로 보내지 않는다. 수식키는 정확히 같아야 한다 — AltGr(Windows 는 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>)로 치는 글자는 셸로 간다. 키 목록은 상태줄 왼쪽 툴팁에 보인다.</p>
+<p class="small muted">레이아웃 키는 메인 창이 터미널보다 먼저 가로챈다(#148). 그래서 사용자가 셸이 쓰는 키를 지정하면 <b>레이아웃 키가 우선</b>하고 셸에는 가지 않는다. 가로챈 키가 만드는 글자도 셸로 보내지 않는다. 수식키는 정확히 같아야 한다 — AltGr(AWT 는 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>AltGr</kbd> 로 알린다)로 치는 글자는 셸로 간다. 왼쪽 <kbd>Ctrl</kbd>+<kbd>Alt</kbd> 로 글자를 치는 자판(독일어 <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd> = <code>}</code>)에서도 그 키의 원래 글자가 아닌 글자가 나오면 단축키보다 글자가 먼저다(<code>KeyChars</code>, #329). 키 목록은 상태줄 왼쪽 툴팁에 보인다.</p>
+<h4>셸로 가는 키 (#329, ADR-0024)</h4>
+<p>Tanager 는 키를 다른 키로 바꾸지 않고 표준 터미널과 같은 바이트로 보낸다. 안쪽 프로그램이 방식을 켜면 그 방식을 따르고, 켜지 않은 프로그램에는 예전(xterm) 바이트를 보낸다. Claude Code 단축키마다 나가는 바이트는 <code>ClaudeCodeKeysTest</code> 가 검사한다.</p>
+<ul class="small">
+<li><b>kitty 키보드 프로토콜</b>(<code>KeyProtocolTracker</code> · <code>ExtendedKeys</code>): <code>CSI ? u</code> 에 답하고 <code>CSI &gt; flags u</code> · <code>CSI &lt; n u</code> · <code>CSI = flags ; mode u</code> 를 따른다. 구현한 플래그는 <b>1(disambiguate)뿐</b>이라 나머지 비트는 받지도 답하지도 않는다. Claude Code 는 답을 받은 터미널에서만 켠다 — 그러면 <kbd>Shift</kbd>+<kbd>Enter</kbd> 가 <code>CSI 13;2u</code> 로 간다. ConPTY(OpenConsole 1.24)는 이 요청과 키를 WSL · Windows 프로그램 양쪽에 그대로 넘긴다(<code>Pty4jKeyProtocolWindowsTest</code> · <code>Pty4jLauncherWslTest</code>).</li>
+<li><b>꺼지는 때</b>: 프로그램이 끌 때, 터미널 초기화(RIS · DECSTR), 셸 프롬프트의 cwd 알림(OSC 7 · OSC 9;9 — 끄지 않고 죽은 프로그램 뒤), 대체 화면을 나올 때(화면마다 따로 쌓는다), 세션을 다시 띄울 때(위젯이 새로 생긴다).</li>
+<li><b>win32-input-mode</b>: ConPTY 가 <code>CSI ? 9001 h</code> 로 켠다. VT 로는 Shift 가 사라지는 <kbd>Shift</kbd>+<kbd>Enter</kbd> 하나만 이 형식으로 보낸다(PSReadLine 의 줄 추가). 나머지 키는 VT 로 보내도 ConPTY 가 같은 키 이벤트로 만든다.</li>
+<li><b>하지 않는 것</b>: kitty 플래그 2 · 4 · 8 · 16, xterm modifyOtherKeys(<code>CSI &gt; 4 ; n m</code> — 무시하고 답하지 않는다), 다른 터미널 이름을 흉내 내는 환경 변수.</li>
+</ul>
 <h4>동작 id 와 재정의 (FR-CFG-01, #183)</h4>
 <p>config.json 의 <code>keys.bindings</code> 는 아래 동작 id → 키 원문(<code>KeyStroke.getKeyStroke</code> 형식, 예 <code>"alt shift EQUALS"</code> · <code>"ctrl shift D"</code>. 대소문자는 가리지 않는다)이다. id 는 바꾸지 않는다 — 바꾸면 사용자의 설정이 깨진다. 탭 동작 <code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code> · <code>tab.select1…10</code> 은 탭 막대(#181)가 더한다. 창 구성 A(#273)의 동작 id 는 아래 표 끝에 있다.</p>
 <div class="tbl-wrap"><table>
 <tr><th>동작 id</th><th>동작</th><th>기본 키</th></tr>
 <tr><td><code>pane.splitRight</code> · <code>pane.splitDown</code></td><td>오른쪽 · 아래로 분할</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>=</kbd> · <kbd>-</kbd></td></tr>
-<tr><td><code>pane.focusLeft</code> · <code>Right</code> · <code>Up</code> · <code>Down</code></td><td>포커스 이동</td><td><kbd>Alt</kbd>+<kbd>←→↑↓</kbd></td></tr>
+<tr><td><code>pane.focusLeft</code> · <code>Right</code> · <code>Up</code> · <code>Down</code></td><td>포커스 이동</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←→↑↓</kbd></td></tr>
 <tr><td><code>pane.resizeLeft</code> · <code>Right</code> · <code>Up</code> · <code>Down</code></td><td>크기 조절 (5%)</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→↑↓</kbd></td></tr>
 <tr><td><code>pane.zoom</code> · <code>pane.close</code></td><td>줌 토글 · 창 닫기</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>W</kbd></td></tr>
-<tr><td><code>pane.swapLeft</code> · <code>pane.swapRight</code> (<code>pane.swapUp</code> · <code>pane.swapDown</code>)</td><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (위아래는 기본 키 없음, 메뉴 전용)</td></tr>
+<tr><td><code>pane.swapLeft</code> · <code>pane.swapRight</code> (<code>pane.swapUp</code> · <code>pane.swapDown</code>)</td><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (위아래는 기본 키 없음, 메뉴 전용)</td></tr>
 <tr><td><code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code></td><td>새 탭 · 다음 · 이전 탭(#181)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td></tr>
 <tr><td><code>tab.select1</code> … <code>tab.select9</code> · <code>tab.select10</code></td><td>번호로 탭 고르기(#181). 10 번째 탭은 기본 키가 없고 prefix 모드의 <kbd>0</kbd> 이 부른다</td><td><kbd>Ctrl</kbd>+<kbd>1…9</kbd> · —(prefix <kbd>0</kbd>)</td></tr>
 <tr><td><code>sidebar.toggle</code> · <code>tree.search</code></td><td>사이드바에 작업 폴더 보이기 · 접기(#287) · 폴더 찾기(제목 표시줄 가운데 찾기 상자로 포커스. id 는 그대로)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> · <kbd>F</kbd></td></tr>
@@ -543,7 +551,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td><code>settings.openJson</code></td><td>설정 파일(config.json)을 OS 기본 편집기로 열기 — 예전 <code>settings.open</code> 의 동작(#274). <b>화면에서는 뺐다</b>(사용자 의견 2026-12-01, #302 — 설정 창에서 전부 바꿀 수 있다): 메뉴 · 명령 팔레트 · 설정 창 · 키 섹션에 없다. id 는 남아 사용자가 JSON 으로 정해 둔 키는 그대로 듣는다</td><td>없음</td></tr>
 <tr><td><code>shell.choose</code></td><td>셸 고르기 팝업(#270): 새 탭에 · 오른쪽에 · 아래에 ▸ 셸, 다른 셸로 다시 열기 ▸, 기본 셸로 지정 ▸. 대상은 포커스 창이다. 창 머리줄 우클릭 메뉴에도 같은 항목이 있다</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd></td></tr>
 <tr><td><code>folder.open</code></td><td>폴더에서 열기 — 가운데 찾기 상자로 간다(#273)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td></tr>
-<tr><td><code>font.bigger</code> · <code>font.smaller</code> · <code>font.reset</code></td><td>터미널 글자 1pt 크게 · 작게 · 원래 크기(임시 배율, 설정의 <code>terminal.size</code> 는 그대로, 8~32pt 안, #273)</td><td><kbd>Ctrl</kbd>+<kbd>=</kbd> · <kbd>Ctrl</kbd>+<kbd>-</kbd> · <kbd>Ctrl</kbd>+<kbd>0</kbd></td></tr>
+<tr><td><code>font.bigger</code> · <code>font.smaller</code> · <code>font.reset</code></td><td>터미널 글자 1pt 크게 · 작게 · 원래 크기(임시 배율, 설정의 <code>terminal.size</code> 는 그대로, 8~32pt 안, #273)</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>=</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>-</kbd> · <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd></td></tr>
 <tr><td><code>palette.open</code></td><td>명령 팔레트 — 가운데 찾기 상자를 <code>&gt;</code> 로 연다. 상자 아래 목록에서 메뉴의 모든 명령을 이름으로 찾아 실행(#275)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></td></tr>
 <tr><td><code>statusBar.toggle</code></td><td>상태줄 보이기 · 숨기기(보기 메뉴, 저장하지 않음, #273)</td><td>없음</td></tr>
 </table></div>
@@ -551,6 +559,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <li><b>재정의가 기본값을 이긴다.</b> 다른 동작의 기본 키를 가져가면 그 동작은 키가 없어지고 <code>Unbound</code> 로 알린다. 그래서 두 동작의 키를 맞바꿀 수 있다(경고 없음).</li>
 <li>재정의끼리 같은 키면 모두 버리고 기본값으로 되돌린 뒤 다시 검사한다(<code>Conflict</code>).</li>
 <li><b>예약 키</b>(<code>Reserved</code>, 그 동작은 기본값): 수식키가 없거나 <kbd>Shift</kbd> 뿐인 키(글자 · <kbd>Tab</kbd> · <kbd>Enter</kbd> · <kbd>Esc</kbd> · 방향키 등, 기능 키 <kbd>F1</kbd>~<kbd>F24</kbd> 는 허용), <kbd>Ctrl</kbd>+<kbd>C</kbd> · <kbd>D</kbd> · <kbd>Z</kbd> · <kbd>R</kbd> · <kbd>L</kbd> · <kbd>A</kbd> · <kbd>E</kbd> · <kbd>W</kbd> · <kbd>U</kbd> · <kbd>K</kbd>, 터미널의 복사 · 붙여넣기 · 스크롤 키(<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> · <kbd>V</kbd> · <kbd>PgUp</kbd> · <kbd>PgDn</kbd> · <kbd>↑</kbd> · <kbd>↓</kbd>, <kbd>Ctrl</kbd>+<kbd>Insert</kbd>).</li>
+<li><b>셸 · Claude Code 키</b>(<code>ReservedKeys.shellKey</code>, #329): <kbd>Ctrl</kbd>+글자 · <kbd>Alt</kbd>+글자, <kbd>Ctrl</kbd> · <kbd>Alt</kbd> 와 편집 키(화살표 · <kbd>Home</kbd> · <kbd>End</kbd> · <kbd>Enter</kbd> · <kbd>Backspace</kbd> · <kbd>Delete</kbd>), <kbd>Ctrl</kbd>+<kbd>Space</kbd> · <kbd>[</kbd> · <kbd>\</kbd> · <kbd>]</kbd> · <kbd>-</kbd>, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> · <kbd>Home</kbd> · <kbd>End</kbd> · <kbd>Enter</kbd> · <kbd>-</kbd>. 쓸 수 있고, 설정 창에서 고르면 그 칸에 알린다(prefix 칸도). config.json 에 적어 둔 것은 시작할 때마다 알리지 않는다.</li>
 <li><kbd>Ctrl</kbd>+<kbd>Alt</kbd>(AltGr) 조합은 적용하되 AltGr 로 치는 글자와 겹칠 수 있다고 경고만 한다(<code>AltGraph</code>). 읽지 못한 원문은 <code>Unparseable</code>(기본값), 모르는 id 는 <code>UnknownAction</code>(무시).</li>
 <li>문제는 상태줄 알림 한 줄씩 보인다. 키 도움말(상태줄 왼쪽 툴팁)과 버튼 · 메뉴 툴팁은 실제로 쓰는 키를 보인다. 설정을 저장하면(<code>SettingsChanged</code>) 다시 시작하지 않고 바로 바뀐다.</li>
 </ul>
@@ -565,7 +574,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td>다른 탭으로 옮기기</td><td>머리줄을 끌어 탭 위에 놓기 · 우클릭 ▸ 새 탭으로 옮기기</td><td>명령 팔레트</td></tr>
 <tr><td>줌</td><td>머리줄 □ · 머리줄 더블클릭</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd></td></tr>
 <tr><td>닫기</td><td>머리줄 × · 우클릭 ▸ 닫기</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>W</kbd></td></tr>
-<tr><td>포커스</td><td>창 클릭</td><td><kbd>Alt</kbd>+<kbd>←↑→↓</kbd></td></tr>
+<tr><td>포커스</td><td>창 클릭</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>←↑→↓</kbd></td></tr>
 <tr><td>폴더를 새 창으로</td><td>사이드바 폴더를 창 가장자리에 끌어다 놓기(가운데 = 새 탭) · 더블클릭</td><td>사이드바에서 <kbd>Enter</kbd></td></tr>
 <tr><td>탭</td><td>+ 버튼 · 가운데 클릭 닫기 · 더블클릭 이름 · 드래그 순서</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> 등</td></tr>
 </table></div>
@@ -899,6 +908,7 @@ function global:prompt {
 <li><code>docs/adr/0021-startup-aot-cache.md</code> — 시작 시간: 빌드 때 AOT 캐시 · 설치 뒤 jar 시각 되돌리기(#221)</li>
 <li><code>docs/adr/0022-v1-code-signing-unsigned.md</code> — v1.0 코드 서명: 서명 없이 배포 · SmartScreen 안내 · SHA-256 체크섬(#224)</li>
 <li><code>docs/adr/0023-app-logo-y6-and-icons.md</code> — 앱 로고 Y6: 원본 SVG(<code>docs/brand/</code>) · 작은 판 · 빌드 때 Java2D 로 만드는 <code>.ico</code> · 창 아이콘(#114)</li>
+<li><code>docs/adr/0024-standard-terminal-keys.md</code> — 키는 표준 터미널처럼: kitty 키보드 프로토콜(disambiguate) · 셸 키를 가리지 않는 기본 키(#329)</li>
 <li>그 밖의 결정은 <code>docs/adr/</code> 목록을 본다. 예정: 저장 형식과 마이그레이션</li>
 </ul>
 </section>

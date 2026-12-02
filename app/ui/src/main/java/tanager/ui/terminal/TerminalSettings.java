@@ -31,7 +31,7 @@ import tanager.ui.theme.JediTermColors;
  * Tanager 터미널 설정(ADR-0011): 번들 D2Coding 14pt · 줄 간격 1.2 · 그레이스케일 AA · 테마 팔레트. type-ahead 는 ConPTY 의 다시
  * 그리기와 다투어 끄고, 종 소리도 끈다.
  *
- * <p>단축키는 Windows Terminal 기본값을 따르고 셸이 쓰는 키(Ctrl+C · Ctrl+V · Ctrl+L · Ctrl+F · Ctrl+↑/↓ · Shift+PgUp/PgDn)는
+ * <p>단축키는 Windows Terminal 기본값을 따르고 셸 · Claude Code 가 쓰는 키(Ctrl+C · Ctrl+V · Ctrl+L · Ctrl+F · Ctrl+↑/↓ · Shift+PgUp/PgDn · Shift+Enter · Alt+글자 …, #329)는
  * 가로채지 않는다: 복사 Ctrl+Shift+C · Ctrl+Insert, 붙여넣기 Ctrl+Shift+V · Shift+Insert, 찾기 Ctrl+Shift+F, 한 쪽 스크롤
  * Ctrl+Shift+PgUp/PgDn, 한 줄 스크롤 Ctrl+Shift+↑/↓, 화면 지우기 · 모두 선택은 단축키 없음(메뉴로만). macOS 단축키는 macOS
  * 지원 때 정한다.
