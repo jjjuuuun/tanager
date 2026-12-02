@@ -254,6 +254,13 @@ final class FieldRow implements FieldEditor.Sink {
     }
 
     @Override
+    public void reject(String message) {
+        invalid = true;
+        warn(message);
+        edit.accept(Map.of());
+    }
+
+    @Override
     public void warn(String message) {
         warningMessage = message;
         warning.setText(message);

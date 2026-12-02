@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -36,9 +37,12 @@ import tanager.application.port.in.SettingsRegistry.SectionMatch;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.ConfigWarning;
+import tanager.application.port.out.ExecutableProblem;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsSection;
+import tanager.application.port.out.ShellExecutable;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalScheme;
 import tanager.domain.session.ShellProfile;
 import tanager.ui.i18n.Msg;
@@ -103,6 +107,12 @@ public final class SettingsPanel {
         /** 폴더를 고른다. */
         Optional<Path> chooseFolder(Component parent);
 
+        /** 이름이 {@code fileName} 인 파일을 고른다. */
+        Optional<Path> chooseFile(Component parent, String fileName);
+
+        /** {@code path} 를 그 셸로 쓸 수 있는지 백그라운드에서 보고, 쓸 수 없을 때만 EDT 에서 이유를 준다(#328). */
+        void checkExecutable(ShellTool tool, String path, Consumer<ExecutableProblem> rejected);
+
         /** 시작할 때만 읽는 키(화면 언어, #302)면 이번 실행이 시작할 때의 값. 다르면 그 행에 "다시 시작하면 적용됩니다". */
         Optional<JsonValue> startValue(ConfigPath key);
     }
@@ -134,6 +144,7 @@ public final class SettingsPanel {
     private Optional<String> note = Optional.empty();
     private boolean savedShown;
     private List<ShellProfile> shells = List.of();
+    private List<ShellExecutable> executables = List.of();
     private List<TerminalScheme> schemes = List.of();
     private List<SectionMatch> matches = List.of();
     private Optional<SectionMatch> shown = Optional.empty();
@@ -227,6 +238,12 @@ public final class SettingsPanel {
         refresh();
     }
 
+    /** 셸마다 지금 연결된 실행 파일(#328). */
+    public void executablesChanged(List<ShellExecutable> found) {
+        this.executables = List.copyOf(found);
+        refresh();
+    }
+
     /** 사용자 구성표 목록(카드). */
     public void schemesChanged(List<TerminalScheme> found) {
         this.schemes = List.copyOf(found);
@@ -264,6 +281,14 @@ public final class SettingsPanel {
         closeAfterSave = false;
         failure = Optional.of(Msg.SETTINGS_WINDOW_SAVE_FAILED.text(message));
         renderFooter();
+    }
+
+    /** 쓰기 전 검사에 걸려 아무것도 쓰지 않았다(없는 셸 실행 파일, #328) — 그 칸에 알리고 변경을 남긴다. 창은 닫지 않는다. */
+    public void rejected(Map<ConfigPath, String> reasons) {
+        failed(String.join(" · ", reasons.values()));
+        for (FieldRow row : rows.values()) {
+            Optional.ofNullable(reasons.get(row.field().key())).ifPresent(row::reject);
+        }
     }
 
     /** 아래 줄에 한 줄 알린다(구성표 가져오기 결과 등). */
@@ -653,6 +678,13 @@ public final class SettingsPanel {
         row.submit(row.field().key(), Optional.of(value));
     }
 
+    ShellExecutableEditor executable(String key) {
+        if (!(row(key).editor() instanceof ShellExecutableEditor editor)) {
+            throw new IllegalArgumentException("셸 실행 파일 항목이 아니다: " + key);
+        }
+        return editor;
+    }
+
     void pressKey(String key, Key pressed) {
         if (!(row(key).editor() instanceof FieldEditors.KeyEditor editor)) {
             throw new IllegalArgumentException("키 항목이 아니다: " + key);
@@ -673,6 +705,26 @@ public final class SettingsPanel {
     }
 
     private final class PanelContext implements FieldEditors.Context {
+        @Override
+        public Optional<Path> chooseFile(Component parent, String fileName) {
+            return host.chooseFile(parent, fileName);
+        }
+
+        @Override
+        public Optional<ShellExecutable> executable(ShellTool tool) {
+            for (ShellExecutable executable : executables) {
+                if (executable.tool() == tool) {
+                    return Optional.of(executable);
+                }
+            }
+            return Optional.empty();
+        }
+
+        @Override
+        public void checkExecutable(ShellTool tool, String path, Consumer<ExecutableProblem> rejected) {
+            host.checkExecutable(tool, path, rejected);
+        }
+
         @Override
         public SettingsText text() {
             return text;

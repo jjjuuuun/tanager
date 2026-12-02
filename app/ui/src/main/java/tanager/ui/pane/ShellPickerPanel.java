@@ -137,6 +137,7 @@ final class ShellPickerPanel extends JPanel {
     private JComponent row(int index, PickerView.Row content) {
         RowPanel row = new RowPanel(content.selected());
         row.setName("picker-row-" + index);
+        row.setToolTipText(content.tip());
         JLabel key = new JLabel(content.key());
         key.setPreferredSize(new Dimension(KEY_WIDTH, ROW_HEIGHT));
         Themed.foreground(key, content.selected() ? ColorToken.ACCENT : ColorToken.MUTED);

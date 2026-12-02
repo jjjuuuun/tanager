@@ -6,18 +6,26 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.out.AppConfig;
+import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.FakePlatformModule;
+import tanager.application.port.out.InMemoryConfigRepository;
+import tanager.application.port.out.LoadedConfig;
+import tanager.application.port.out.ShellTool;
+import tanager.application.port.out.ShellsConfig;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
 import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
+import tanager.domain.shared.Result;
 
 class ProfileCatalogTest {
     private static final ShellProfile CMD = new ShellProfile(
@@ -144,5 +152,56 @@ class ProfileCatalogTest {
     private static boolean isParked(Thread thread) {
         Thread.State state = thread.getState();
         return state == Thread.State.WAITING || state == Thread.State.BLOCKED;
+    }
+
+    private static InMemoryConfigRepository configWith(Map<ShellTool, String> executables) {
+        InMemoryConfigRepository config = new InMemoryConfigRepository();
+        choose(config, executables);
+        return config;
+    }
+
+    private static void choose(InMemoryConfigRepository config, Map<ShellTool, String> executables) {
+        config.willLoad(
+                Result.ok(new LoadedConfig(AppConfig.defaults().withShells(new ShellsConfig(executables)), List.of())));
+    }
+
+    @Test
+    @DisplayName("설정의 셸 실행 파일 위치로 탐지하고, 위치가 바뀌었을 때만 다음 list 가 다시 탐지한다(#328)")
+    void detectsAgainWhenExecutablesChange() {
+        // given
+        FakePlatformModule platform = new FakePlatformModule(List.of(CMD));
+        Map<ShellTool, String> first = Map.of(ShellTool.CMD, "D:\\a\\cmd.exe");
+        Map<ShellTool, String> second = Map.of(ShellTool.CMD, "D:\\b\\cmd.exe");
+        InMemoryConfigRepository config = configWith(first);
+        ProfileCatalog catalog = new ProfileCatalog(platform, config);
+
+        // when
+        catalog.list();
+        catalog.list();
+        choose(config, second);
+        catalog.list();
+        catalog.list();
+
+        // then
+        assertThat(platform.chosenExecutables()).containsExactly(first, second);
+    }
+
+    @Test
+    @DisplayName("설정을 읽지 못하면 마지막 탐지를 그대로 쓰고, 처음부터 읽지 못하면 자동으로 찾는다(#328)")
+    void keepsDetectionWhenConfigIsUnreadable() {
+        // given
+        FakePlatformModule platform = new FakePlatformModule(List.of(CMD));
+        Map<ShellTool, String> chosen = Map.of(ShellTool.CMD, "D:\\a\\cmd.exe");
+        InMemoryConfigRepository config = configWith(chosen);
+        ProfileCatalog catalog = new ProfileCatalog(platform, config);
+        catalog.list();
+
+        // when
+        config.willLoad(Result.err(new ConfigError.Unreadable("깨짐")));
+        catalog.list();
+        new ProfileCatalog(platform, config).list();
+
+        // then
+        assertThat(platform.chosenExecutables()).containsExactly(chosen, Map.of());
     }
 }

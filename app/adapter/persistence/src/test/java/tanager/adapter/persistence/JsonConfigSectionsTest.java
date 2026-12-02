@@ -18,15 +18,19 @@ import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.out.AnimationMode;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.AppearanceConfig;
+import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.ConfigWarning.IgnoredReason;
 import tanager.application.port.out.HistoryConfig;
+import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.MonitorConfig;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.ProfileSettings;
+import tanager.application.port.out.ShellTool;
+import tanager.application.port.out.ShellsConfig;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.ToolkitConfig;
@@ -574,5 +578,53 @@ class JsonConfigSectionsTest {
         // then
         assertThat(result.error().orElseThrow())
                 .isInstanceOf(tanager.application.port.out.ConfigError.WriteFailed.class);
+    }
+
+    @Test
+    @DisplayName("shells.executables 는 아는 셸의 경로만 읽고, 모르는 셸 · 글자가 아닌 값은 그것만 빼고 경고한다(#328)")
+    void readsShellExecutables() throws IOException {
+        // given
+        write("""
+                { "schemaVersion": 1,
+                  "shells": { "executables": {
+                    "gitBash": "D:\\\\Git\\\\bin\\\\bash.exe", "fish": "D:\\\\fish.exe", "cmd": 3 } } }
+                """);
+
+        // when
+        LoadedConfig loaded = new JsonConfigRepository(file()).load().value().orElseThrow();
+
+        // then
+        assertThat(loaded.config().shells())
+                .isEqualTo(new ShellsConfig(Map.of(ShellTool.GIT_BASH, "D:\\Git\\bin\\bash.exe")));
+        assertThat(loaded.warnings())
+                .containsExactly(
+                        new ConfigWarning.IgnoredValue(
+                                "shells.executables.fish", ConfigWarning.IgnoredReason.UNKNOWN_KEY),
+                        new ConfigWarning.IgnoredValue(
+                                "shells.executables.cmd", ConfigWarning.IgnoredReason.NOT_NON_EMPTY_STRING));
+    }
+
+    @Test
+    @DisplayName("설정 창이 쓴 shells.executables 를 다시 읽고, 값을 비우면 키가 사라진다 — schemaVersion 은 1 그대로다(#328)")
+    void writesShellExecutables() throws IOException {
+        // given
+        write("{ \"schemaVersion\": 1 }");
+        JsonConfigRepository repository = new JsonConfigRepository(file());
+        ConfigPath key = ShellTool.CMD.configPath();
+
+        // when
+        var written = repository.update(Map.of(key, Optional.of(new JsonValue.Text("D:\\x\\cmd.exe"))));
+
+        // then
+        assertThat(written.value().orElseThrow().config().shells().executables())
+                .containsExactly(Map.entry(ShellTool.CMD, "D:\\x\\cmd.exe"));
+        assertThat(lenientTree().get("schemaVersion").intValue()).isEqualTo(1);
+        assertThat(repository
+                        .update(Map.of(key, Optional.empty()))
+                        .value()
+                        .orElseThrow()
+                        .config()
+                        .shells())
+                .isEqualTo(ShellsConfig.defaults());
     }
 }

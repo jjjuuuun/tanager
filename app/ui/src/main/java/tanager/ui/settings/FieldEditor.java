@@ -25,6 +25,9 @@ interface FieldEditor {
         /** {@code key} 의 창 안 값을 바꾼다(비면 키를 지워 기본값으로). 행이 검사한 뒤 바꾸고, 저장할 때 쓴다(#310). */
         void submit(ConfigPath key, Optional<JsonValue> value);
 
+        /** 받은 값을 나중에 본 검사에서 쓸 수 없다고 알았다(파일이 없음 등) — 고칠 때까지 저장하지 않는다. */
+        void reject(String message);
+
         /** 쓰지 않고 칸에 알린다. */
         void warn(String message);
 

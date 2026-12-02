@@ -10,6 +10,7 @@ import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
+import tanager.application.port.out.ShellExecutable;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
@@ -233,6 +234,20 @@ public sealed interface AppEvent {
             @Override
             public String describe() {
                 return "이전 설정을 쓴다: " + error.describe();
+            }
+        }
+
+        /** 지정한 셸 실행 파일({@code executable.unusable()})을 쓸 수 없어 자동으로 찾은 파일을 쓴다(#328). */
+        record ExecutableSubstituted(ShellExecutable executable) implements SettingsProblem {
+            public ExecutableSubstituted {
+                Objects.requireNonNull(executable, "executable");
+            }
+
+            @Override
+            public String describe() {
+                return "지정한 " + executable.tool() + " 실행 파일을 쓸 수 없다: "
+                        + executable.unusable().orElse("") + " → "
+                        + executable.used().orElse("없음");
             }
         }
 

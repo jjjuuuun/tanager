@@ -27,6 +27,7 @@ public final class FakePlatformModule implements PlatformModule {
     private final AtomicInteger shellsCalls = new AtomicInteger();
     private final List<LaunchRequest> launchRequests = new ArrayList<>();
     private final List<Integration> launchIntegrations = new ArrayList<>();
+    private final List<Map<ShellTool, String>> chosenExecutables = new ArrayList<>();
     private Path appData = Path.of("fake-appdata", "Tanager");
     private ShellIntegration defaultIntegration = defaultIntegrationFor(appData);
     private Optional<ShellIntegration> customIntegration = Optional.empty();
@@ -133,6 +134,20 @@ public final class FakePlatformModule implements PlatformModule {
             }
         }
         return shells;
+    }
+
+    /** {@code shells()} 와 같다 — 받은 실행 파일 위치(#328)는 {@link #chosenExecutables} 로 기록만 한다. */
+    @Override
+    public List<ShellProfile> shells(Map<ShellTool, String> chosen) {
+        synchronized (this) {
+            chosenExecutables.add(Map.copyOf(chosen));
+        }
+        return shells();
+    }
+
+    /** {@code shells(chosen)} 호출마다 받은 실행 파일 위치(호출 순서, 불변 사본). */
+    public synchronized List<Map<ShellTool, String>> chosenExecutables() {
+        return List.copyOf(chosenExecutables);
     }
 
     @Override

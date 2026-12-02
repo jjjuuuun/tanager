@@ -88,6 +88,7 @@ public final class EmptyView {
                     ? Msg.TAB_SHELLS_DEFAULT.text(row.shell().name())
                     : row.shell().name();
             JButton button = new JButton(label);
+            button.setToolTipText(ShellTips.connected(row.shell()));
             button.setAlignmentX(Component.CENTER_ALIGNMENT);
             button.addActionListener(e -> open.accept(row.shell()));
             if (row.isDefault()) {
