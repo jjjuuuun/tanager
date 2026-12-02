@@ -177,6 +177,8 @@ class ToolkitViewTest {
     @DisplayName("형식 오류 경고의 줄 번호는 1 이상이다")
     void malformedLineIsPositive() {
         assertThatIllegalArgumentException().isThrownBy(() -> new ToolkitWarning.Malformed(SOURCE, OptionalInt.of(0)));
+        assertThat(new ToolkitWarning.Malformed(SOURCE, OptionalInt.empty()).problem())
+                .isEqualTo(ToolkitWarning.Malformed.Problem.JSON);
         assertThat(new ToolkitWarning.Malformed(SOURCE, OptionalInt.empty()).line())
                 .isEmpty();
     }

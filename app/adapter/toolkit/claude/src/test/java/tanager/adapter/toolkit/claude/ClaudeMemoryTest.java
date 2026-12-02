@@ -363,7 +363,7 @@ class ClaudeMemoryTest {
         // given
         write(
                 projectDir.resolve(".claude").resolve("rules").resolve("broken.md"),
-                "---\npaths: [\"unterminated\n---\n# Broken rule\n");
+                "---\npaths: \"unterminated\n---\n# Broken rule\n");
 
         // when
         ToolkitScan scan = scan();
