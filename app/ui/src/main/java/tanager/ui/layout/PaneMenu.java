@@ -14,6 +14,7 @@ import tanager.domain.layout.Rect;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.ui.i18n.Msg;
+import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.KeyHelp;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
@@ -170,15 +171,15 @@ public final class PaneMenu {
                 split,
                 ShellMenu.openWith(choices, keymap),
                 new Submenu(Msg.PANE_MENU_SWAP.text(), swaps),
-                toNewTab(tree.panes().size() > 1),
+                toNewTab(keymap, tree.panes().size() > 1),
                 ShellMenu.reopen(choices, shell),
                 ShellMenu.makeCurrentDefault(choices, shell),
                 act(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close(), true));
     }
 
-    private static Item toNewTab(boolean movable) {
+    private static Item toNewTab(Keymap keymap, boolean movable) {
         return new Item(
-                Msg.PANE_MENU_TO_NEW_TAB.text(),
+                KeyHelp.withKey(keymap, Msg.PANE_MENU_TO_NEW_TAB.text(), new KeyAction.PaneToNewTab()),
                 movable,
                 new Command.ToNewTab(),
                 movable ? Optional.empty() : Optional.of(Msg.PANE_SOLE_IN_TAB.text()));

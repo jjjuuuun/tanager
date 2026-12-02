@@ -554,6 +554,7 @@ sealed interface ToolkitError { record Unreachable() …; record Failed() … }
 <tr><td><code>pane.resizeLeft</code> · <code>Right</code> · <code>Up</code> · <code>Down</code></td><td>크기 조절 (5%)</td><td><kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→↑↓</kbd></td></tr>
 <tr><td><code>pane.zoom</code> · <code>pane.close</code></td><td>줌 토글 · 창 닫기</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> · <kbd>W</kbd></td></tr>
 <tr><td><code>pane.swapLeft</code> · <code>pane.swapRight</code> (<code>pane.swapUp</code> · <code>pane.swapDown</code>)</td><td>창 교환</td><td><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>←→</kbd> (위아래는 기본 키 없음, 메뉴 전용)</td></tr>
+<tr><td><code>pane.toNewTab</code></td><td>포커스 창을 맨 뒤의 새 탭으로(#332). 탭의 유일한 창이면 옮기지 않고 상태줄에 알린다</td><td>없음</td></tr>
 <tr><td><code>tab.new</code> · <code>tab.next</code> · <code>tab.prev</code></td><td>새 탭 · 다음 · 이전 탭(#181)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> · <kbd>Ctrl</kbd>+<kbd>Tab</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></td></tr>
 <tr><td><code>tab.select1</code> … <code>tab.select9</code> · <code>tab.select10</code></td><td>번호로 탭 고르기(#181). 10 번째 탭은 기본 키가 없고 prefix 모드의 <kbd>0</kbd> 이 부른다</td><td><kbd>Ctrl</kbd>+<kbd>1…9</kbd> · —(prefix <kbd>0</kbd>)</td></tr>
 <tr><td><code>sidebar.toggle</code> · <code>tree.search</code></td><td>사이드바에 작업 폴더 보이기 · 접기(#287) · 폴더 찾기(제목 표시줄 가운데 찾기 상자로 포커스. id 는 그대로)</td><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> · <kbd>F</kbd></td></tr>

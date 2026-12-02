@@ -101,6 +101,15 @@ class ActionIdsTest {
     }
 
     @Test
+    @DisplayName("이 창을 새 탭으로 id(#332): pane.toNewTab — 설정 › 키에서 고를 수 있게 동작 목록에 있다")
+    void paneToNewTabId() {
+        // then
+        assertThat(ActionIds.actionOf("pane.toNewTab")).contains(new KeyAction.PaneToNewTab());
+        assertThat(ActionIds.idOf(new KeyAction.PaneToNewTab())).isEqualTo("pane.toNewTab");
+        assertThat(ActionIds.all()).contains(new KeyAction.PaneToNewTab());
+    }
+
+    @Test
     @DisplayName("셸 골라 열기 id(#270): shell.choose")
     void chooseShellId() {
         // then

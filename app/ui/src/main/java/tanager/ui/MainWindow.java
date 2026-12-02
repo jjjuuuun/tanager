@@ -649,6 +649,7 @@ final class MainWindow {
             case KeyAction.FontReset reset -> settings.zoomReset();
             case KeyAction.CommandPalette palette -> openPalette();
             case KeyAction.ToggleStatusBar toggle -> toggleStatusBar();
+            case KeyAction.PaneToNewTab toNewTab -> focusedToNewTab();
         }
     }
 
@@ -788,13 +789,12 @@ final class MainWindow {
             case AppMenus.Command.KeySettings keySettings -> openSettingsSection("keys");
             case AppMenus.Command.SidebarWider wider -> sidebarSplit.wider();
             case AppMenus.Command.SidebarNarrower narrower -> sidebarSplit.narrower();
-            case AppMenus.Command.PaneToNewTab toNewTab -> focusedToNewTab();
             case AppMenus.Command.ShowKeys show -> showKeys();
             case AppMenus.Command.About about -> about();
         }
     }
 
-    // 메뉴 막대 · 팔레트의 "이 창을 새 탭으로"(#332). 탭의 유일한 창이면 옮겨도 달라지는 게 없어 이유만 알린다
+    // 메뉴 막대 · 팔레트 · 설정한 키의 "이 창을 새 탭으로"(#332). 탭의 유일한 창이면 옮겨도 달라지는 게 없어 이유만 알린다
     private void focusedToNewTab() {
         PaneId focused = workspace.tab().focused();
         if (vacant || !panes.containsKey(focused)) {

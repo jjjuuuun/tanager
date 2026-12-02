@@ -15,7 +15,8 @@ public sealed interface KeyAction
                 KeyAction.FontSmaller,
                 KeyAction.FontReset,
                 KeyAction.CommandPalette,
-                KeyAction.ToggleStatusBar {
+                KeyAction.ToggleStatusBar,
+                KeyAction.PaneToNewTab {
 
     /** 사이드바 보이기 · 숨기기(FR-UI-04). */
     record ToggleSidebar() implements KeyAction {}
@@ -52,4 +53,7 @@ public sealed interface KeyAction
 
     /** 상태줄 보이기 · 숨기기(#273). 기본 키가 없다. */
     record ToggleStatusBar() implements KeyAction {}
+
+    /** 포커스 창을 맨 뒤의 새 탭으로(#332). 탭의 유일한 창이면 옮기지 않고 알린다. 기본 키가 없다. */
+    record PaneToNewTab() implements KeyAction {}
 }

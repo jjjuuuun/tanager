@@ -4,11 +4,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.domain.layout.Orientation;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
@@ -71,7 +75,7 @@ class MenuCommandsTest {
     }
 
     @Test
-    @DisplayName("'새 탭으로'를 찾으면 포커스한 창을 옮기는 명령이 나온다 — 단축키는 없다(#332)")
+    @DisplayName("'새 탭으로'를 찾으면 포커스한 창을 옮기는 명령이 나온다 — 기본 단축키는 없고 설정한 키는 보인다(#332)")
     void paneToNewTab() {
         // when
         List<PaletteCommand> found = PaletteSearch.find(commands(), "새 탭으로", List.of());
@@ -80,7 +84,14 @@ class MenuCommandsTest {
         // then
         assertThat(found).extracting(PaletteCommand::id).contains("pane.toNewTab");
         assertThat(line(byId("pane.toNewTab"))).isEqualTo("이 창을 새 탭으로");
-        assertThat(ran).containsExactly(new AppMenus.Command.PaneToNewTab());
+        Keymap custom = Keymap.resolve(
+                        Keymap.defaults(), new KeyConfig(Optional.empty(), Map.of("pane.toNewTab", "ctrl shift M")))
+                .keymap();
+        assertThat(MenuCommands.of(AppMenus.menus(custom, STATE), ran::add))
+                .filteredOn(command -> command.id().equals("pane.toNewTab"))
+                .singleElement()
+                .satisfies(command -> assertThat(command.key()).contains("Ctrl+Shift+M"));
+        assertThat(ran).containsExactly(new AppMenus.Command.Run(new KeyAction.PaneToNewTab()));
     }
 
     @Test
