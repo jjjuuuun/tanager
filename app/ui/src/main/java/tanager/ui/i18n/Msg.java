@@ -341,7 +341,6 @@ public enum Msg {
     TOOLKIT_PROBLEM_QUOTES("toolkit.problem.quotes"),
     TOOLKIT_PROBLEM_YAML("toolkit.problem.yaml"),
     TOOLKIT_PROBLEM_NOT_KEY_VALUE("toolkit.problem.notKeyValue"),
-    TOOLKIT_PROBLEM_NO_DESCRIPTION("toolkit.problem.noDescription"),
     TOOLKIT_WARNING_PROVIDER_FAILED("toolkit.warning.providerFailed"),
     TOOLKIT_WARNING_HOME_UNKNOWN("toolkit.warning.homeUnknown"),
     TOOLKIT_WARNING_PATH_INVALID("toolkit.warning.pathInvalid"),

@@ -161,7 +161,7 @@ class ClaudeToolkitProviderTest {
     }
 
     @Test
-    @DisplayName("서브에이전트는 agents/ 하위 폴더까지 읽고 이름은 name 이다")
+    @DisplayName("서브에이전트는 agents/ 하위 폴더까지 읽고 이름은 name 이다(없으면 파일 이름)")
     void subagentsAreReadRecursively() {
         // when
         ToolkitScan scan = scan();
@@ -321,12 +321,11 @@ class ClaudeToolkitProviderTest {
     }
 
     @Test
-    @DisplayName("서브에이전트는 Claude Code 처럼 읽는다 — name 없는 파일은 문서라 빼고, 깨졌거나 description 이 없으면 경고만")
-    void subagentsClaudeCodeSkips() throws IOException {
+    @DisplayName("서브에이전트도 ': ' 가 든 description 을 읽고, 깨진 프런트매터는 항목 없이 경고다. name · description 이 없어도 보인다")
+    void subagentFrontmatter() throws IOException {
         // given
         Path agents = projectDir.resolve(".claude/agents");
         Files.writeString(agents.resolve("notes.md"), "# Notes\n", StandardCharsets.UTF_8);
-        Files.writeString(agents.resolve("noname.md"), "---\ndescription: x\n---\n", StandardCharsets.UTF_8);
         Files.writeString(agents.resolve("nodesc.md"), "---\nname: nodesc\n---\n", StandardCharsets.UTF_8);
         Files.writeString(agents.resolve("torn.md"), "---\nname: \"torn\n---\n", StandardCharsets.UTF_8);
         Files.writeString(
@@ -337,18 +336,14 @@ class ClaudeToolkitProviderTest {
 
         // then
         assertThat(names(scan, ToolkitKind.SUBAGENT, ToolkitScope.PROJECT))
-                .containsExactlyInAnyOrder("colon", "planner", "reviewer", "security-auditor");
+                .containsExactlyInAnyOrder("colon", "nodesc", "notes", "planner", "reviewer", "security-auditor");
+        assertThat(item(scan, ToolkitKind.SUBAGENT, ToolkitScope.PROJECT, "colon")
+                        .description())
+                .contains("a: b");
         assertThat(scan.warnings())
-                .contains(
-                        new ToolkitWarning.Malformed(
-                                source(PROJECT, ".claude/agents/nodesc.md"),
-                                OptionalInt.empty(),
-                                Problem.NO_DESCRIPTION),
-                        new ToolkitWarning.Malformed(
-                                source(PROJECT, ".claude/agents/torn.md"), OptionalInt.of(2), Problem.QUOTES));
-        assertThat(scan.warnings())
-                .noneMatch(
-                        w -> w.toString().contains("notes.md") || w.toString().contains("noname.md"));
+                .contains(new ToolkitWarning.Malformed(
+                        source(PROJECT, ".claude/agents/torn.md"), OptionalInt.of(2), Problem.QUOTES));
+        assertThat(scan.warnings()).noneMatch(w -> w.toString().contains("nodesc.md"));
     }
 
     @Test

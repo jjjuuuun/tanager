@@ -43,9 +43,7 @@ public sealed interface ToolkitWarning {
             /** 프런트매터를 YAML 로 읽을 수 없다. */
             YAML,
             /** 프런트매터가 {@code 키: 값} 모음이 아니다. */
-            NOT_KEY_VALUE,
-            /** 꼭 있어야 하는 {@code description} 이 없다. */
-            NO_DESCRIPTION
+            NOT_KEY_VALUE
         }
     }
 

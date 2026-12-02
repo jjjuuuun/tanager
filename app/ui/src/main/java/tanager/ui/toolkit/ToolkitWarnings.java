@@ -35,7 +35,6 @@ final class ToolkitWarnings {
             case QUOTES -> Msg.TOOLKIT_PROBLEM_QUOTES;
             case YAML -> Msg.TOOLKIT_PROBLEM_YAML;
             case NOT_KEY_VALUE -> Msg.TOOLKIT_PROBLEM_NOT_KEY_VALUE;
-            case NO_DESCRIPTION -> Msg.TOOLKIT_PROBLEM_NO_DESCRIPTION;
         };
         return text.text();
     }

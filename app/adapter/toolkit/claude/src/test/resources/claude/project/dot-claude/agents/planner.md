@@ -1,6 +1,5 @@
 ---
-name: planner
-description: Synthetic planner
+description: Synthetic planner without a name field
 tools:
   - Read
   - Glob
