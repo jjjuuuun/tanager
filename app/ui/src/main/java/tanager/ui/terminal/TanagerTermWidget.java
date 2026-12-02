@@ -8,6 +8,7 @@ import com.jediterm.terminal.ui.TerminalPanel;
 import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.event.KeyEvent;
 import java.util.Objects;
 import java.util.Optional;
@@ -101,8 +102,8 @@ public final class TanagerTermWidget extends JediTermWidget {
     }
 
     /**
-     * 굵은 글자를 합성 굵게({@code deriveFont(BOLD)}) 대신 설정의 굵은 글꼴(번들 Bold)로 그린다. 글꼴이 바뀌면 그때 다시 고른다. 테스트가
-     * 글꼴 선택을 보려고 패키지 전용.
+     * 굵은 글자를 합성 굵게({@code deriveFont(BOLD)}) 대신 설정의 굵은 글꼴(번들 Bold)로 그린다. 글꼴이 바뀌면 그때 다시 고른다. 상자
+     * 그림 · 블록 문자는 글꼴 대신 칸에 맞춰 그린다({@link CellGraphics}, #321). 테스트가 글꼴 선택을 보려고 패키지 전용.
      */
     static final class BundledBoldPanel extends TerminalPanel {
         private final TerminalSettings settings;
@@ -139,7 +140,7 @@ public final class TanagerTermWidget extends JediTermWidget {
 
         @Override
         public void paintComponent(Graphics g) {
-            super.paintComponent(g);
+            super.paintComponent(new CellGraphics((Graphics2D) g, myCharSize));
             meter.painted();
         }
 
