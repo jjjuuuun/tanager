@@ -1,5 +1,6 @@
 # Tanager 셸 통합 (WSL bash · Git Bash). `bash --rcfile <이 파일> -i` 로 읽힌다(ADR-0003 · 0014).
 # 프롬프트마다 현재 경로를 알린다: WSL 은 OSC 7, Git Bash(MSYS)는 Windows 경로를 OSC 9;9 로. 사용자 설정과 프롬프트 훅은 덮어쓰지 않는다.
+# 둘은 OSTYPE 으로 가른다 — Git Bash 의 값은 Git 판마다 다르므로(msys · 그 밖) linux 가 아니면 Git Bash 다.
 # 줄바꿈은 LF 만 — CR 이 섞이면 bash 가 $'\r' 오류로 죽는다.
 
 # --rcfile 은 -l 과 함께 쓸 수 없어 로그인 셸 설정이 읽히지 않는다(#55).
@@ -10,7 +11,7 @@
 # 읽는 동안 PS1 을 비운다. Fedora 계열의 /etc/bashrc 는 PS1 을 보고 대화형 설정을 정하므로 건드리지 않는다.
 if [ -z "${__tanager_profile_loaded-}" ]; then
   __tanager_profile_loaded=1
-  if [[ $OSTYPE == msys* ]]; then
+  if [[ $OSTYPE != linux* ]]; then
     # Git Bash: 기동 명령이 준 값을 지워 /etc/profile 이 /etc/bash.bashrc 를 읽게 한다. 프로필을 읽는 동안만
     # `shopt -q login_shell` 이 참이라고 답한다 — Git 의 bash.bashrc 와 사용자 프로필이 로그인 셸일 때와 같은 길로 간다
     unset CYG_SYS_BASHRC
@@ -46,10 +47,10 @@ if [ -z "${__tanager_profile_loaded-}" ]; then
   elif [ -r ~/.bashrc ]; then
     . ~/.bashrc
   fi
-  [[ $OSTYPE == msys* ]] && unset -f shopt
+  [[ $OSTYPE != linux* ]] && unset -f shopt
 fi
 
-if [[ $OSTYPE == msys* ]]; then
+if [[ $OSTYPE != linux* ]]; then
 # /c/… 를 글자로 바꾸지 않고 MSYS 에게 묻는다 — /tmp · /usr · 바뀐 마운트도 맞다. $(…) 는 MSYS 에서 비싸므로(fork)
 # 폴더가 바뀌었을 때만 부른다
 __tanager_report() {
