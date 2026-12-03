@@ -181,7 +181,7 @@ PS C:\work\infra&gt; ▌</div></foreignObject><rect x="620" y="46" width="250" h
 <tr><td><code>NFR-02</code></td><td>시작 시간</td><td>콜드 스타트 후 첫 창 표시 2초 이내(AppCDS 사용), 복원 세션 기동은 병렬</td></tr>
 <tr><td><code>NFR-03</code></td><td>저장 신뢰성</td><td>비정상 종료 시 잃는 상태 1초 이내. 쓰기는 임시 파일 → 원자적 이동, <code>.bak</code> 1세대</td></tr>
 <tr><td><code>NFR-04</code></td><td>이식성</td><td>macOS 지원 시 platform-macos 추가 외 다른 모듈 변경 0 (목표, 어기면 설계 결함으로 ADR)</td></tr>
-<tr><td><code>NFR-05</code></td><td>한글</td><td>IME 조합 입력, 와이드 문자 정렬, 한글 경로 기록·표시·OSC 디코딩. 다른 프로그램에 다녀와도 한/영 상태를 지킨다(v1.2.1, #323 — <code>ImeKeeper</code> 가 마지막으로 친 때의 상태로 되돌린다).</td></tr>
+<tr><td><code>NFR-05</code></td><td>한글</td><td>IME 조합 입력, 와이드 문자 정렬, 한글 경로 기록·표시·OSC 디코딩. 한글로 치다 다른 프로그램에 다녀온 사이 IME 가 꺼지면 한글 · 반각으로 되돌린다(#323 · #365 — <code>ImeKeeper</code>. 영어로 쳤거나 한/영 키만 눌러 알 수 없으면 건드리지 않는다).</td></tr>
 <tr><td><code>NFR-06</code></td><td>개인정보·보안</td><td>명령·출력 미저장, 비밀값 마스킹, AI 도구 설정 쓰기 금지, 네트워크 통신 없음</td></tr>
 <tr><td><code>NFR-07</code></td><td>도구함 응답</td><td>Windows 경로 200ms, <code>\\wsl.localhost</code> 경로 1초 이내 표시(비동기, 진행 표시)</td></tr>
 <tr><td><code>NFR-08</code></td><td>유지보수</td><td>JaCoCo line: domain 90%, application 80%. ArchUnit 규칙 위반 0</td></tr>

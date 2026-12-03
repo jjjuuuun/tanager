@@ -187,7 +187,7 @@ public final class SwingUi {
             }
         });
         SwingUtilities.invokeLater(() -> {
-            // 화면 캡처 등으로 나갔다 와도 한/영 상태를 지킨다(#323)
+            // 화면 캡처 등으로 나갔다 와도 한글 입력을 지킨다(#323 · #365)
             ImeKeeper.start();
             List<String> warnings = new ArrayList<>();
             // 글꼴이 없어도 창은 띄운다 — 논리 글꼴 Monospaced 로 대신하고 상태줄에 알린다
