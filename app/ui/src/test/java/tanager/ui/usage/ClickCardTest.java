@@ -323,6 +323,19 @@ class ClickCardTest {
     }
 
     @Test
+    @DisplayName("열려 있는 동안 아이콘 툴팁을 쉬어 카드를 가리지 않고, 닫으면 되돌린다")
+    void iconTooltipRestsWhileShown() {
+        // given
+        icon.setToolTipText("이름");
+
+        // when · then
+        click(icon);
+        assertThat(icon.getToolTipText()).isNull();
+        press(terminal);
+        assertThat(icon.getToolTipText()).isEqualTo("이름");
+    }
+
+    @Test
     @DisplayName("듣는 것은 카드가 떠 있을 때만 걸고 닫을 때 모두 푼다")
     void listensOnlyWhileShown() {
         // given

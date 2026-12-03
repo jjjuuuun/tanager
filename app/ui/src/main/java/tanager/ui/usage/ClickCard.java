@@ -39,6 +39,7 @@ final class ClickCard {
     private final AWTEventListener presses = this::pressed;
     private final HierarchyListener disappearing;
     private final ComponentListener resizing;
+    private Optional<String> restingTip = Optional.empty();
     private Object styledWith = UIManager.getLookAndFeel();
 
     /** @param beforeShow 띄우기 직전에 부른다(시각 글자를 새로 쓰게) */
@@ -90,6 +91,9 @@ final class ClickCard {
         Toolkit.getDefaultToolkit().addAWTEventListener(presses, AWTEvent.MOUSE_EVENT_MASK);
         owner.addHierarchyListener(disappearing);
         layers.addComponentListener(resizing);
+        // 아이콘 툴팁이 카드 위에 겹치지 않게 떠 있는 동안 쉰다
+        restingTip = Optional.ofNullable(owner.getToolTipText());
+        owner.setToolTipText(null);
     }
 
     /** 내용이 바뀌었다 — 떠 있으면 크기 · 자리를 다시 맞춘다. */
@@ -119,6 +123,7 @@ final class ClickCard {
         Toolkit.getDefaultToolkit().removeAWTEventListener(presses);
         owner.removeHierarchyListener(disappearing);
         layers.removeComponentListener(resizing);
+        restingTip.ifPresent(owner::setToolTipText);
         Rectangle covered = card.getBounds();
         layers.remove(card);
         layers.repaint(covered);

@@ -52,6 +52,7 @@ public final class ActivityRail {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         Themed.background(panel, ColorToken.HEADER);
         panel.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
+        usage.setToolTipText(Msg.USAGE_TITLE.text());
         theme.setToolTipText(Msg.MENU_THEME.text());
         theme.addActionListener(e -> actions.theme(theme));
         for (SidebarView view : SidebarView.values()) {
