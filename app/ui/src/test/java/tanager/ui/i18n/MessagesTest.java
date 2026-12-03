@@ -2,6 +2,8 @@ package tanager.ui.i18n;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.DayOfWeek;
+import java.util.Arrays;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -36,6 +38,15 @@ class MessagesTest {
     @DisplayName("기본 번들은 JVM 의 표시 언어로 고른다")
     void defaultFollowsDisplayLocale() {
         assertThat(Msg.PANE_STARTING.text()).isEqualTo("셸을 시작하는 중…");
+    }
+
+    @Test
+    @DisplayName("요일은 번들에서 온다 — 설치본 런타임에는 JDK 의 한국어 요일(jdk.localedata)이 없다(#366)")
+    void weekdaysComeFromBundle() {
+        assertThat(Arrays.stream(DayOfWeek.values()).map(Messages.of(Locale.KOREA)::weekday))
+                .containsExactly("월", "화", "수", "목", "금", "토", "일");
+        assertThat(Arrays.stream(DayOfWeek.values()).map(Messages.of(Locale.US)::weekday))
+                .containsExactly("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun");
     }
 
     @Test

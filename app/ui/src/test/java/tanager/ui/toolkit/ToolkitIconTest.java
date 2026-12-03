@@ -71,6 +71,29 @@ class ToolkitIconTest {
         assertThat(alpha(image, 14, 8)).as("가운데 위").isZero();
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"dark", "light"})
+    void plugHasTwoProngsBodyAndCord(String theme) {
+        // when — 사용률 카드의 연결 방법(#366)
+        BufferedImage image = onEdt(() -> {
+            LookAndFeel previous = UIManager.getLookAndFeel();
+            try {
+                UIManager.setLookAndFeel(theme.equals("dark") ? new SoftDarkLaf() : new SoftLightLaf());
+                return paint(new ToolkitIcon(ToolkitIcon.Shape.PLUG, ColorToken.MUTED, SIZE));
+            } finally {
+                UIManager.setLookAndFeel(previous);
+            }
+        });
+
+        // then 위로 나온 핀 둘, 그 아래 몸통, 몸통에서 내려가는 선
+        assertThat(alpha(image, 11, 8) + alpha(image, 12, 8)).as("왼쪽 핀").isGreaterThan(0);
+        assertThat(alpha(image, 19, 8) + alpha(image, 20, 8)).as("오른쪽 핀").isGreaterThan(0);
+        assertThat(alpha(image, 16, 8)).as("핀 사이").isZero();
+        assertThat(alpha(image, 16, 11) + alpha(image, 16, 12)).as("몸통 위").isGreaterThan(0);
+        assertThat(alpha(image, 16, 25) + alpha(image, 15, 25)).as("선").isGreaterThan(0);
+        assertThat(alpha(image, 8, 25)).as("선 옆").isZero();
+    }
+
     private static BufferedImage paint(ToolkitIcon icon) {
         BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
