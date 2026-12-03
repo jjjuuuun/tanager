@@ -52,6 +52,7 @@ import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
@@ -112,7 +113,7 @@ public final class SidebarPanel {
     private InstantSource clock = InstantSource.system();
     private ZoneId zone = ZoneId.systemDefault();
     private final Locale locale = Locale.getDefault(Locale.Category.DISPLAY);
-    private Consumer<WorkspacePath> onSelect = _ -> {};
+    private Consumer<ConversationScope> onSelect = _ -> {};
     // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
     private boolean restoring;
     private boolean pending;
@@ -161,7 +162,7 @@ public final class SidebarPanel {
         bindDrag();
         tree.addTreeSelectionListener(e -> {
             if (!restoring) {
-                selectedItem().flatMap(SidebarPanel::targetOf).ifPresent(onSelect);
+                selectedItem().flatMap(SidebarPanel::scopeOf).ifPresent(onSelect);
             }
         });
         JPanel body = new JPanel(new BorderLayout());
@@ -360,15 +361,20 @@ public final class SidebarPanel {
     }
 
     /**
-     * 사용자가 폴더(그 경로) · 대화(그 폴더, #219)를 고르면 그 경로를 알린다 — 도구함 대상(#217). 환경 · '고정됨' 머리는 알리지 않는다. 다시 투영하며 선택을 되살릴 때도 알리지 않는다. EDT 에서 부른다.
+     * 사용자가 폴더 · 대화를 고르면 그 폴더(대화면 ID 도, #353)를 알린다 — 도구함 · 산출물 · Claude 데이터의 대상(#217). 환경 · '고정됨' 머리는 알리지 않는다. 다시 투영하며 선택을 되살릴 때도 알리지 않는다. EDT 에서 부른다.
      */
-    public void onSelect(Consumer<WorkspacePath> listener) {
+    public void onSelect(Consumer<ConversationScope> listener) {
         this.onSelect = Objects.requireNonNull(listener, "listener");
     }
 
-    // 고른 노드가 가리키는 경로
-    private static Optional<WorkspacePath> targetOf(SidebarItem item) {
-        return item.target().flatMap(SidebarPanel::pathOf);
+    // 고른 노드가 가리키는 폴더 · 대화
+    private static Optional<ConversationScope> scopeOf(SidebarItem item) {
+        return item.target().flatMap(target -> switch (target) {
+            case MenuTarget.Folder folder -> Optional.of(ConversationScope.of(folder.path()));
+            case MenuTarget.Conversation(var conversation) ->
+                Optional.of(new ConversationScope(conversation.cwd(), Optional.of(conversation.id())));
+            case MenuTarget.Environment _ -> Optional.empty();
+        });
     }
 
     /** 창을 여는 길을 붙인다(#91). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */

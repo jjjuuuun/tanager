@@ -27,6 +27,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ConversationFiles;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.TouchedFile;
 
 /** 한 폴더의 Claude 산출물(FR-TK-12, #330). 홈 · 임시 폴더 · 기록은 모두 합성이다. */
@@ -91,12 +92,16 @@ class ClaudeArtifactSourceTest {
     }
 
     private Collected scan() {
+        return scan(ConversationScope.of(WORK));
+    }
+
+    private Collected scan(ConversationScope scope) {
         Collected sink = new Collected();
-        scan(sink);
+        scan(scope, sink);
         return sink;
     }
 
-    private void scan(Collected sink) {
+    private void scan(ConversationScope scope, Collected sink) {
         source.scan(
                 new ProviderQuery(
                         UBUNTU,
@@ -104,7 +109,7 @@ class ClaudeArtifactSourceTest {
                         Map.of(),
                         Map.of(),
                         path -> Optional.of(root.resolve(String.join("/", path.segments())))),
-                WORK,
+                scope,
                 sink);
     }
 
@@ -268,6 +273,41 @@ class ClaudeArtifactSourceTest {
     }
 
     @Test
+    @DisplayName("대화를 고르면 그 대화의 파일 · 임시 파일만 준다 — 상한보다 오래됐어도 읽고, 다른 대화의 기록은 열지 않으며, 작업 폴더는 없다(#353)")
+    void oneConversationOnly() throws IOException {
+        // given
+        write(
+                projects.resolve(ENCODED).resolve(FIRST + ".jsonl"),
+                T0,
+                call(CWD, "t1", "Write", "/w/mine"),
+                created(CWD, "t1", "/w/mine"));
+        for (int i = 0; i < ClaudeArtifactSource.MAX_CONVERSATIONS; i++) {
+            write(
+                    projects.resolve(ENCODED).resolve("c" + i + ".jsonl"),
+                    T0.plusSeconds(i + 1),
+                    call(CWD, "t", "Write", "/w/" + i),
+                    created(CWD, "t", "/w/" + i));
+        }
+        Path temporary = root.resolve("tmp/claude-1000").resolve(ENCODED);
+        write(temporary.resolve(FIRST).resolve("tasks/a.output"), T0, "1");
+        write(temporary.resolve(SECOND).resolve("tasks/b.output"), T0, "1");
+        write(host(CWD).resolve(".claude/worktrees/agent-a1/A.java"), T0, "abc");
+
+        // when
+        Collected found = scan(new ConversationScope(WORK, Optional.of(new ConversationId(FIRST))));
+
+        // then
+        assertThat(found.parts).hasSize(2);
+        assertThat(found.of(ArtifactPart.Files.class))
+                .extracting(part -> part.files().id().value())
+                .containsExactly(FIRST);
+        assertThat(found.of(ArtifactPart.Temporary.class))
+                .extracting(part -> part.conversation().value())
+                .containsExactly(FIRST);
+        assertThat(opened).containsExactly(projects.resolve(ENCODED).resolve(FIRST + ".jsonl"));
+    }
+
+    @Test
     @DisplayName("취소됐으면 기록을 열지 않고 돌아온다")
     void cancelled() throws IOException {
         // given
@@ -276,7 +316,7 @@ class ClaudeArtifactSourceTest {
         sink.cancelled = true;
 
         // when
-        scan(sink);
+        scan(ConversationScope.of(WORK), sink);
 
         // then
         assertThat(sink.parts).isEmpty();

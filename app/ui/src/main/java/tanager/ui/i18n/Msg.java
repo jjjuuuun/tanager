@@ -490,9 +490,10 @@ public enum Msg {
     FILES_OPEN_FAILED("files.openFailed"),
     FILES_FOLDER_INSTEAD("files.folderInstead"),
     ARTIFACTS_TITLE("artifacts.title"),
-    ARTIFACTS_TITLE_PATH("artifacts.titlePath"),
+    ARTIFACTS_TITLE_OF("artifacts.titleOf"),
     ARTIFACTS_NO_TARGET("artifacts.noTarget"),
     ARTIFACTS_EMPTY("artifacts.empty"),
+    ARTIFACTS_EMPTY_CONVERSATION("artifacts.emptyConversation"),
     ARTIFACTS_FILES("artifacts.files"),
     ARTIFACTS_FILES_TIP("artifacts.filesTip"),
     ARTIFACTS_TEMPORARY("artifacts.temporary"),
@@ -510,13 +511,22 @@ public enum Msg {
     ARTIFACTS_TASKS("artifacts.tasks"),
     ARTIFACTS_IMAGES("artifacts.images"),
     DATA_TITLE("data.title"),
+    DATA_TITLE_OF("data.titleOf"),
+    DATA_NO_TARGET("data.noTarget"),
+    DATA_EMPTY("data.empty"),
+    DATA_EMPTY_CONVERSATION("data.emptyConversation"),
+    DATA_ASLEEP("data.asleep"),
     DATA_NOTE("data.note"),
     DATA_CONVERSATIONS("data.conversations"),
     DATA_CONVERSATIONS_TIP("data.conversationsTip"),
     DATA_REWIND("data.rewind"),
     DATA_REWIND_TIP("data.rewindTip"),
+    DATA_SESSION_ENV("data.sessionEnv"),
+    DATA_SESSION_ENV_TIP("data.sessionEnvTip"),
     DATA_INTERNAL("data.internal"),
-    DATA_INTERNAL_TIP("data.internalTip");
+    DATA_INTERNAL_TIP("data.internalTip"),
+    DATA_NO_HISTORY("data.noHistory"),
+    DATA_NO_HISTORY_TIP("data.noHistoryTip");
 
     private final String key;
 

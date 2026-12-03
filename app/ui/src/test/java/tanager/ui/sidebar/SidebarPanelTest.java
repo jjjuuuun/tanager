@@ -37,6 +37,7 @@ import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.SoftLightLaf;
@@ -524,7 +525,7 @@ class SidebarPanelTest {
     void selectionReportsToolkitTarget() {
         // given
         SidebarPanel panel = expandedPanel(history("/home/me/a", "/home/me/b"));
-        List<WorkspacePath> targets = new ArrayList<>();
+        List<ConversationScope> targets = new ArrayList<>();
 
         // when
         onEdt(() -> {
@@ -536,7 +537,7 @@ class SidebarPanelTest {
         });
 
         // then
-        assertThat(targets).containsExactly(wsl("/home/me/b"));
+        assertThat(targets).containsExactly(ConversationScope.of(wsl("/home/me/b")));
     }
 
     @Test

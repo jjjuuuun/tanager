@@ -4,20 +4,21 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import tanager.application.port.in.ToolDataReport;
-import tanager.domain.history.ShellEnvironment;
-import tanager.domain.history.WorkspacePath;
+import tanager.domain.history.ConversationId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
+import tanager.domain.toolkit.ToolDataPart.Internal;
+import tanager.domain.toolkit.ToolDataPart.Kind;
+import tanager.domain.toolkit.ToolDataPart.OfConversation;
+import tanager.domain.toolkit.ToolDataPart.Orphan;
 import tanager.ui.i18n.Msg;
 
 /**
- * Claude 데이터 보고 → 줄(순수, FR-TK-13, #330): 환경 / 대화 기록(프로젝트 → 대화) · 되감기 스냅샷(대화별) · 내부 파일(폴더별). 큰 것부터다. 줄을 열면 담긴
- * 폴더가 열린다 — 내용은 앱에서 열지 않는다.
+ * Claude 데이터 보고 → 줄(순수, FR-TK-13, #330 · #353): 고른 대상의 대화 기록 · 되감기 스냅샷 · 세션 환경, 끝에 폴더와 무관한 공용 묶음. 묶음 안은 큰 것부터고
+ * 빈 묶음은 보이지 않는다. 줄을 열면 폴더가 열린다 — 내용은 앱에서 열지 않는다.
  */
 final class DataNodes {
     private static final Comparator<ToolDataPart> LARGEST =
@@ -26,127 +27,114 @@ final class DataNodes {
     private DataNodes() {}
 
     static List<FileNode> of(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
-        Map<ShellEnvironment, List<ToolDataPart>> byEnv = new LinkedHashMap<>();
-        for (ToolDataReport.Entry entry : report.entries()) {
-            byEnv.computeIfAbsent(entry.env(), env -> new ArrayList<>()).add(entry.part());
-        }
-        List<FileNode> nodes = new ArrayList<>();
-        byEnv.forEach((env, parts) -> nodes.add(
-                FileNode.group(env.toString(), environment(env), total(parts), "", kinds(parts, titles, now, zone))));
-        return List.copyOf(nodes);
-    }
-
-    private static List<FileNode> kinds(List<ToolDataPart> parts, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> groups = new ArrayList<>();
-        List<ToolDataPart> conversations = of(parts, ToolDataPart.Kind.CONVERSATION);
+        List<OfConversation> own = of(report, OfConversation.class);
+        for (Kind kind : Kind.values()) {
+            List<OfConversation> parts =
+                    own.stream().filter(part -> part.kind() == kind).toList();
+            List<FileNode> rows = new ArrayList<>();
+            for (OfConversation part : parts) {
+                rows.add(row(kind, part.id().value(), part.item(), titles, now, zone));
+            }
+            add(groups, kind.name(), label(kind).text(), tip(kind).text(), parts, rows);
+        }
+        List<ToolDataPart> shared = new ArrayList<>(of(report, Orphan.class));
+        shared.addAll(of(report, Internal.class));
         add(
                 groups,
-                "conversations",
-                Msg.DATA_CONVERSATIONS,
-                Msg.DATA_CONVERSATIONS_TIP,
-                conversations,
-                projects(conversations, titles, now, zone));
-        List<ToolDataPart> rewind = of(parts, ToolDataPart.Kind.REWIND);
-        List<FileNode> snapshots = new ArrayList<>();
-        for (ToolDataPart part : rewind) {
-            String project =
-                    part.project().map(path -> ArtifactNodes.name(path) + " · ").orElse("");
-            snapshots.add(
-                    ArtifactNodes.folder(part.folder(), project + conversation(part, titles), part.item(), now, zone));
-        }
-        add(groups, "rewind", Msg.DATA_REWIND, Msg.DATA_REWIND_TIP, rewind, snapshots);
-        List<ToolDataPart> internal = of(parts, ToolDataPart.Kind.INTERNAL);
-        List<FileNode> folders = new ArrayList<>();
-        for (ToolDataPart part : internal) {
-            folders.add(ArtifactNodes.folder(part.folder(), part.folder(), part.item(), now, zone));
-        }
-        add(groups, "internal", Msg.DATA_INTERNAL, Msg.DATA_INTERNAL_TIP, internal, folders);
-        return groups;
+                "internal",
+                Msg.DATA_INTERNAL.text(),
+                Msg.DATA_INTERNAL_TIP.text(),
+                shared,
+                shared(report, titles, now, zone));
+        return List.copyOf(groups);
     }
 
-    private static void add(
-            List<FileNode> groups, String id, Msg label, Msg tip, List<ToolDataPart> parts, List<FileNode> children) {
-        if (!children.isEmpty()) {
-            groups.add(FileNode.group(id, label.text(), total(parts), tip.text(), children));
-        }
-    }
-
-    private static List<FileNode> projects(
-            List<ToolDataPart> conversations, ConversationTitles titles, Instant now, ZoneId zone) {
-        Map<String, List<ToolDataPart>> byFolder = new LinkedHashMap<>();
-        for (ToolDataPart part : conversations) {
-            byFolder.computeIfAbsent(part.folder(), folder -> new ArrayList<>()).add(part);
-        }
-        List<Map.Entry<String, List<ToolDataPart>>> ordered = new ArrayList<>(byFolder.entrySet());
-        ordered.sort(Comparator.comparingLong((Map.Entry<String, List<ToolDataPart>> e) -> bytes(e.getValue()))
-                .reversed());
-        List<FileNode> nodes = new ArrayList<>();
-        for (Map.Entry<String, List<ToolDataPart>> each : ordered) {
-            List<FileNode> rows = new ArrayList<>();
-            for (ToolDataPart part : each.getValue()) {
-                FileNode row = ArtifactNodes.folder(
-                        part.conversation().map(id -> id.value()).orElse(part.folder()),
-                        conversation(part, titles),
-                        part.item(),
-                        now,
-                        zone);
-                rows.add(new FileNode(
-                        row.id(),
-                        row.label(),
-                        row.detail(),
-                        row.label() + " · " + row.tooltip(),
-                        false,
-                        Optional.of(new FileNode.Target(part.item().path(), FileNode.Opens.CONTAINING_FOLDER, true)),
-                        List.of()));
+    // 기록 없는 대화의 것은 수십 개일 수 있다 — 종류마다 접힌 한 줄로 모은다
+    private static List<FileNode> shared(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
+        List<FileNode> rows = new ArrayList<>();
+        List<Orphan> orphans = of(report, Orphan.class);
+        for (Kind kind : Kind.values()) {
+            List<Orphan> parts =
+                    orphans.stream().filter(part -> part.kind() == kind).toList();
+            List<FileNode> children = new ArrayList<>();
+            for (Orphan part : parts) {
+                children.add(row(kind, part.folder(), part.item(), titles, now, zone));
             }
-            ToolDataPart first = each.getValue().getFirst();
-            nodes.add(new FileNode(
-                    each.getKey(),
-                    first.project().map(ArtifactNodes::name).orElse(each.getKey()),
-                    total(each.getValue()),
-                    first.project().map(WorkspacePath::path).orElse(each.getKey()),
-                    false,
-                    first.item()
-                            .path()
-                            .parent()
-                            .map(folder -> new FileNode.Target(folder, FileNode.Opens.FOLDER, true)),
-                    rows));
+            String label = Msg.DATA_NO_HISTORY.text(label(kind).text());
+            add(rows, kind.name(), label, Msg.DATA_NO_HISTORY_TIP.text(), parts, children);
         }
-        return nodes;
+        for (Internal part : of(report, Internal.class)) {
+            rows.add(ArtifactNodes.folder(part.folder(), part.folder(), part.item(), now, zone));
+        }
+        return rows;
     }
 
-    private static List<ToolDataPart> of(List<ToolDataPart> parts, ToolDataPart.Kind kind) {
-        return parts.stream()
-                .filter(part -> part.kind() == kind)
+    private static <T extends ToolDataPart> List<T> of(ToolDataReport report, Class<T> type) {
+        return report.parts().stream()
+                .filter(type::isInstance)
+                .map(type::cast)
                 .sorted(LARGEST)
                 .toList();
     }
 
-    // 대화 ID 가 아닌 폴더 이름이면 그대로
-    private static String conversation(ToolDataPart part, ConversationTitles titles) {
-        return part.conversation()
-                .map(id -> ArtifactNodes.label(part.item().path().env(), id, titles))
-                .orElse(part.folder());
+    private static void add(
+            List<FileNode> groups,
+            String id,
+            String label,
+            String tip,
+            List<? extends ToolDataPart> parts,
+            List<FileNode> children) {
+        if (!children.isEmpty()) {
+            groups.add(FileNode.group(id, label, total(parts), tip, children));
+        }
     }
 
-    private static long bytes(List<ToolDataPart> parts) {
+    private static Msg label(Kind kind) {
+        return switch (kind) {
+            case CONVERSATION -> Msg.DATA_CONVERSATIONS;
+            case REWIND -> Msg.DATA_REWIND;
+            case SESSION_ENV -> Msg.DATA_SESSION_ENV;
+        };
+    }
+
+    private static Msg tip(Kind kind) {
+        return switch (kind) {
+            case CONVERSATION -> Msg.DATA_CONVERSATIONS_TIP;
+            case REWIND -> Msg.DATA_REWIND_TIP;
+            case SESSION_ENV -> Msg.DATA_SESSION_ENV_TIP;
+        };
+    }
+
+    // 폴더 이름이 대화 ID 가 아니면 그대로 보인다
+    private static FileNode row(
+            Kind kind, String folder, StoredItem item, ConversationTitles titles, Instant now, ZoneId zone) {
+        String label = ConversationId.parse(folder)
+                .map(id -> ArtifactNodes.label(item.path().env(), id, titles))
+                .orElse(folder);
+        FileNode row = ArtifactNodes.folder(folder, label, item, now, zone);
+        FileNode.Opens opens = switch (kind) {
+            case CONVERSATION -> FileNode.Opens.CONTAINING_FOLDER;
+            case REWIND, SESSION_ENV -> FileNode.Opens.FOLDER;
+        };
+        return new FileNode(
+                folder,
+                label,
+                row.detail(),
+                label + " · " + row.tooltip(),
+                false,
+                Optional.of(new FileNode.Target(item.path(), opens, true)),
+                List.of());
+    }
+
+    private static String total(List<? extends ToolDataPart> parts) {
         long bytes = 0;
+        boolean partial = false;
         for (ToolDataPart part : parts) {
             bytes += part.item().bytes();
+            partial |= part.item().partial();
         }
-        return bytes;
-    }
-
-    private static String total(List<ToolDataPart> parts) {
-        boolean partial = parts.stream().map(ToolDataPart::item).anyMatch(StoredItem::partial);
-        String size = FileSizes.text(bytes(parts));
+        String size = FileSizes.text(bytes);
         return partial ? Msg.FILES_SIZE_PARTIAL.text(size) : size;
-    }
-
-    private static String environment(ShellEnvironment env) {
-        return switch (env) {
-            case ShellEnvironment.Wsl(String distro) -> "WSL · " + distro;
-            case ShellEnvironment.Windows _ -> "Windows";
-        };
     }
 }

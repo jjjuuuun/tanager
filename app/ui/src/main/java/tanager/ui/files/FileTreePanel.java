@@ -224,7 +224,7 @@ public final class FileTreePanel {
         this.onCollapse = Objects.requireNonNull(action, "action");
     }
 
-    /** 제목을 바꾼다(고른 폴더 이름). */
+    /** 제목을 바꾼다(고른 폴더 · 대화 이름). */
     public void title(String text, String tooltip) {
         title.setText(text);
         title.setToolTipText(tooltip.isEmpty() ? null : Html.tooltip(tooltip));
@@ -395,6 +395,10 @@ public final class FileTreePanel {
 
     JTree tree() {
         return tree;
+    }
+
+    String titleText() {
+        return title.getText();
     }
 
     String statusText() {

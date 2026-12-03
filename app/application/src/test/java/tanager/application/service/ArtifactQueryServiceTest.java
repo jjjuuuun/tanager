@@ -22,12 +22,13 @@ import tanager.application.state.ManualExecutor;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 
 /** 산출물 조회의 부분 보고 · 취소 · 설정(FR-TK-12, #330). */
 class ArtifactQueryServiceTest {
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
-    private static final WorkspacePath WORK = path("/home/user/work");
+    private static final ConversationScope WORK = ConversationScope.of(path("/home/user/work"));
     private static final ArtifactPart ONE = new ArtifactPart.OlderConversations(1);
     private static final ArtifactPart TWO = new ArtifactPart.OlderConversations(2);
 
@@ -56,8 +57,8 @@ class ArtifactQueryServiceTest {
     @DisplayName("설정이 고른 공급자를 차례로 읽고, 마지막에 다 읽었다고 알린다 — 홈 · 환경 변수를 같이 준다")
     void readsChosenSourcesThenCompletes() {
         // given
-        claude.onScan((folder, sink) -> sink.found(ONE));
-        other.onScan((folder, sink) -> sink.found(TWO));
+        claude.onScan((scope, sink) -> sink.found(ONE));
+        other.onScan((scope, sink) -> sink.found(TWO));
 
         // when
         service.query(WORK, reports::add);
@@ -82,7 +83,7 @@ class ArtifactQueryServiceTest {
     @DisplayName("찾는 대로 보고하되 간격을 둔다 — 화면을 조각마다 다시 그리지 않게")
     void throttlesPartialReports() {
         // given
-        claude.onScan((folder, sink) -> {
+        claude.onScan((scope, sink) -> {
             sink.found(ONE);
             sink.found(TWO);
             clock.advance(ArtifactQueryService.REPORT_GAP);
@@ -107,7 +108,7 @@ class ArtifactQueryServiceTest {
         // given
         List<Boolean> cancelled = new ArrayList<>();
         Subscription[] subscription = new Subscription[1];
-        claude.onScan((folder, sink) -> {
+        claude.onScan((scope, sink) -> {
             cancelled.add(sink.cancelled());
             sink.found(ONE);
             subscription[0].cancel();
@@ -129,10 +130,10 @@ class ArtifactQueryServiceTest {
     @DisplayName("홈을 모르거나 공급자가 예외를 던져도 다 읽었다고 알린다 — 화면이 읽는 중으로 남지 않게")
     void completesOnFailure() {
         // given
-        claude.onScan((folder, sink) -> {
+        claude.onScan((scope, sink) -> {
             throw new IllegalStateException("synthetic");
         });
-        other.onScan((folder, sink) -> sink.found(TWO));
+        other.onScan((scope, sink) -> sink.found(TWO));
 
         // when
         service.query(WORK, reports::add);

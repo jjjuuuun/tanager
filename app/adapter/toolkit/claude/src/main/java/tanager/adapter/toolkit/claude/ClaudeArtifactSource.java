@@ -22,19 +22,20 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ArtifactPart.TemporaryKind;
 import tanager.domain.toolkit.ConversationFiles;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.TouchedFile;
 import tanager.domain.toolkit.TouchedFile.Change;
 
 /**
  * Claude Code 가 한 폴더에서 만든 것(FR-TK-12, #330): ① 그 폴더에서 시작한 대화가 만들고 고친 파일 ② 대화마다의 임시 폴더 ③ 남은 서브에이전트
- * 작업 폴더. 경로 · 크기 · 시각만 꺼낸다. 로그는 대화 수와 걸린 시간뿐이다.
+ * 작업 폴더. 대화 하나를 고르면 그 대화의 ① ② 만이다 — ③ 은 대화와 이을 수 없다(#353). 경로 · 크기 · 시각만 꺼낸다. 로그는 대화 수와 걸린 시간뿐이다.
  *
  * <p>서브에이전트 기록({@code <세션>/subagents/})의 도구 호출도 그 대화의 것으로 센다 — 일을 서브에이전트에 맡긴 대화는 파일을 거의 그쪽에서 만들어,
  * 빼면 "이 대화가 만든 것"이 비어 보인다.
  */
 public final class ClaudeArtifactSource implements ArtifactSource {
-    /** 읽을 대화 수(최근 것부터). 나머지는 수만 알린다. */
+    /** 폴더를 고르면 읽을 대화 수(최근 것부터). 나머지는 수만 알린다 — 대화 하나를 고르면 오래됐어도 읽는다. */
     static final int MAX_CONVERSATIONS = 50;
     /** 대화 하나에서 보일 파일 수(나중에 손댄 것부터). 파일마다 있는지 확인하므로 상한을 둔다. */
     static final int MAX_FILES = 300;
@@ -74,13 +75,15 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     }
 
     @Override
-    public void scan(ProviderQuery query, WorkspacePath folder, ScanSink<ArtifactPart> sink) {
+    public void scan(ProviderQuery query, ConversationScope scope, ScanSink<ArtifactPart> sink) {
         long started = System.nanoTime();
         ClaudeLocations locations = ClaudeFiles.locations(query);
         // 만든 · 고친 파일이 먼저다. 크기 재기는 빌드 산출물이 든 폴더에서 더 오래 걸린다(파일마다 시각 · 크기를 묻는다)
-        int conversations = conversations(query, folder, locations, sink);
-        worktrees(query, folder, locations, sink);
-        temporary(folder, locations, sink);
+        int conversations = conversations(query, scope, locations, sink);
+        if (scope.conversation().isEmpty()) {
+            worktrees(query, scope.folder(), locations, sink);
+        }
+        temporary(scope, locations, sink);
         LOG.log(
                 Level.DEBUG,
                 "Claude 산출물: 대화 {0} 개, {1} ms",
@@ -108,7 +111,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     }
 
     // <임시 폴더>/claude[-<uid>]/<인코딩된 경로>/<세션 ID>/{scratchpad,tasks,images}
-    private static void temporary(WorkspacePath folder, ClaudeLocations locations, ScanSink<ArtifactPart> sink) {
+    private static void temporary(ConversationScope scope, ClaudeLocations locations, ScanSink<ArtifactPart> sink) {
         if (locations.tempDir().isEmpty()) {
             return;
         }
@@ -116,9 +119,12 @@ public final class ClaudeArtifactSource implements ArtifactSource {
                 locations.tempDir().get(),
                 path -> TEMP_ROOT.matcher(path.getFileName().toString()).matches())) {
             for (Location project : ClaudeFiles.children(
-                    root, path -> ClaudeFiles.names(path.getFileName().toString(), folder.path()))) {
+                    root,
+                    path -> ClaudeFiles.names(
+                            path.getFileName().toString(), scope.folder().path()))) {
                 for (Location session : ClaudeFiles.children(project, Files::isDirectory)) {
-                    Optional<ConversationId> id = ConversationId.parse(session.name());
+                    Optional<ConversationId> id =
+                            ConversationId.parse(session.name()).filter(scope::covers);
                     if (sink.cancelled()) {
                         return;
                     }
@@ -141,16 +147,13 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     }
 
     private int conversations(
-            ProviderQuery query, WorkspacePath folder, ClaudeLocations locations, ScanSink<ArtifactPart> sink) {
-        if (locations.projectsDir().isEmpty()) {
-            return 0;
-        }
+            ProviderQuery query, ConversationScope scope, ClaudeLocations locations, ScanSink<ArtifactPart> sink) {
+        WorkspacePath folder = scope.folder();
         List<ClaudeFiles.Transcript> transcripts = new ArrayList<>();
-        for (Location project : ClaudeFiles.children(
-                locations.projectsDir().get(),
-                path -> ClaudeFiles.names(path.getFileName().toString(), folder.path()))) {
+        for (Location project : ClaudeFiles.projects(locations, folder)) {
             transcripts.addAll(ClaudeFiles.transcripts(project));
         }
+        transcripts.removeIf(transcript -> !scope.covers(transcript.id()));
         transcripts.sort(Comparator.comparing(ClaudeFiles.Transcript::modified).reversed());
         int limit = Math.min(MAX_CONVERSATIONS, transcripts.size());
         for (ClaudeFiles.Transcript transcript : transcripts.subList(0, limit)) {
@@ -169,7 +172,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     private Optional<ConversationFiles> conversation(
             ProviderQuery query, WorkspacePath folder, ClaudeFiles.Transcript transcript, ScanSink<ArtifactPart> sink) {
         Optional<TranscriptFiles> main = cache.read(transcript.file().host(), sink::cancelled);
-        if (main.isEmpty() || !startedIn(folder, main.get())) {
+        if (main.isEmpty() || !ClaudeFiles.startedIn(folder, main.get().cwd())) {
             return Optional.empty();
         }
         Map<WorkspacePath, Change> touched = new LinkedHashMap<>();
@@ -201,12 +204,6 @@ public final class ClaudeArtifactSource implements ArtifactSource {
         }
         return new ConversationFiles(
                 id(), transcript.id(), transcript.modified(), files, touched.size() - files.size());
-    }
-
-    private static boolean startedIn(WorkspacePath folder, TranscriptFiles files) {
-        return files.cwd()
-                .flatMap(cwd -> WorkspacePath.of(folder.env(), cwd).value())
-                .equals(Optional.of(folder));
     }
 
     private static void merge(ShellEnvironment env, TranscriptFiles files, Map<WorkspacePath, Change> into) {

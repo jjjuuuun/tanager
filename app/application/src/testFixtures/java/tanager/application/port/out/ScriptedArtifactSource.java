@@ -6,22 +6,22 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import tanager.domain.history.ShellEnvironment;
-import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 
 /** {@link ArtifactSource} 의 수작업 Fake(#330). {@link #onScan} 으로 정한 일을 하고 받은 쿼리를 기록한다. 스레드 안전. */
 public final class ScriptedArtifactSource implements ArtifactSource {
     private final ProviderId id;
     private final List<ProviderQuery> queries = new ArrayList<>();
-    private BiConsumer<WorkspacePath, ScanSink<ArtifactPart>> script = (folder, sink) -> {};
+    private BiConsumer<ConversationScope, ScanSink<ArtifactPart>> script = (scope, sink) -> {};
 
     public ScriptedArtifactSource(ProviderId id) {
         this.id = Objects.requireNonNull(id, "id");
     }
 
     /** scan 이 할 일. */
-    public synchronized ScriptedArtifactSource onScan(BiConsumer<WorkspacePath, ScanSink<ArtifactPart>> next) {
+    public synchronized ScriptedArtifactSource onScan(BiConsumer<ConversationScope, ScanSink<ArtifactPart>> next) {
         script = Objects.requireNonNull(next, "next");
         return this;
     }
@@ -42,13 +42,13 @@ public final class ScriptedArtifactSource implements ArtifactSource {
     }
 
     @Override
-    public void scan(ProviderQuery query, WorkspacePath folder, ScanSink<ArtifactPart> sink) {
-        BiConsumer<WorkspacePath, ScanSink<ArtifactPart>> now;
+    public void scan(ProviderQuery query, ConversationScope scope, ScanSink<ArtifactPart> sink) {
+        BiConsumer<ConversationScope, ScanSink<ArtifactPart>> now;
         synchronized (this) {
             queries.add(query);
             now = script;
         }
-        now.accept(folder, sink);
+        now.accept(scope, sink);
     }
 
     /** 받은 쿼리들(받은 순서, 불변 사본). */
