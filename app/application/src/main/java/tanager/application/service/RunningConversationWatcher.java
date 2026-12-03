@@ -28,6 +28,7 @@ import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.SessionLeaf;
 import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.session.LiveSessions;
 
 /**
  * 가져온 대화 중 지금 이 앱의 창에서 실행 중인 것을 찾아 상태에 알린다(#322 — 사이드바 대화 줄의 초록 점).
@@ -37,7 +38,7 @@ import tanager.domain.history.ShellEnvironment;
  *       VM 을 깨우지 않고 홈도 새로 묻지 않는다(대화를 읽을 때 기억한 값을 쓴다 — {@code wsl.exe} 를 더 부르지 않는다, NFR-10).
  *   <li>어떻게: 도구가 적어 둔 프로세스({@link ConversationSource#processes})를 하나씩 {@link AppProcesses#runsInPane} 로 확인한다. 도구가
  *       적은 상태 글자(busy · idle)는 믿지 않는다 — 프로세스가 끝난 뒤에도 남는다.
- *   <li>언제: 세션 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다.
+ *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다.
  * </ul>
  *
  * <p>예약 · 진행 중은 {@link #monitor} 로 지킨다. 출력 포트 일정을 조율하는 가변 상태라 규칙 8 의 예외로 application 에 둔다(ADR-0013 과 같은
@@ -61,6 +62,7 @@ public final class RunningConversationWatcher {
     private Optional<Cancellable> timer = Optional.empty();
     private boolean checking;
     private boolean again;
+    private Set<ShellEnvironment> lastOpen = Set.of();
 
     /**
      * 만들면서 {@code state} 의 이벤트를 구독한다.
@@ -85,10 +87,20 @@ public final class RunningConversationWatcher {
 
     // actor 스레드
     private void onEvent(AppEvent event) {
-        if (event instanceof AppEvent.SessionsChanged
-                || event instanceof AppEvent.SettingsChanged
-                || event instanceof AppEvent.ConversationsChanged) {
+        if (event instanceof AppEvent.SettingsChanged
+                || event instanceof AppEvent.ConversationsChanged
+                || (event instanceof AppEvent.SessionsChanged(var sessions) && environmentsChanged(sessions))) {
             request();
+        }
+    }
+
+    // 같은 환경의 창이 하나 끝난 것은 주기에 맡긴다 — 배포판이 닫히는 중이면 나머지 창이 아직 실행 중으로 보여, 바로 읽으면 다시 깨울 수 있다(#360)
+    private boolean environmentsChanged(LiveSessions sessions) {
+        Set<ShellEnvironment> now = openEnvironments(sessions.leaves());
+        synchronized (monitor) {
+            boolean changed = !now.equals(lastOpen);
+            lastOpen = now;
+            return changed;
         }
     }
 

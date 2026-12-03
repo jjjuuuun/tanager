@@ -173,6 +173,9 @@ public final class SwingUi {
                 latestTitles.set(ConversationTitles.of(listed));
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
             }
+            if (event instanceof AppEvent.SessionsChanged) {
+                Optional.ofNullable(shown.get()).ifPresent(MainWindow::sessionsChanged);
+            }
             // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
                     || event instanceof AppEvent.EnvironmentsChanged

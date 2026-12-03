@@ -494,7 +494,10 @@ final class MainWindow {
     /** 이력 · 세션 · 환경 순서가 바뀌었다 — 사이드바를 다음 틱에 한 번 다시 그린다(#84). EDT 에서 부른다. */
     void historyChanged() {
         sidebar.requestRefresh();
-        // 잠들어 있던 WSL 에 세션이 떴을 수 있다(#353)
+    }
+
+    /** 세션이 바뀌었다 — 잠들어 있던 WSL 에 세션이 떴을 수 있다(#353 · #360). EDT 에서 부른다. */
+    void sessionsChanged() {
         toolData.retry();
     }
 

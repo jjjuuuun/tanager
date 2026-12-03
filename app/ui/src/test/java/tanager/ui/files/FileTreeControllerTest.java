@@ -13,8 +13,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import javax.swing.JLabel;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
+import javax.swing.plaf.basic.BasicHTML;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -126,6 +128,58 @@ class FileTreeControllerTest {
 
     private static ArtifactPart worktree(String name) {
         return new ArtifactPart.Worktree(new StoredItem(path("/w/a/" + name), 1, 1, false, Optional.empty()));
+    }
+
+    private static FileNode leaf(String label) {
+        return new FileNode(label, label, "", "", false, Optional.empty(), List.of());
+    }
+
+    @Test
+    @DisplayName("펼친 자식이 있는 묶음을 접으면 다시 그려도 접힌 채이고, 다시 펼치면 자식은 펼쳐져 있다(#360)")
+    void collapsedGroupStaysCollapsed() {
+        // given
+        FileNode child =
+                FileNode.group("kind", "대화 기록", "", "", List.of(leaf("대화"))).look(FileNode.Look.OPEN);
+        FileNode local = FileNode.group("LOCAL", "Local", "", "", List.of(child));
+        panel.show(List.of(local), "", false);
+        assertThat(panel.visibleRows()).containsExactly("Local", "대화 기록", "대화");
+
+        // when
+        panel.tree().collapseRow(0);
+        panel.show(List.of(local, leaf("새 줄")), "", false);
+
+        // then
+        assertThat(panel.visibleRows()).containsExactly("Local", "새 줄");
+
+        // when
+        panel.tree().expandRow(0);
+
+        // then
+        assertThat(panel.visibleRows()).containsExactly("Local", "대화 기록", "대화", "새 줄");
+    }
+
+    @Test
+    @DisplayName("HTML 로 시작하는 이름도 글자 그대로 보인다(#360)")
+    void namesAreNotHtml() {
+        // given
+        panel.show(List.of(leaf("<html><b>x")), "", false);
+
+        // when
+        Component row = panel.tree()
+                .getCellRenderer()
+                .getTreeCellRendererComponent(
+                        panel.tree(),
+                        panel.tree().getPathForRow(0).getLastPathComponent(),
+                        false,
+                        false,
+                        true,
+                        0,
+                        false);
+
+        // then
+        JLabel name = (JLabel) ((Container) row).getComponent(0);
+        assertThat(name.getText()).isEqualTo("<html><b>x");
+        assertThat(name.getClientProperty(BasicHTML.propertyKey)).isNull();
     }
 
     @Test
