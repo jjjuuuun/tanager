@@ -35,7 +35,7 @@ public final class ArtifactController {
         this.clock = Objects.requireNonNull(clock, "clock");
         this.zone = Objects.requireNonNull(zone, "zone");
         panel.onRefresh(this::refresh);
-        panel.show(List.of(), Msg.TOOLKIT_NO_TARGET.text(), false);
+        panel.show(List.of(), Msg.ARTIFACTS_NO_TARGET.text(), false);
     }
 
     /** 대상이 바뀔 수 있는 일이 있었다. */
