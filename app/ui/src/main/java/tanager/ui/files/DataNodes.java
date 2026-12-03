@@ -15,9 +15,10 @@ import tanager.domain.toolkit.ToolDataPart.Kind;
 import tanager.domain.toolkit.ToolDataPart.OfConversation;
 import tanager.domain.toolkit.ToolDataPart.Orphan;
 import tanager.ui.i18n.Msg;
+import tanager.ui.toolkit.ToolkitGroup;
 
 /**
- * Claude 데이터 보고 → 줄(순수, FR-TK-13, #330 · #353): 고른 대상의 대화 기록 · 되감기 스냅샷 · 세션 환경, 끝에 폴더와 무관한 공용 묶음. 묶음 안은 큰 것부터고
+ * Claude 데이터 보고 → 줄(순수, FR-TK-13, #330 · #353): 도구함처럼 Local(고른 대상의 대화 기록 · 되감기 스냅샷 · 세션 환경)과 Global(어느 폴더와도 이을 수 없는 것). 묶음 안은 큰 것부터고
  * 빈 묶음은 보이지 않는다. 줄을 열면 폴더가 열린다 — 내용은 앱에서 열지 않는다.
  */
 final class DataNodes {
@@ -27,6 +28,29 @@ final class DataNodes {
     private DataNodes() {}
 
     static List<FileNode> of(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
+        List<ToolDataPart> outside = new ArrayList<>(of(report, Orphan.class));
+        outside.addAll(of(report, Internal.class));
+        List<FileNode> groups = new ArrayList<>();
+        add(
+                groups,
+                FileNode.Look.STRONG,
+                ToolkitGroup.LOCAL.name(),
+                ToolkitGroup.LOCAL.label(),
+                Msg.DATA_LOCAL_TIP.text(),
+                of(report, OfConversation.class),
+                local(report, titles, now, zone));
+        add(
+                groups,
+                FileNode.Look.STRONG,
+                ToolkitGroup.GLOBAL.name(),
+                ToolkitGroup.GLOBAL.label(),
+                Msg.DATA_GLOBAL_TIP.text(),
+                outside,
+                global(report, titles, now, zone));
+        return List.copyOf(groups);
+    }
+
+    private static List<FileNode> local(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> groups = new ArrayList<>();
         List<OfConversation> own = of(report, OfConversation.class);
         for (Kind kind : Kind.values()) {
@@ -36,22 +60,14 @@ final class DataNodes {
             for (OfConversation part : parts) {
                 rows.add(row(kind, part.id().value(), part.item(), titles, now, zone));
             }
-            add(groups, kind.name(), label(kind).text(), tip(kind).text(), parts, rows);
+            String label = label(kind).text();
+            add(groups, FileNode.Look.OPEN, kind.name(), label, tip(kind).text(), parts, rows);
         }
-        List<ToolDataPart> shared = new ArrayList<>(of(report, Orphan.class));
-        shared.addAll(of(report, Internal.class));
-        add(
-                groups,
-                "internal",
-                Msg.DATA_INTERNAL.text(),
-                Msg.DATA_INTERNAL_TIP.text(),
-                shared,
-                shared(report, titles, now, zone));
-        return List.copyOf(groups);
+        return groups;
     }
 
     // 기록 없는 대화의 것은 수십 개일 수 있다 — 종류마다 접힌 한 줄로 모은다
-    private static List<FileNode> shared(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
+    private static List<FileNode> global(ToolDataReport report, ConversationTitles titles, Instant now, ZoneId zone) {
         List<FileNode> rows = new ArrayList<>();
         List<Orphan> orphans = of(report, Orphan.class);
         for (Kind kind : Kind.values()) {
@@ -62,7 +78,7 @@ final class DataNodes {
                 children.add(row(kind, part.folder(), part.item(), titles, now, zone));
             }
             String label = Msg.DATA_NO_HISTORY.text(label(kind).text());
-            add(rows, kind.name(), label, Msg.DATA_NO_HISTORY_TIP.text(), parts, children);
+            add(rows, FileNode.Look.PLAIN, kind.name(), label, Msg.DATA_NO_HISTORY_TIP.text(), parts, children);
         }
         for (Internal part : of(report, Internal.class)) {
             rows.add(ArtifactNodes.folder(part.folder(), part.folder(), part.item(), now, zone));
@@ -80,13 +96,14 @@ final class DataNodes {
 
     private static void add(
             List<FileNode> groups,
+            FileNode.Look look,
             String id,
             String label,
             String tip,
             List<? extends ToolDataPart> parts,
             List<FileNode> children) {
         if (!children.isEmpty()) {
-            groups.add(FileNode.group(id, label, total(parts), tip, children));
+            groups.add(FileNode.group(id, label, total(parts), tip, children).look(look));
         }
     }
 

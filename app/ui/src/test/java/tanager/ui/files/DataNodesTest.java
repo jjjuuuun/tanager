@@ -46,10 +46,10 @@ class DataNodesTest {
     }
 
     @Test
-    @DisplayName("대화 기록 · 되감기 · 세션 환경 묶음에 대화를 큰 것부터 크기와 함께 놓는다 — 빈 묶음은 없다")
-    void groupsBySize() {
+    @DisplayName("맨 위는 Local · Global 이고, Local 안의 대화 기록 · 되감기 · 세션 환경 묶음에 대화를 큰 것부터 크기와 함께 놓는다 — 빈 묶음은 없다(#353)")
+    void localGroupsBySize() {
         // when
-        List<FileNode> kinds = nodes(
+        List<FileNode> groups = nodes(
                 ConversationTitles.NONE,
                 part(Kind.CONVERSATION, "c2", 2),
                 part(Kind.CONVERSATION, "c3", 5),
@@ -57,16 +57,21 @@ class DataNodesTest {
                 part(Kind.SESSION_ENV, "c2", 0));
 
         // then
-        assertThat(kinds)
+        assertThat(groups)
+                .extracting(node -> node.label() + " " + node.detail())
+                .containsExactly("Local 11 KB");
+        assertThat(groups.getFirst().children())
                 .extracting(node -> node.label() + " " + node.detail())
                 .containsExactly("대화 기록 7 KB", "되감기 스냅샷 4 KB", "세션 환경 0 KB");
-        assertThat(kinds.getFirst().children()).extracting(FileNode::label).containsExactly("대화 c3", "대화 c2");
+        assertThat(groups.getFirst().children().getFirst().children())
+                .extracting(FileNode::label)
+                .containsExactly("대화 c3", "대화 c2");
         assertThat(nodes(ConversationTitles.NONE)).isEmpty();
     }
 
     @Test
-    @DisplayName("폴더와 무관한 것은 끝의 공용 묶음에 따로 — 기록 없는 대화의 것은 종류마다 접힌 한 줄로 모은다(#353)")
-    void sharedGroupComesLast() {
+    @DisplayName("폴더와 이을 수 없는 것은 Global 에 — 기록 없는 대화의 것은 종류마다 한 줄로 모은다. 두 그룹의 뜻은 툴팁이 말한다(#353)")
+    void globalHoldsWhatHasNoFolder() {
         // when
         List<FileNode> groups = nodes(
                 ConversationTitles.NONE,
@@ -78,10 +83,12 @@ class DataNodesTest {
         // then
         assertThat(groups)
                 .extracting(node -> node.label() + " " + node.detail())
-                .containsExactly("대화 기록 1 KB", "공용(폴더와 무관) 7 KB");
-        List<FileNode> shared = groups.getLast().children();
-        assertThat(shared).extracting(FileNode::label).containsExactly("되감기 스냅샷 · 기록 없는 대화", "shell-snapshots");
-        assertThat(shared.getFirst().children()).extracting(FileNode::label).containsExactly("old name", "대화 c8");
+                .containsExactly("Local 1 KB", "Global 7 KB");
+        assertThat(groups.getFirst().tooltip()).contains("고른 폴더");
+        assertThat(groups.getLast().tooltip()).contains("어느 폴더와도 이을 수 없");
+        List<FileNode> global = groups.getLast().children();
+        assertThat(global).extracting(FileNode::label).containsExactly("되감기 스냅샷 · 기록 없는 대화", "shell-snapshots");
+        assertThat(global.getFirst().children()).extracting(FileNode::label).containsExactly("old name", "대화 c8");
     }
 
     @Test
@@ -89,10 +96,12 @@ class DataNodesTest {
     void usesKnownTitles() {
         // when
         List<FileNode> kinds = nodes(
-                ConversationTitlesTest.titles(UBUNTU, new ConversationId("c1"), Optional.of("로그인 고치기")),
-                part(Kind.CONVERSATION, "c1", 2),
-                part(Kind.CONVERSATION, "c2", 1),
-                part(Kind.REWIND, "c1", 1));
+                        ConversationTitlesTest.titles(UBUNTU, new ConversationId("c1"), Optional.of("로그인 고치기")),
+                        part(Kind.CONVERSATION, "c1", 2),
+                        part(Kind.CONVERSATION, "c2", 1),
+                        part(Kind.REWIND, "c1", 1))
+                .getFirst()
+                .children();
 
         // then
         List<FileNode> conversations = kinds.getFirst().children();
@@ -106,6 +115,8 @@ class DataNodesTest {
     void conversationsOpenTheFolder() {
         // when
         FileNode.Target target = nodes(ConversationTitles.NONE, part(Kind.CONVERSATION, "c1", 1))
+                .getFirst()
+                .children()
                 .getFirst()
                 .children()
                 .getFirst()

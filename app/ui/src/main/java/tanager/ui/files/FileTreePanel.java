@@ -276,8 +276,10 @@ public final class FileTreePanel {
         for (int i = 0; i < at.getChildCount(); i++) {
             TreePath path = parent.pathByAddingChild(at.getChildAt(i));
             List<String> ids = new ArrayList<>(parentIds);
-            ids.add(nodeOf(path).orElseThrow().id());
-            boolean open = expanded.contains(ids) || (openGroups && ids.size() == 1 && !collapsed.contains(ids));
+            FileNode node = nodeOf(path).orElseThrow();
+            ids.add(node.id());
+            boolean openFirst = (openGroups && ids.size() == 1) || node.look() == FileNode.Look.OPEN;
+            boolean open = expanded.contains(ids) || (openFirst && !collapsed.contains(ids));
             if (open) {
                 tree.expandPath(path);
             }
@@ -371,6 +373,10 @@ public final class FileTreePanel {
             detail.setText(node.map(FileNode::detail).orElse(""));
             Themed.foreground(name, node.map(FileNode::dim).orElse(false) ? ColorToken.MUTED : ColorToken.TEXT);
             Themed.foreground(detail, ColorToken.MUTED);
+            boolean strong = node.map(FileNode::look)
+                    .filter(look -> look == FileNode.Look.STRONG)
+                    .isPresent();
+            name.setFont(detail.getFont().deriveFont(strong ? Font.BOLD : Font.PLAIN));
             // 보이는 폭에 맞춘다 — 긴 이름은 … 로 줄고 크기 · 시각은 늘 보인다
             int depth = ((DefaultMutableTreeNode) value).getLevel();
             int left = INDENT * depth;

@@ -198,7 +198,7 @@ class ClaudeDataSourceTest {
     }
 
     @Test
-    @DisplayName("대화 기록 폴더의 이름을 읽지 못하면 기록이 없다고 단정하지 않는다 — 다른 폴더의 것이 공용에 섞이지 않게")
+    @DisplayName("대화 기록 폴더의 이름을 읽지 못하면 기록이 없다고 단정하지 않는다 — 다른 폴더의 것이 섞이지 않게")
     void unreadableProjectsMakeNoOrphans() throws IOException {
         // given: 폴더여야 할 곳이 파일이다
         Path elsewhere = claude.resolveSibling("moved");

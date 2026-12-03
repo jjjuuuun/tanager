@@ -253,7 +253,7 @@ public final class FileTreeController<R> {
             return DataNodes.of(report, titles, now, zone);
         }
 
-        // 공용 묶음은 어느 대상에나 있다
+        // Global 은 어느 대상에나 있다
         @Override
         public boolean nothing(ToolDataReport report) {
             return report.parts().stream().noneMatch(ToolDataPart.OfConversation.class::isInstance);

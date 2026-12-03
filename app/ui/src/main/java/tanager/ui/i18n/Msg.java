@@ -523,8 +523,8 @@ public enum Msg {
     DATA_REWIND_TIP("data.rewindTip"),
     DATA_SESSION_ENV("data.sessionEnv"),
     DATA_SESSION_ENV_TIP("data.sessionEnvTip"),
-    DATA_INTERNAL("data.internal"),
-    DATA_INTERNAL_TIP("data.internalTip"),
+    DATA_LOCAL_TIP("data.localTip"),
+    DATA_GLOBAL_TIP("data.globalTip"),
     DATA_NO_HISTORY("data.noHistory"),
     DATA_NO_HISTORY_TIP("data.noHistoryTip");
 

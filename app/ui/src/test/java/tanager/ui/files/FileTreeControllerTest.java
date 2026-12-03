@@ -273,7 +273,7 @@ class FileTreeControllerTest {
                 "sessions", new StoredItem(path("/h/sessions"), 1, 1, false, Optional.empty()));
         data.listener.accept(new ToolDataReport(A, List.of(shared), Progress.COMPLETE));
         String empty = panel.statusText();
-        assertThat(panel.visibleRows()).containsExactly("공용(폴더와 무관)", "sessions");
+        assertThat(panel.visibleRows()).containsExactly("Global", "sessions");
         screen.signal(new Signal.Selected(B));
         ToolDataPart part = new ToolDataPart.OfConversation(
                 ToolDataPart.Kind.REWIND, ID, new StoredItem(path("/h/c1"), 1, 1, false, Optional.empty()));
@@ -284,6 +284,49 @@ class FileTreeControllerTest {
         assertThat(empty).isEqualTo("이 폴더의 Claude 데이터를 찾지 못했다");
         assertThat(panel.titleText()).isEqualTo("Claude 데이터 · b");
         assertThat(panel.statusText()).isEqualTo("크기만 보인다. 내용은 열지 않는다");
+    }
+
+    @Test
+    @DisplayName("Claude 데이터는 Local 을 대화까지 펼치고 Global 의 기록 없는 대화는 접어 둔다. Local · Global 머리는 도구함처럼 굵다(#353)")
+    void dataOpensLocalAndFoldsOrphans() {
+        // given
+        FakeDataQuery data = new FakeDataQuery();
+        FileTreeController<ToolDataReport> screen =
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+        StoredItem item = new StoredItem(path("/h/c1"), 1, 1, false, Optional.empty());
+        screen.shown(true);
+        screen.signal(new Signal.Selected(A));
+
+        // when
+        data.listener.accept(new ToolDataReport(
+                A,
+                List.of(
+                        new ToolDataPart.OfConversation(ToolDataPart.Kind.REWIND, ID, item),
+                        new ToolDataPart.Orphan(ToolDataPart.Kind.REWIND, "c9", item)),
+                Progress.COMPLETE));
+
+        // then
+        assertThat(panel.visibleRows()).containsExactly("Local", "되감기 스냅샷", "대화 c1", "Global", "되감기 스냅샷 · 기록 없는 대화");
+        assertThat(bold(0)).isTrue();
+        assertThat(bold(1)).isFalse();
+        assertThat(bold(3)).isTrue();
+
+        // when: 사용자가 접은 묶음은 다시 재도 접혀 있다
+        panel.tree().collapseRow(1);
+        panel.refreshButton().doClick();
+        data.listener.accept(new ToolDataReport(
+                A, List.of(new ToolDataPart.OfConversation(ToolDataPart.Kind.REWIND, ID, item)), Progress.COMPLETE));
+
+        // then
+        assertThat(panel.visibleRows()).containsExactly("Local", "되감기 스냅샷");
+    }
+
+    private boolean bold(int row) {
+        Object node = panel.tree().getPathForRow(row).getLastPathComponent();
+        Container drawn = (Container) panel.tree()
+                .getCellRenderer()
+                .getTreeCellRendererComponent(panel.tree(), node, false, true, false, row, false);
+        return drawn.getComponent(0).getFont().isBold();
     }
 
     @Test

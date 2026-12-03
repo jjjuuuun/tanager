@@ -18,7 +18,7 @@ public sealed interface ToolDataPart {
         }
     }
 
-    /** 공용: 도구가 안에서 쓰는 폴더 — 어느 폴더와도 이을 수 없다. */
+    /** 도구가 안에서 쓰는 폴더 — 어느 폴더와도 이을 수 없다. */
     record Internal(String folder, StoredItem item) implements ToolDataPart {
         public Internal {
             Objects.requireNonNull(folder, "folder");
@@ -26,7 +26,7 @@ public sealed interface ToolDataPart {
         }
     }
 
-    /** 공용: 대화 기록이 없어 어느 폴더의 것인지 알 수 없는 것. {@code folder} 는 도구가 정한 폴더 이름 — 보통 대화 ID 다. */
+    /** 대화 기록이 없어 어느 폴더의 것인지 알 수 없는 것. {@code folder} 는 도구가 정한 폴더 이름 — 보통 대화 ID 다. */
     record Orphan(Kind kind, String folder, StoredItem item) implements ToolDataPart {
         public Orphan {
             Objects.requireNonNull(kind, "kind");
