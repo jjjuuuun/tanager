@@ -16,14 +16,34 @@ public sealed interface ToolkitWarning {
         }
     }
 
-    /** 파일 형식이 틀렸다. 줄 번호(1부터)만 담는다. */
-    record Malformed(SourceRef source, OptionalInt line) implements ToolkitWarning {
+    /** 파일 형식이 틀렸다. 줄 번호(1부터)와 무엇이 틀렸는지만 담는다(#325). */
+    record Malformed(SourceRef source, OptionalInt line, Problem problem) implements ToolkitWarning {
         public Malformed {
             Objects.requireNonNull(source, "source");
             Objects.requireNonNull(line, "line");
+            Objects.requireNonNull(problem, "problem");
             if (line.isPresent() && line.getAsInt() < 1) {
                 throw new IllegalArgumentException("줄 번호는 1 이상이다: " + line.getAsInt());
             }
+        }
+
+        /** JSON 파일의 형식 오류. */
+        public Malformed(SourceRef source, OptionalInt line) {
+            this(source, line, Problem.JSON);
+        }
+
+        /** 무엇이 틀렸는가. 프런트매터는 Markdown 맨 앞 {@code ---} 사이의 YAML 이다. */
+        public enum Problem {
+            /** JSON 으로 읽을 수 없거나 모양이 다르다. */
+            JSON,
+            /** 프런트매터를 닫는 {@code ---} 가 없다. */
+            FRONTMATTER_NOT_CLOSED,
+            /** 프런트매터 값의 따옴표 짝이 맞지 않는다. */
+            QUOTES,
+            /** 프런트매터를 YAML 로 읽을 수 없다. */
+            YAML,
+            /** 프런트매터가 {@code 키: 값} 모음이 아니다. */
+            NOT_KEY_VALUE
         }
     }
 

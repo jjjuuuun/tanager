@@ -54,11 +54,15 @@ class ActionIdsTest {
         assertThat(ActionIds.actionOf("tree.search")).contains(new KeyAction.SearchTree());
         assertThat(ActionIds.actionOf("settings.open")).contains(new KeyAction.OpenSettings());
         assertThat(ActionIds.actionOf("toolkit.toggle")).contains(new KeyAction.ToggleToolkit());
+        assertThat(ActionIds.actionOf("artifacts.toggle")).contains(new KeyAction.ToggleArtifacts());
+        assertThat(ActionIds.actionOf("toolData.toggle")).contains(new KeyAction.ToggleToolData());
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ToggleToolData())).isEmpty();
+        assertThat(Keymap.defaults().keyOf(new KeyAction.ToggleArtifacts())).isEmpty();
     }
 
     @Test
-    @DisplayName(
-            "창 구성 A 의 동작 id(#273): folder.open · settings.openJson · font.bigger · font.smaller · font.reset · palette.open · statusBar.toggle")
+    @DisplayName("창 구성 A 의 동작 id(#273): folder.open · settings.openJson · font.bigger · font.smaller · font.reset ·"
+            + " palette.open · statusBar.toggle")
     void chromeIds() {
         // given
         java.util.Map<String, KeyAction> expected = java.util.Map.of(
@@ -98,6 +102,15 @@ class ActionIdsTest {
         }
         assertThat(ActionIds.actionOf("tab.select0")).isEmpty();
         assertThat(ActionIds.actionOf("tab.select11")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이 창을 새 탭으로 id(#332): pane.toNewTab — 설정 › 키에서 고를 수 있게 동작 목록에 있다")
+    void paneToNewTabId() {
+        // then
+        assertThat(ActionIds.actionOf("pane.toNewTab")).contains(new KeyAction.PaneToNewTab());
+        assertThat(ActionIds.idOf(new KeyAction.PaneToNewTab())).isEqualTo("pane.toNewTab");
+        assertThat(ActionIds.all()).contains(new KeyAction.PaneToNewTab());
     }
 
     @Test

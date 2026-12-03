@@ -104,6 +104,45 @@ class SecretMaskingTest {
         }
     }
 
+    @Test
+    @DisplayName("프런트매터를 다시 읽는 경로(#325)와 형식 오류에서도 보이기로 한 키 밖의 값은 새어 나가지 않는다")
+    void noSecretLeavesFromLenientFrontmatter() throws IOException {
+        // given — 엄격한 YAML 로 읽히지 않는 프런트매터에 비밀이 섞여 있다
+        Path claude = Files.createDirectories(tmp.resolve("project").resolve(".claude"));
+        String secrets = "api-key: key: S3CR3T-FAKE-901\nhooks: {Stop: S3CR3T-FAKE-902}\nmcpServers:\n\tdb:\n"
+                + "\t\tenv:\n\t\t\tTOKEN: S3CR3T-FAKE-903\n";
+        String lenient = "---\nname: ship\ndescription: a: b\n" + secrets + "---\n";
+        String broken = "---\nname: ship\ndescription: a: b\n" + secrets + "token: \"S3CR3T-FAKE-904\n---\n";
+        write(claude.resolve("skills/ship/SKILL.md"), lenient);
+        write(claude.resolve("skills/torn/SKILL.md"), broken);
+        write(claude.resolve("agents/ship.md"), lenient);
+        write(claude.resolve("agents/torn.md"), broken);
+        write(claude.resolve("commands/ship.md"), lenient);
+        write(claude.resolve("rules/torn.md"), broken);
+        ClaudeFixture fixture = new ClaudeFixture().mount(PROJECT, tmp.resolve("project"));
+        List<ToolkitScan> scans = new ArrayList<>();
+
+        // when
+        List<LogRecord> logs = captureLogs(() -> scans.add(ok(new ClaudeToolkitProvider()
+                .scan(new ToolkitQuery(PROJECT, Optional.empty(), fixture.hostFunction())))));
+
+        // then
+        ToolkitScan scan = scans.getFirst();
+        assertThat(scan.items())
+                .filteredOn(i -> i.name().equals("ship"))
+                .hasSize(3)
+                .allSatisfy(i -> assertThat(i.description()).contains("a: b"));
+        assertThat(scan.warnings()).hasSize(3);
+        List<String> outputs = new ArrayList<>(texts(scan));
+        logs.forEach(record -> outputs.add(text(record)));
+        assertThat(outputs).noneMatch(text -> SECRET.matcher(text).find());
+    }
+
+    private static void write(Path file, String text) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
     /** 결과에 든 모든 글자 — 항목 · 속성 · 경고의 {@code toString} 과 각 문자열 필드. */
     private static List<String> texts(ToolkitScan scan) {
         List<String> texts = new ArrayList<>();

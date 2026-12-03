@@ -29,6 +29,7 @@ import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.DirectoryTree;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryPolicy;
@@ -40,10 +41,13 @@ import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.i18n.Msg;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.ThemeColors;
 
-/** 사이드바의 이전 대화 — 접힌 "대화 N" 묶음 · 대화 줄 · 더 보기 · 이어서 하기(FR-TK-09, #219, 시안 B). */
+/** 사이드바의 이전 대화 — 폴더 바로 아래의 대화 줄 · 초록 점 · 더 보기 · 이어서 하기(FR-TK-09, #219 · #322). */
 class SidebarConversationsTest {
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -55,6 +59,7 @@ class SidebarConversationsTest {
 
     private final AtomicReference<WorkHistory> history = new AtomicReference<>();
     private final AtomicReference<List<PastConversation>> talks = new AtomicReference<>(List.of());
+    private final AtomicReference<Set<ConversationRef>> running = new AtomicReference<>(Set.of());
     private final List<Map<WorkspacePath, Integer>> asked = new ArrayList<>();
     // HistoryTreeQuery 와 같은 규칙: 평소에는 20개 + 폴더별 보일 수, 검색 중에는 맞은 대화를 모두
     private final QueryHistoryTreeUseCase query = (text, showHidden, shown) -> {
@@ -62,7 +67,6 @@ class SidebarConversationsTest {
         boolean searching = !text.isBlank();
         return DirectoryTree.project(
                 history.get(),
-                List.of(),
                 talks.get(),
                 new TreeQuery(
                         text,
@@ -70,7 +74,9 @@ class SidebarConversationsTest {
                         List.of(UBUNTU),
                         searching ? Integer.MAX_VALUE : TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER,
                         Set.of(),
-                        searching ? Map.of() : shown));
+                        searching ? Map.of() : shown),
+                Set.of(),
+                running.get());
     };
     private final Copies interactions = new Copies();
     private final RecordingConversations conversations = new RecordingConversations();
@@ -163,7 +169,7 @@ class SidebarConversationsTest {
         tree.getActionMap().get(name).actionPerformed(null);
     }
 
-    // 환경 · /home/me · a 를 펴서 a 의 묶음과 b 가 보이게 한다(묶음은 접힌 채)
+    // 환경 · /home/me · a 를 펴서 a 의 대화와 b 가 보이게 한다
     private SidebarPanel panel() {
         return onEdt(() -> {
             SidebarPanel created = new SidebarPanel(query, new NoManage(), Runnable::run, interactions);
@@ -174,10 +180,6 @@ class SidebarConversationsTest {
             created.tree().expandPath(pathOf(created.tree(), "a"));
             return created;
         });
-    }
-
-    private static String group(int count) {
-        return Msg.SIDEBAR_CONVERSATIONS.text(count);
     }
 
     @BeforeEach
@@ -206,8 +208,8 @@ class SidebarConversationsTest {
     }
 
     @Test
-    @DisplayName("가져온 폴더 a(대화 3개): a 줄에 Claude 사용 표시(대화 수), 그 아래 접힌 '대화 3', 펴면 최근 순 · 절대 날짜")
-    void folderShowsCollapsedGroupThenRecentConversations() {
+    @DisplayName("가져온 폴더 a(대화 3개): a 줄에 Claude 사용 표시(대화 수), 바로 아래에 최근 순 대화 · 절대 날짜 — 묶음 줄은 없다(#322)")
+    void folderShowsRecentConversations() {
         // given: 오늘(서울 11-30) 09:00 · 11-27 · 2025-11-27
         history.set(claudeHistory());
         talks.set(List.of(
@@ -217,26 +219,80 @@ class SidebarConversationsTest {
         SidebarPanel panel = panel();
 
         // when
-        List<String> collapsed = onEdt(() -> visibleRows(panel.tree()));
-        List<String> opened = onEdt(() -> {
-            panel.tree().expandPath(pathOf(panel.tree(), group(3)));
-            return visibleRows(panel.tree());
-        });
+        List<String> rows = onEdt(() -> visibleRows(panel.tree()));
 
         // then
-        assertThat(collapsed).containsExactly("WSL · Ubuntu", "/home/me", "a", group(3), "b");
+        assertThat(rows).containsExactly("WSL · Ubuntu", "/home/me", "a", "오늘 대화", "며칠 전 대화", "작년 대화", "b");
         assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
                 .isEqualTo(new SidebarItem.Decoration.ClaudeUse(3));
         assertThat(onEdt(() -> item(panel.tree(), "b").decoration())).isEqualTo(new SidebarItem.Decoration.None());
-        assertThat(opened).containsExactly("WSL · Ubuntu", "/home/me", "a", group(3), "오늘 대화", "며칠 전 대화", "작년 대화", "b");
         assertThat(onEdt(() -> List.of(
                         item(panel.tree(), "오늘 대화").decoration(),
                         item(panel.tree(), "며칠 전 대화").decoration(),
                         item(panel.tree(), "작년 대화").decoration())))
                 .containsExactly(
-                        new SidebarItem.Decoration.Dated("09:00", Optional.empty()),
-                        new SidebarItem.Decoration.Dated("11.27", Optional.empty()),
-                        new SidebarItem.Decoration.Dated("25.11.27", Optional.empty()));
+                        new SidebarItem.Decoration.Dated("09:00", Optional.empty(), false),
+                        new SidebarItem.Decoration.Dated("11.27", Optional.empty(), false),
+                        new SidebarItem.Decoration.Dated("25.11.27", Optional.empty(), false));
+    }
+
+    @Test
+    @DisplayName("실행 중인 대화 줄에만 초록 점이 있고, 끝나면 사라진다 — 선택은 그대로다(#322)")
+    void onlyRunningConversationHasDot() {
+        // given
+        history.set(claudeHistory());
+        talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기")), talk("c2", 2, Optional.of("문서 정리"))));
+        running.set(Set.of(new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1"))));
+        SidebarPanel panel = panel();
+
+        // when
+        List<Boolean> before = onEdt(() -> dots(panel.tree()));
+        List<Boolean> painted =
+                onEdt(() -> List.of(paintsDot(panel.tree(), "로그인 고치기"), paintsDot(panel.tree(), "문서 정리")));
+        running.set(Set.of());
+        List<Boolean> after = onEdt(() -> {
+            panel.tree().setSelectionPath(pathOf(panel.tree(), "로그인 고치기"));
+            panel.refresh();
+            return dots(panel.tree());
+        });
+
+        // then: 최근 순이라 문서 정리 · 로그인 고치기
+        assertThat(before).containsExactly(false, true);
+        assertThat(painted).containsExactly(true, false);
+        assertThat(after).containsExactly(false, false);
+        assertThat(onEdt(() ->
+                        panel.tree().getSelectionPath().getLastPathComponent().toString()))
+                .isEqualTo("로그인 고치기");
+    }
+
+    private static List<Boolean> dots(JTree tree) {
+        List<Boolean> dots = new ArrayList<>();
+        for (int i = 0; i < tree.getRowCount(); i++) {
+            if (itemAt(tree, i).decoration() instanceof SidebarItem.Decoration.Dated dated) {
+                dots.add(dated.running());
+            }
+        }
+        return dots;
+    }
+
+    // 그 줄을 그린 그림에 ok 색이 있는가
+    private static boolean paintsDot(JTree tree, String label) {
+        java.awt.Component row = tree.getCellRenderer()
+                .getTreeCellRendererComponent(
+                        tree, pathOf(tree, label).getLastPathComponent(), false, false, true, 0, false);
+        row.setSize(260, 26);
+        java.awt.image.BufferedImage image =
+                new java.awt.image.BufferedImage(260, 26, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        row.paint(g);
+        g.dispose();
+        int ok = ThemeColors.get(ColorToken.OK).getRGB() & 0xFFFFFF;
+        for (int x = 0; x < 20; x++) {
+            if ((image.getRGB(x, 13) & 0xFFFFFF) == ok) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Test
@@ -247,10 +303,6 @@ class SidebarConversationsTest {
         talks.set(many(25));
         SidebarPanel panel = panel();
         String more = Msg.SIDEBAR_CONVERSATIONS_MORE.text(5);
-        onEdt(() -> {
-            panel.tree().expandPath(pathOf(panel.tree(), group(25)));
-            return null;
-        });
         assertThat(onEdt(() -> visibleRows(panel.tree()))).contains(more).doesNotContain("대화 5");
 
         // when
@@ -282,7 +334,6 @@ class SidebarConversationsTest {
         // when
         onEdt(() -> {
             JTree tree = panel.tree();
-            tree.expandPath(pathOf(tree, group(1)));
             TreePath row = pathOf(tree, "로그인 고치기");
             tree.setSelectionPath(row);
             click(tree, row, 2);
@@ -305,7 +356,6 @@ class SidebarConversationsTest {
         // when
         onEdt(() -> {
             JTree tree = panel.tree();
-            tree.expandPath(pathOf(tree, group(1)));
             SidebarItem row = item(tree, "로그인 고치기");
             panel.open(new MenuItem(MenuAction.OPEN_NEW_TAB, "새 탭", true), row);
             panel.open(new MenuItem(MenuAction.OPEN_RIGHT, "오른쪽", true), row);
@@ -318,8 +368,8 @@ class SidebarConversationsTest {
     }
 
     @Test
-    @DisplayName("폴더 · 묶음 메뉴 '여기서 claude --continue' 는 continueLatest(a, claude-code, empty) 를 부른다")
-    void continueFromFolderAndGroup() {
+    @DisplayName("폴더 메뉴 '여기서 claude --continue' 는 continueLatest(a, claude-code, empty) 를 부른다")
+    void continueFromFolder() {
         // given
         history.set(claudeHistory());
         talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기"))));
@@ -329,14 +379,12 @@ class SidebarConversationsTest {
         // when
         onEdt(() -> {
             panel.open(cont, item(panel.tree(), "a"));
-            panel.open(cont, item(panel.tree(), group(1)));
             panel.open(cont, item(panel.tree(), "b"));
             return null;
         });
 
         // then: b 는 claude-code 출처가 없어 메뉴에 없다 — 불려도 아무것도 하지 않는다
-        assertThat(conversations.calls)
-                .containsExactly("continue /home/me/a claude-code -", "continue /home/me/a claude-code -");
+        assertThat(conversations.calls).containsExactly("continue /home/me/a claude-code -");
     }
 
     @Test
@@ -350,7 +398,6 @@ class SidebarConversationsTest {
         // when
         List<String> rows = onEdt(() -> {
             JTree tree = panel.tree();
-            tree.expandPath(pathOf(tree, group(2)));
             panel.perform(MenuAction.COPY_SUMMARY, item(tree, "로그인 고치기"));
             panel.perform(MenuAction.COPY_SUMMARY, item(tree, Msg.SIDEBAR_CONVERSATION_UNTITLED.text()));
             return visibleRows(tree);
@@ -362,7 +409,7 @@ class SidebarConversationsTest {
     }
 
     @Test
-    @DisplayName("검색어가 요약에만 맞으면 묶음이 저절로 펴져 '대화 1 / 3' 과 맞은 대화만 보이고 강조되며 '결과 없음' 이 뜨지 않는다")
+    @DisplayName("검색어가 요약에만 맞으면 폴더 아래에 맞은 대화만 보이고 강조되며 '결과 없음' 이 뜨지 않는다")
     void searchRevealsMatchingConversation() {
         // given
         history.set(claudeHistory());
@@ -380,42 +427,38 @@ class SidebarConversationsTest {
         });
 
         // then: 거른 뒤 압축을 다시 계산해 /home/me/a 가 한 줄이 된다(DirectoryTree 규칙)
-        assertThat(rows)
-                .containsExactly(
-                        "WSL · Ubuntu", "/home/me/a", Msg.SIDEBAR_CONVERSATIONS_MATCHED.text(1, 3), "로그인 화면 고치기");
+        assertThat(rows).containsExactly("WSL · Ubuntu", "/home/me/a", "로그인 화면 고치기");
         SidebarItem hit = onEdt(() -> item(panel.tree(), "로그인 화면 고치기"));
         assertThat(hit.matched()).isTrue();
         assertThat(hit.decoration())
-                .isEqualTo(
-                        new SidebarItem.Decoration.Dated("11.27", Optional.of(new ConversationText.Highlight(0, 3))));
+                .isEqualTo(new SidebarItem.Decoration.Dated(
+                        "11.27", Optional.of(new ConversationText.Highlight(0, 3)), false));
         assertThat(onEdt(() -> panel.emptyState().isVisible())).isFalse();
     }
 
     @Test
-    @DisplayName("대화를 고르면 도구함 대상은 그 대화의 폴더다 · 묶음을 골라도 그 폴더다")
-    void selectingConversationTargetsFolder() {
+    @DisplayName("대화를 고르면 그 폴더와 대화 ID 를 알린다(#353)")
+    void selectingConversationTellsFolderAndId() {
         // given
         history.set(claudeHistory());
         talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기"))));
         SidebarPanel panel = panel();
-        List<WorkspacePath> targets = new ArrayList<>();
+        List<ConversationScope> targets = new ArrayList<>();
 
         // when
         onEdt(() -> {
             panel.onSelect(targets::add);
             JTree tree = panel.tree();
-            tree.expandPath(pathOf(tree, group(1)));
             tree.setSelectionPath(pathOf(tree, "로그인 고치기"));
-            tree.setSelectionPath(pathOf(tree, group(1)));
             return null;
         });
 
         // then
-        assertThat(targets).containsExactly(A, A);
+        assertThat(targets).containsExactly(new ConversationScope(A, Optional.of(new ConversationId("c1"))));
     }
 
     @Test
-    @DisplayName("importClaudeProjects=false 로 대화가 빠지면 묶음 · 대화 줄이 사라지고 Claude 사용 표시는 남는다")
+    @DisplayName("importClaudeProjects=false 로 대화가 빠지면 대화 줄이 사라지고 Claude 사용 표시는 남는다")
     void importOffKeepsClaudeMark() {
         // given
         history.set(claudeHistory());
@@ -436,7 +479,7 @@ class SidebarConversationsTest {
     }
 
     @Test
-    @DisplayName("대화 · 묶음 노드는 끌어다 놓기 대상이 아니다 — 끌어도 내보내는 것이 없다(FR-LAY-13)")
+    @DisplayName("대화 노드는 끌어다 놓기 대상이 아니다 — 끌어도 내보내는 것이 없다(FR-LAY-13)")
     void conversationsAreNotDraggable() {
         // given
         history.set(claudeHistory());
@@ -446,10 +489,9 @@ class SidebarConversationsTest {
         // when
         List<Boolean> exported = onEdt(() -> {
             JTree tree = panel.tree();
-            tree.expandPath(pathOf(tree, group(1)));
             FolderDragSource source = (FolderDragSource) tree.getTransferHandler();
             List<Boolean> out = new ArrayList<>();
-            for (String label : List.of("로그인 고치기", group(1))) {
+            for (String label : List.of("로그인 고치기")) {
                 tree.setSelectionPath(pathOf(tree, label));
                 out.add(source.exported(tree).isPresent());
             }
@@ -457,7 +499,7 @@ class SidebarConversationsTest {
         });
 
         // then
-        assertThat(exported).containsExactly(false, false);
+        assertThat(exported).containsExactly(false);
     }
 
     /** 이어서 하기 요청을 적어 둔다. */

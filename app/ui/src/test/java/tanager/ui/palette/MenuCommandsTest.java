@@ -4,17 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.out.KeyConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.domain.layout.Orientation;
 import tanager.ui.chrome.AppMenus;
+import tanager.ui.chrome.SidebarView;
+import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
 
 /** 메뉴 막대의 항목이 명령 팔레트의 기본 명령이다(#275) — 이름 · 단축키 · 하는 일이 메뉴와 같다. */
 class MenuCommandsTest {
-    private static final AppMenus.State STATE = new AppMenus.State(true, true, true, ThemeMode.SYSTEM);
+    private static final AppMenus.State STATE =
+            new AppMenus.State(Optional.of(SidebarView.FOLDERS), true, ThemeMode.SYSTEM);
 
     private final List<AppMenus.Command> ran = new ArrayList<>();
 
@@ -68,6 +74,26 @@ class MenuCommandsTest {
                         "view.sidebarWider",
                         "view.sidebarNarrower");
         assertThat(line(byId("edit.copy"))).isEqualTo("복사 Ctrl+Shift+C");
+    }
+
+    @Test
+    @DisplayName("'새 탭으로'를 찾으면 포커스한 창을 옮기는 명령이 나온다 — 기본 단축키는 없고 설정한 키는 보인다(#332)")
+    void paneToNewTab() {
+        // when
+        List<PaletteCommand> found = PaletteSearch.find(commands(), "새 탭으로", List.of());
+        byId("pane.toNewTab").run().run();
+
+        // then
+        assertThat(found).extracting(PaletteCommand::id).contains("pane.toNewTab");
+        assertThat(line(byId("pane.toNewTab"))).isEqualTo("이 창을 새 탭으로");
+        Keymap custom = Keymap.resolve(
+                        Keymap.defaults(), new KeyConfig(Optional.empty(), Map.of("pane.toNewTab", "ctrl shift M")))
+                .keymap();
+        assertThat(MenuCommands.of(AppMenus.menus(custom, STATE), ran::add))
+                .filteredOn(command -> command.id().equals("pane.toNewTab"))
+                .singleElement()
+                .satisfies(command -> assertThat(command.key()).contains("Ctrl+Shift+M"));
+        assertThat(ran).containsExactly(new AppMenus.Command.Run(new KeyAction.PaneToNewTab()));
     }
 
     @Test

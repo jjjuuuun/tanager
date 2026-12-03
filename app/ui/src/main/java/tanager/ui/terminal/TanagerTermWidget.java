@@ -1,6 +1,11 @@
 package tanager.ui.terminal;
 
+import com.jediterm.terminal.TerminalDisplay;
+import com.jediterm.terminal.TerminalStarter;
 import com.jediterm.terminal.TextStyle;
+import com.jediterm.terminal.TtyBasedArrayDataStream;
+import com.jediterm.terminal.TtyConnector;
+import com.jediterm.terminal.model.JediTerminal;
 import com.jediterm.terminal.model.StyleState;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.terminal.ui.JediTermWidget;
@@ -8,7 +13,12 @@ import com.jediterm.terminal.ui.TerminalPanel;
 import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
 import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Shape;
+import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.io.IOException;
+import java.text.AttributedString;
 import java.util.Objects;
 import java.util.Optional;
 import javax.swing.JScrollBar;
@@ -21,6 +31,9 @@ import tanager.ui.measure.PaneMeter;
  *
  * <p>설정({@link TerminalSettings})이 바뀌면 다시 만들지 않고 따라간다(#185): 색은 다시 그리고, 글꼴은 칸 크기를 다시 재 달라졌으면 셸에
  * resize 를 한 번 보내고, 스크롤백은 넘치는 오래된 줄을 버린다. {@link #close()} 하면 설정에서 떨어진다.
+ *
+ * <p>안쪽 프로그램이 키 전달 방식(kitty 키보드 프로토콜 등)을 켜면 그 방식으로 키를 보낸다({@link KeyProtocolTracker} ·
+ * {@link ExtendedKeys}, #329). 상태는 위젯마다 따로라 세션을 다시 띄우면 꺼진 채 시작한다.
  *
  * <p>측정 모드(#222)이면 키({@code KEY_TYPED}) · 버퍼 변경 · 그림 끝을 {@link PaneMeter} 에 알린다. 꺼져 있으면 버퍼 고리를 달지 않는다.
  */
@@ -88,6 +101,63 @@ public final class TanagerTermWidget extends JediTermWidget {
         return new BundledBoldPanel((TerminalSettings) settingsProvider, terminalTextBuffer, styleState);
     }
 
+    // 상위 생성자 안에서 불린다. 화면은 createTerminalPanel 이 만든 패널이다
+    @Override
+    protected JediTerminal createTerminal(TerminalDisplay display, TerminalTextBuffer buffer, StyleState style) {
+        return new KeyProtocolTerminal((BundledBoldPanel) display, buffer, style);
+    }
+
+    @Override
+    protected TerminalStarter createTerminalStarter(JediTerminal terminal, TtyConnector connector) {
+        KeyProtocolTracker tracker = ((KeyProtocolTerminal) terminal).tracker;
+        return new TerminalStarter(
+                terminal,
+                connector,
+                new TrackedDataStream(connector, getTypeAheadManager()::onTerminalStateChanged, tracker),
+                getTypeAheadManager(),
+                getExecutorServiceManager());
+    }
+
+    /** 에뮬레이터가 한 글자씩 읽는 순간 키 전달 방식을 따라가게 한다. 묶어 읽는 일반 글자에는 시퀀스가 없다. */
+    private static final class TrackedDataStream extends TtyBasedArrayDataStream {
+        private final KeyProtocolTracker tracker;
+
+        TrackedDataStream(TtyConnector connector, Runnable beforeWait, KeyProtocolTracker tracker) {
+            super(connector, beforeWait);
+            this.tracker = tracker;
+        }
+
+        @Override
+        public char getChar() throws IOException {
+            char c = super.getChar();
+            tracker.accept(c);
+            return c;
+        }
+    }
+
+    /**
+     * 켜진 방식의 바이트를 먼저 쓰는 터미널. JediTerm 의 키 처리기는 단축키(복사 · 붙여넣기)를 먼저 보고 나서 이 표를 묻는다 — 여기서 답하면 그 뒤의
+     * 글자 이벤트도 JediTerm 이 삼킨다.
+     */
+    private static final class KeyProtocolTerminal extends JediTerminal {
+        private final BundledBoldPanel panel;
+        private final KeyProtocolTracker tracker = new KeyProtocolTracker(this::deviceStatusReport);
+
+        KeyProtocolTerminal(BundledBoldPanel panel, TerminalTextBuffer buffer, StyleState style) {
+            super(panel, buffer, style);
+            this.panel = panel;
+            panel.keys = tracker;
+        }
+
+        @Override
+        public byte[] getCodeForKey(int key, int modifiersEx) {
+            return panel.pressed
+                    .filter(press -> press.getKeyCode() == key)
+                    .flatMap(press -> ExtendedKeys.encode(tracker.protocol(), press))
+                    .orElseGet(() -> super.getCodeForKey(key, modifiersEx));
+        }
+    }
+
     /** 지금 컴포넌트 크기에 들어가는 열 · 행. 아직 배치되지 않아 크기가 없으면 비어 있다. */
     public Optional<TerminalSize> currentSize() {
         return Optional.ofNullable(getTerminalPanel().getTerminalSizeFromComponent())
@@ -101,8 +171,9 @@ public final class TanagerTermWidget extends JediTermWidget {
     }
 
     /**
-     * 굵은 글자를 합성 굵게({@code deriveFont(BOLD)}) 대신 설정의 굵은 글꼴(번들 Bold)로 그린다. 글꼴이 바뀌면 그때 다시 고른다. 테스트가
-     * 글꼴 선택을 보려고 패키지 전용.
+     * 굵은 글자를 합성 굵게({@code deriveFont(BOLD)}) 대신 설정의 굵은 글꼴(번들 Bold)로 그린다. 글꼴이 바뀌면 그때 다시 고른다. 상자
+     * 그림 · 블록 문자는 글꼴 대신 칸에 맞춰 그리고({@link CellGraphics}, #321), IME 조합 글자는 확정 뒤와 같은 자리에 그린다
+     * ({@link ImeComposition}, #320). 테스트가 글꼴 선택을 보려고 패키지 전용.
      */
     static final class BundledBoldPanel extends TerminalPanel {
         private final TerminalSettings settings;
@@ -110,6 +181,16 @@ public final class TanagerTermWidget extends JediTermWidget {
         private Font boldItalic;
         // EDT 전용. 위젯 생성자가 상위 생성자 뒤에 넣는다
         private PaneMeter meter = PaneMeter.OFF;
+        // 조합 중인 글자(EDT 전용)와, JediTerm 도 조합 중으로 알고 있는지
+        private ImeComposition composition = ImeComposition.NONE;
+        private boolean jediTermComposing;
+        private int spaceBelow;
+        // 커서 칸(0부터)과 줄(1부터) — JediTerm 의 커서는 private 이라 따로 기억한다
+        private volatile int cursorColumn;
+        private volatile int cursorLine;
+        // 지금 처리 중인 누름(EDT 전용). JediTerm 은 getCodeForKey 에 글자 · 숫자패드 여부를 넘기지 않는다
+        private Optional<KeyEvent> pressed = Optional.empty();
+        private KeyProtocolTracker keys;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
@@ -134,13 +215,102 @@ public final class TanagerTermWidget extends JediTermWidget {
             if (e.getID() == KeyEvent.KEY_TYPED) {
                 meter.keyTyped();
             }
-            super.processKeyEvent(e);
+            if (e.getID() != KeyEvent.KEY_PRESSED) {
+                super.processKeyEvent(e);
+                return;
+            }
+            // JediTerm 은 글자가 ' ' 인 Ctrl+누름을 표를 묻기 전에 NUL 로 보낸다
+            if (e.getKeyChar() == ' ' && ExtendedKeys.encode(keys.protocol(), e).isPresent()) {
+                e.setKeyChar(KeyEvent.CHAR_UNDEFINED);
+            }
+            pressed = Optional.of(e);
+            try {
+                super.processKeyEvent(e);
+            } finally {
+                pressed = Optional.empty();
+            }
+        }
+
+        @Override
+        protected void processInputMethodEvent(InputMethodEvent e) {
+            super.processInputMethodEvent(e);
+            composition = ImeComposition.of(e);
+            // 확정이 섞인 이벤트는 JediTerm 이 조합 중으로 보지 않는다
+            jediTermComposing = e.getCommittedCharacterCount() == 0 && !composition.isEmpty();
+            // JediTerm 은 조합이 바뀌어도 다시 그리지 않는다(커서가 깜빡일 때에야 보인다)
+            repaint();
+        }
+
+        // 에뮬레이터 스레드가 부른다
+        @Override
+        public void setCursor(int x, int y) {
+            super.setCursor(x, y);
+            cursorColumn = x;
+            cursorLine = y;
+        }
+
+        @Override
+        protected void initFont() {
+            super.initFont();
+            // JediTerm 이 줄 간격을 위아래로 나누는 식과 같다(establishFontMetrics)
+            Graphics2D g = createBufferedImage(1, 1).createGraphics();
+            int textHeight = g.getFontMetrics(settings.getTerminalFont()).getHeight();
+            g.dispose();
+            spaceBelow = Math.max(0, (myCharSize.height - textHeight) / 2);
         }
 
         @Override
         public void paintComponent(Graphics g) {
-            super.paintComponent(g);
+            Graphics2D g2 = (Graphics2D) g;
+            paintWithoutComposition(new CellGraphics(g2, myCharSize));
+            paintComposition(g2);
             meter.painted();
+        }
+
+        // JediTerm 은 조합 글자를 커서 다음 칸 · 칸 아래에서 3px 위 기준선에 그리고 윗줄 아래 3px 을 지운다(private 이라 바꿀 수 없다).
+        // 그리는 동안만 조합이 없는 것으로 하고 되돌린다 — 조합 중에 키를 셸로 보내지 않는 판단은 그대로 JediTerm 이 한다
+        private void paintWithoutComposition(Graphics2D g) {
+            if (!jediTermComposing) {
+                super.paintComponent(g);
+                return;
+            }
+            super.processInputMethodEvent(composing(""));
+            try {
+                super.paintComponent(g);
+            } finally {
+                super.processInputMethodEvent(composing(composition.text()));
+            }
+        }
+
+        private InputMethodEvent composing(String text) {
+            return new InputMethodEvent(
+                    this,
+                    InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                    new AttributedString(text).getIterator(),
+                    0,
+                    null,
+                    null);
+        }
+
+        private void paintComposition(Graphics2D g) {
+            int row = cursorLine - 1 - myClientScrollOrigin;
+            if (composition.isEmpty() || row < 0 || row >= getHeight() / myCharSize.height) {
+                return;
+            }
+            // 줄 끝에서도 다 보이게 왼쪽으로 당긴다
+            int columns = composition.columns();
+            int lastStart = (getWidth() - getInsetX()) / myCharSize.width - columns;
+            int left = getInsetX() + Math.max(0, Math.min(cursorColumn, lastStart)) * myCharSize.width;
+            int top = row * myCharSize.height;
+            g.setColor(getBackground());
+            g.fillRect(left, top, columns * myCharSize.width, myCharSize.height);
+            g.setColor(getForeground());
+            g.setFont(settings.getTerminalFont());
+            // 125% 같은 배율에서 글자 가장자리가 옆 칸으로 번지지 않게(확정 글자는 옆 칸 배경이 덮는다)
+            Shape clip = g.getClip();
+            g.clipRect(left, top, columns * myCharSize.width, myCharSize.height);
+            composition.paint(g, left, top, myCharSize, spaceBelow);
+            g.setClip(clip);
         }
 
         @Override

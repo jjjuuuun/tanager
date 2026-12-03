@@ -16,6 +16,14 @@ java {
 // 프로젝트 이름(pty · windows …)만으로는 jar 이름이 겹치거나 뜻이 흐려진다 → tanager-<경로>.jar (ADR-0008)
 base { archivesName = "tanager-" + project.path.removePrefix(":").replace(':', '-') }
 
+// 정보 창이 보이는 앱 버전(#319). -Pversion 없는 빌드는 버전을 넣지 않는다 — 정보 창이 버전 줄을 뺀다
+tasks.named<Jar>("jar") {
+    val version = project.version.toString()
+    if (version != Project.DEFAULT_VERSION) {
+        manifest { attributes("Implementation-Title" to "Tanager", "Implementation-Version" to version) }
+    }
+}
+
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Xlint:-serial", "-Xlint:-processing"))

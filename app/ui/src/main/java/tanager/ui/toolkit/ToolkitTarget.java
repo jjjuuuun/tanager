@@ -3,6 +3,7 @@ package tanager.ui.toolkit;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 
 /** 도구함이 무엇을 보일지 정한다(FR-TK-01 · FR-TK-08, #217). 순수 — Swing 을 모른다. */
 public final class ToolkitTarget {
@@ -11,10 +12,15 @@ public final class ToolkitTarget {
     /** 대상을 바꿀 수 있는 일. */
     public sealed interface Signal {
 
-        /** 사이드바에서 폴더(그 경로) · 세션(그 세션의 cwd)을 골랐다. */
-        record Selected(WorkspacePath path) implements Signal {
+        /** 사이드바에서 폴더 또는 대화(그 폴더와 ID)를 골랐다. 도구함은 폴더만 본다. */
+        record Selected(ConversationScope scope) implements Signal {
             public Selected {
-                Objects.requireNonNull(path, "path");
+                Objects.requireNonNull(scope, "scope");
+            }
+
+            /** 폴더를 골랐다. */
+            public Selected(WorkspacePath folder) {
+                this(ConversationScope.of(folder));
             }
         }
 
@@ -37,7 +43,7 @@ public final class ToolkitTarget {
     public static Optional<WorkspacePath> next(Optional<WorkspacePath> current, Signal signal) {
         Objects.requireNonNull(current, "current");
         Optional<WorkspacePath> wanted = switch (Objects.requireNonNull(signal, "signal")) {
-            case Signal.Selected(WorkspacePath path) -> Optional.of(path);
+            case Signal.Selected(ConversationScope scope) -> Optional.of(scope.folder());
             case Signal.Focused(Optional<WorkspacePath> cwd) -> cwd;
             case Signal.Moved(boolean focused, WorkspacePath cwd) -> focused ? Optional.of(cwd) : Optional.empty();
         };

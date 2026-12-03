@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
-/** 환경 노드 아래의 트리 노드 — 폴더, 그 폴더에서 도는 세션, 그 폴더의 이전 대화와 "더 보기". */
+/** 환경 노드 아래의 트리 노드 — 폴더, 그 폴더의 이전 대화와 "더 보기". 열린 셸 창은 트리에 없다(#322). */
 public sealed interface TreeNode {
 
     /**
@@ -12,8 +12,7 @@ public sealed interface TreeNode {
      * 마지막 세그먼트의 경로다. {@code visit} 은 보이는 방문 기록(숨긴 항목은 showHidden 일 때만). 자식 폴더의 경로는 모두 path 아래.
      *
      * <p>표기(대소문자): 방문 노드의 {@code path} 는 방문 기록의 표기다. 방문 없는 노드는 그 아래의 보이는 방문 경로 중 문자열 순서로 가장
-     * 앞선 것의 앞부분을 쓰고, 그런 방문이 없으면 (번호, 창 ID) 순으로 가장 앞선 세션 cwd 의 앞부분을 쓴다. {@code label} 은 {@code
-     * path().path()} 의 끝부분과 글자까지 같다(환경 바로 아래 폴더는 전체 경로).
+     * 앞선 것의 앞부분을 쓴다. {@code label} 은 {@code path().path()} 의 끝부분과 글자까지 같다(환경 바로 아래 폴더는 전체 경로).
      *
      * <p>주의: 펼침 · 선택 상태는 {@code label} 이 아니라 {@code path}({@link WorkspacePath}) 로 기억한다. 라벨은 압축 여부와 표기가
      * 바뀌면(형제가 생기거나 다른 표기로 방문하면) 달라진다.
@@ -67,29 +66,22 @@ public sealed interface TreeNode {
         }
     }
 
-    /** 폴더(또는 환경) 아래에 매단 세션. */
-    record Session(SessionLeaf session) implements TreeNode {
-        public Session {
-            Objects.requireNonNull(session, "session");
-        }
-    }
-
     /**
-     * 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 중 세션 · 하위 폴더 뒤에 최근 순으로 온다. {@code matched} 는 검색 중에 요약이 검색어에
-     * 맞았는지다(검색하지 않으면 늘 {@code false}).
+     * 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 맨 앞(하위 폴더 앞)에 최근 순으로 온다(#322). {@code matched} 는 검색 중에 요약이 검색어에
+     * 맞았는지다(검색하지 않으면 늘 {@code false}). {@code running} 은 지금 이 앱의 창에서 실행 중인 대화인지다.
      */
-    record Conversation(PastConversation conversation, boolean matched) implements TreeNode {
+    record Conversation(PastConversation conversation, boolean matched, boolean running) implements TreeNode {
         public Conversation {
             Objects.requireNonNull(conversation, "conversation");
         }
 
-        /** 검색어에 맞지 않은 대화. */
+        /** 검색어에 맞지 않고 실행 중이 아닌 대화. */
         public Conversation(PastConversation conversation) {
-            this(conversation, false);
+            this(conversation, false, false);
         }
     }
 
-    /** {@code folder} 의 보일 수를 넘어 감춘 대화 수("더 보기"). 대화 자식의 맨 끝에 하나만 온다. 불변식: hidden ≥ 1. */
+    /** {@code folder} 의 보일 수를 넘어 감춘 대화 수("더 보기"). 대화들 바로 뒤에 하나만 온다. 불변식: hidden ≥ 1. */
     record MoreConversations(WorkspacePath folder, int hidden) implements TreeNode {
         public MoreConversations {
             Objects.requireNonNull(folder, "folder");

@@ -344,9 +344,9 @@ class TabBarTest {
         Point overT2 = new Point(centerOf(bar, 1), 20);
 
         // when
-        boolean accepted = bar.hoverPane(overT2, T1);
+        boolean accepted = bar.hoverPane(overT2, T1, true);
         Optional<Integer> target = bar.paneTarget();
-        boolean dropped = bar.dropPane(P3, overT2, T1);
+        boolean dropped = bar.dropPane(P3, overT2, T1, true);
 
         // then
         assertThat(accepted).isTrue();
@@ -365,9 +365,9 @@ class TabBarTest {
         Point below = new Point(centerOf(bar, 1), 60);
 
         // when
-        boolean ownTab = bar.hoverPane(overT1, T1);
-        boolean outside = bar.hoverPane(below, T1);
-        boolean dropped = bar.dropPane(P3, overT1, T1);
+        boolean ownTab = bar.hoverPane(overT1, T1, true);
+        boolean outside = bar.hoverPane(below, T1, true);
+        boolean dropped = bar.dropPane(P3, overT1, T1, true);
 
         // then
         assertThat(ownTab).isFalse();
@@ -385,13 +385,117 @@ class TabBarTest {
         Point overPlus = new Point(bar.row().plusX() + 14, 20);
 
         // when
-        boolean accepted = bar.hoverPane(overPlus, T1);
-        boolean dropped = bar.dropPane(P3, overPlus, T1);
+        boolean accepted = bar.hoverPane(overPlus, T1, true);
+        boolean dropped = bar.dropPane(P3, overPlus, T1, true);
 
         // then
         assertThat(accepted).isTrue();
         assertThat(dropped).isTrue();
         assertThat(calls).containsExactly("movePaneToNewTab p3");
+    }
+
+    @Test
+    @DisplayName("▾ 와 그 오른쪽 여백 끝까지도 새 탭으로 받고, 새 탭이 생길 자리를 강조한다(#332)")
+    void paneDropOnTrailingSpace() {
+        for (int x : List.of(shellsCenter(), 700, 999)) {
+            // given
+            calls.clear();
+            TabBar bar = bar(three(), 0, 1000);
+            Point at = new Point(x, 20);
+
+            // when
+            boolean accepted = bar.hoverPane(at, T1, true);
+            Optional<Rectangle> marker = bar.newTabMarker();
+            boolean dropped = bar.dropPane(P3, at, T1, true);
+
+            // then
+            assertThat(accepted).as("x=%d", x).isTrue();
+            assertThat(marker.orElseThrow().x).isEqualTo(bar.row().plusX());
+            assertThat(marker.orElseThrow().width).isEqualTo(TabStrip.MIN_WIDTH);
+            assertThat(dropped).isTrue();
+            assertThat(calls).containsExactly("movePaneToNewTab p3");
+            assertThat(bar.newTabMarker()).isEmpty();
+        }
+    }
+
+    private int shellsCenter() {
+        return bar(three(), 0, 1000).row().shellsX() + TabStrip.SHELLS / 2;
+    }
+
+    @Test
+    @DisplayName("새 탭 자리는 선택 색으로 칠한다 — ▾ 오른쪽 여백까지 보인다(#332)")
+    void newTabMarkerIsPainted() {
+        // given
+        TabBar bar = bar(three(), 0, 1000);
+        int x = bar.row().plusX() + TabStrip.MIN_WIDTH - 12;
+        int before = paint(bar, 1000).getRGB(x, 20) & 0xFFFFFF;
+
+        // when
+        bar.hoverPane(new Point(800, 20), T1, true);
+        int after = paint(bar, 1000).getRGB(x, 20) & 0xFFFFFF;
+
+        // then
+        assertThat(after).isEqualTo(rgb(ThemeColors.get(ColorToken.SELECT))).isNotEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("탭과 탭 사이 · 마지막 탭과 + 사이에 놓으면 받지 않는다 — 새 탭도 삽입선도 없다(#332)")
+    void paneDropBetweenTabsIsIgnored() {
+        // given
+        TabBar bar = bar(three(), 0, 1000);
+        TabStrip.Row row = bar.row();
+        int gap = row.slots().getFirst().end();
+        int beforePlus = row.slots().getLast().end() + 1;
+
+        for (int x : List.of(gap, beforePlus)) {
+            // when
+            boolean accepted = bar.hoverPane(new Point(x, 20), T1, true);
+            boolean dropped = bar.dropPane(P3, new Point(x, 20), T1, true);
+
+            // then
+            assertThat(accepted).isFalse();
+            assertThat(dropped).isFalse();
+            assertThat(bar.insertMarker()).isEmpty();
+        }
+        assertThat(calls).isEmpty();
+    }
+
+    @Test
+    @DisplayName("창이 하나뿐인 탭이면 + · 여백은 받지 않고 강조도 없다. 다른 탭으로는 그대로 옮긴다(#332)")
+    void solePaneStaysButMovesToOtherTab() {
+        // given
+        TabBar bar = bar(three(), 0, 1000);
+        Point space = new Point(900, 20);
+        Point overT2 = new Point(centerOf(bar, 1), 20);
+
+        // when
+        boolean accepted = bar.hoverPane(space, T1, false);
+        boolean dropped = bar.dropPane(P3, space, T1, false);
+        boolean toTab = bar.dropPane(P3, overT2, T1, false);
+
+        // then
+        assertThat(accepted).isFalse();
+        assertThat(dropped).isFalse();
+        assertThat(toTab).isTrue();
+        assertThat(calls).containsExactly("movePane p3 t2");
+    }
+
+    @Test
+    @DisplayName("탭이 넘쳐 여백이 없으면 + · ▾ 자리가 새 탭으로 받는다(#332)")
+    void overflowKeepsPlusAsTarget() {
+        // given
+        List<TabBar.Entry> tabs = new ArrayList<>();
+        for (int i = 1; i <= 12; i++) {
+            tabs.add(auto(new TabId("t" + i), "bash", "프로젝트-" + i));
+        }
+        TabBar bar = bar(tabs, 0, 596);
+
+        // when
+        boolean accepted = bar.hoverPane(new Point(595, 20), T1, true);
+
+        // then
+        assertThat(accepted).isTrue();
+        assertThat(bar.newTabMarker().orElseThrow().getMaxX()).isEqualTo(596);
     }
 
     @Test

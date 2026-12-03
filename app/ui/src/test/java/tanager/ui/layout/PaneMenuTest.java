@@ -130,11 +130,11 @@ class PaneMenuTest {
                         new PaneMenu.Item("위", false, new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.UP))),
                         new PaneMenu.Item("아래", false, new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.DOWN))),
                         new PaneMenu.Item(
-                                "왼쪽 (Ctrl+Shift+←)",
+                                "왼쪽 (Ctrl+Alt+Shift+←)",
                                 false,
                                 new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.LEFT))),
                         new PaneMenu.Item(
-                                "오른쪽 (Ctrl+Shift+→)",
+                                "오른쪽 (Ctrl+Alt+Shift+→)",
                                 true,
                                 new PaneMenu.Command.Act(new LayoutAction.Swap(Direction.RIGHT))));
         assertThat(fromRight.items()).extracting(PaneMenu.Item::enabled).containsExactly(false, false, true, false);
@@ -242,14 +242,16 @@ class PaneMenuTest {
     }
 
     @Test
-    @DisplayName("새 탭으로 옮기기(#181, FR-LAY-10)는 탭의 유일한 창이면 흐리게 보인다 — 옮겨도 달라지는 게 없다")
+    @DisplayName("새 탭으로 옮기기(#181, FR-LAY-10)는 탭의 유일한 창이면 흐리게 보이고 툴팁이 이유를 알린다(#332)")
     void toNewTabDisabledForSolePane() {
         // when
         List<PaneMenu.Entry> sole = PaneMenu.entries(ONE, P1, AREA, GAP, Optional.of(CMD), ALL);
         List<PaneMenu.Entry> two = PaneMenu.entries(TWO, P2, AREA, GAP, Optional.of(CMD), ALL);
 
         // then
-        assertThat(sole.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", false, new PaneMenu.Command.ToNewTab()));
+        assertThat(sole.get(3))
+                .isEqualTo(new PaneMenu.Item(
+                        "새 탭으로 옮기기", false, new PaneMenu.Command.ToNewTab(), Optional.of("이 탭에 창이 하나뿐이라 옮길 필요가 없습니다")));
         assertThat(two.get(3)).isEqualTo(new PaneMenu.Item("새 탭으로 옮기기", true, new PaneMenu.Command.ToNewTab()));
     }
 }

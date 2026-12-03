@@ -14,10 +14,14 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tanager.application.port.in.StartRequest;
 import tanager.application.port.out.DirectUiDispatcher;
 import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.FakePlatformModule;
 import tanager.application.port.out.ScriptedPtyLauncher;
+import tanager.application.port.out.TerminalSize;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitSource;
@@ -27,6 +31,7 @@ import tanager.domain.session.LaunchTemplate;
 import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
+import tanager.domain.shared.PaneId;
 
 /**
  * 조립이 Claude 대화 기록(실제 {@code ClaudeProjectsImporter})을 셸 탐지 뒤 읽어 이력에 넣고, 1초 안에 state.json 에 출처만 저장한다 — 요약 ·
@@ -78,6 +83,7 @@ class AssemblyConversationsTest {
         FakeHostFiles hostFiles = new FakeHostFiles().withHome(WIN, userHome).withHostPath(userHome, Optional.of(home));
         FakePlatformModule platform =
                 new FakePlatformModule(List.of(CMD)).withAppData(appData).withHostFiles(hostFiles);
+        platform.processes().running(WIN, 4321, "777");
         Assembly assembly = Assembly.assemble(platform, new ScriptedPtyLauncher(), new DirectUiDispatcher());
         assemblies.add(assembly);
         return assembly;
@@ -133,5 +139,27 @@ class AssemblyConversationsTest {
         assertThat(folder.children())
                 .filteredOn(TreeNode.Conversation.class::isInstance)
                 .hasSize(1);
+    }
+
+    @Test
+    @DisplayName("셸이 떠 있고 그 창에서 도는 프로세스가 적어 둔 대화는 실행 중이다 — 세션 파일에서 사이드바 상태까지(#322)")
+    void runningConversationReachesState() throws Exception {
+        // given
+        transcript();
+        Path sessions = Files.createDirectories(home.resolve(".claude").resolve("sessions"));
+        Files.writeString(
+                sessions.resolve("4321.json"),
+                "{\"pid\":4321,\"sessionId\":\"" + SESSION_ID + "\",\"procStart\":\"777\"}");
+        Assembly assembly = assemble();
+        assembly.startStore();
+        assembly.startSettings();
+
+        // when
+        assembly.sessions().start(StartRequest.chosen(new PaneId("p1"), CMD.id(), false, new TerminalSize(80, 24)));
+
+        // then
+        ConversationRef ref = new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId(SESSION_ID));
+        await().atMost(Duration.ofSeconds(10))
+                .until(() -> assembly.state().snapshot().running().contains(ref));
     }
 }

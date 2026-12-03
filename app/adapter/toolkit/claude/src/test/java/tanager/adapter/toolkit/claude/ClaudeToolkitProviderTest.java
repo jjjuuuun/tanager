@@ -38,6 +38,7 @@ import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.domain.toolkit.ToolkitWarning;
+import tanager.domain.toolkit.ToolkitWarning.Malformed.Problem;
 
 class ClaudeToolkitProviderTest {
 
@@ -258,7 +259,7 @@ class ClaudeToolkitProviderTest {
     }
 
     @Test
-    @DisplayName("프런트매터 YAML 이 깨진 SKILL.md 는 항목 대신 Malformed(그 파일, 줄)이고 다른 스킬은 보인다")
+    @DisplayName("프런트매터 YAML 이 깨진 SKILL.md 는 Malformed(그 파일, 줄)이고, Claude Code 처럼 필드 없이 폴더 이름으로 보인다")
     void malformedFrontmatterBecomesWarning() {
         // when
         ToolkitScan scan = scan();
@@ -266,8 +267,83 @@ class ClaudeToolkitProviderTest {
         // then
         assertThat(scan.warnings())
                 .containsExactly(new ToolkitWarning.Malformed(
-                        source(PROJECT, ".claude/skills/broken/SKILL.md"), OptionalInt.of(3)));
-        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT)).containsExactly("commit", "deploy", "tdd");
+                        source(PROJECT, ".claude/skills/broken/SKILL.md"), OptionalInt.of(3), Problem.QUOTES));
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT))
+                .containsExactly("broken", "commit", "deploy", "tdd");
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT, "broken").description())
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("따옴표 없는 description 에 ': ' 가 있는 SKILL.md 는 경고 없이 이름 · 설명이 보인다(#325)")
+    void colonInDescriptionIsNormalItem() throws IOException {
+        // given
+        Path dir = Files.createDirectories(projectDir.resolve(".claude/skills/ship"));
+        Files.writeString(
+                dir.resolve("SKILL.md"),
+                "---\nname: ship\ndescription: opens the PR (chore(release): vX.Y.Z)\n---\n",
+                StandardCharsets.UTF_8);
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT, "ship").description())
+                .contains("opens the PR (chore(release): vX.Y.Z)");
+        assertThat(scan.warnings()).noneMatch(w -> w.toString().contains("ship"));
+    }
+
+    @Test
+    @DisplayName("닫는 --- 가 없는 SKILL.md · 커맨드는 이유가 붙은 경고와 함께 파일 이름으로 보인다")
+    void unclosedFrontmatter() throws IOException {
+        // given
+        Path skill = Files.createDirectories(projectDir.resolve(".claude/skills/open"));
+        Files.writeString(skill.resolve("SKILL.md"), "---\nname: other\nbody\n", StandardCharsets.UTF_8);
+        Files.writeString(
+                projectDir.resolve(".claude/commands/half.md"), "---\ndescription: x\n", StandardCharsets.UTF_8);
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(scan.warnings())
+                .contains(
+                        new ToolkitWarning.Malformed(
+                                source(PROJECT, ".claude/skills/open/SKILL.md"),
+                                OptionalInt.of(1),
+                                Problem.FRONTMATTER_NOT_CLOSED),
+                        new ToolkitWarning.Malformed(
+                                source(PROJECT, ".claude/commands/half.md"),
+                                OptionalInt.of(1),
+                                Problem.FRONTMATTER_NOT_CLOSED));
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT)).contains("open");
+        assertThat(names(scan, ToolkitKind.COMMAND, ToolkitScope.PROJECT)).contains("half");
+    }
+
+    @Test
+    @DisplayName("서브에이전트도 ': ' 가 든 description 을 읽고, 깨진 프런트매터는 항목 없이 경고다. name · description 이 없어도 보인다")
+    void subagentFrontmatter() throws IOException {
+        // given
+        Path agents = projectDir.resolve(".claude/agents");
+        Files.writeString(agents.resolve("notes.md"), "# Notes\n", StandardCharsets.UTF_8);
+        Files.writeString(agents.resolve("nodesc.md"), "---\nname: nodesc\n---\n", StandardCharsets.UTF_8);
+        Files.writeString(agents.resolve("torn.md"), "---\nname: \"torn\n---\n", StandardCharsets.UTF_8);
+        Files.writeString(
+                agents.resolve("colon.md"), "---\nname: colon\ndescription: a: b\n---\n", StandardCharsets.UTF_8);
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(names(scan, ToolkitKind.SUBAGENT, ToolkitScope.PROJECT))
+                .containsExactlyInAnyOrder("colon", "nodesc", "notes", "planner", "reviewer", "security-auditor");
+        assertThat(item(scan, ToolkitKind.SUBAGENT, ToolkitScope.PROJECT, "colon")
+                        .description())
+                .contains("a: b");
+        assertThat(scan.warnings())
+                .contains(new ToolkitWarning.Malformed(
+                        source(PROJECT, ".claude/agents/torn.md"), OptionalInt.of(2), Problem.QUOTES));
+        assertThat(scan.warnings()).noneMatch(w -> w.toString().contains("nodesc.md"));
     }
 
     @Test
@@ -417,7 +493,7 @@ class ClaudeToolkitProviderTest {
 
         // then
         assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT))
-                .containsExactly("commit", "deploy", "shared", "tdd");
+                .containsExactly("broken", "commit", "deploy", "shared", "tdd");
     }
 
     @Test
@@ -445,8 +521,11 @@ class ClaudeToolkitProviderTest {
         assertThat(Frontmatter.MAX_BYTES).isEqualTo(64 * 1024);
         assertThat(scan.warnings())
                 .contains(new ToolkitWarning.Malformed(
-                        source(PROJECT, ".claude/skills/huge/SKILL.md"), OptionalInt.of(1)));
-        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT)).doesNotContain("huge");
+                        source(PROJECT, ".claude/skills/huge/SKILL.md"),
+                        OptionalInt.of(1),
+                        Problem.FRONTMATTER_NOT_CLOSED));
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT, "huge").description())
+                .isEmpty();
     }
 
     @Test

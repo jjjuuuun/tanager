@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Consumer;
 import javax.swing.ButtonGroup;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
@@ -31,10 +32,13 @@ import javax.swing.JTextField;
 import javax.swing.JToggleButton;
 import javax.swing.SpinnerNumberModel;
 import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.ExecutableProblem;
 import tanager.application.port.out.FieldType;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsSection;
+import tanager.application.port.out.ShellExecutable;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalScheme;
 import tanager.domain.session.ShellProfile;
 import tanager.ui.i18n.Msg;
@@ -69,6 +73,15 @@ final class FieldEditors {
 
         Optional<Path> chooseFolder(Component parent);
 
+        /** 이름이 {@code fileName} 인 파일을 고른다. */
+        Optional<Path> chooseFile(Component parent, String fileName);
+
+        /** 셸이 지금 연결된 실행 파일(#328). 아직 읽지 못했으면 비어 있다. */
+        Optional<ShellExecutable> executable(ShellTool tool);
+
+        /** {@code path} 를 그 셸로 쓸 수 있는지 백그라운드에서 보고, 쓸 수 없을 때만 EDT 에서 이유를 준다. */
+        void checkExecutable(ShellTool tool, String path, Consumer<ExecutableProblem> rejected);
+
         void importScheme(Component parent);
 
         /** 시작할 때만 읽는 키(화면 언어, #302)면 시작할 때의 값. 그 밖의 키는 비어 있다. */
@@ -93,6 +106,7 @@ final class FieldEditors {
             case FieldType.TextList list -> new TextListEditor(field, sink);
             case FieldType.ColorScheme scheme -> new SchemeEditor(field, context, sink);
             case FieldType.KeyBinding(String actionId) -> new KeyEditor(field, actionId, context, sink);
+            case FieldType.ShellExecutablePath(ShellTool tool) -> new ShellExecutableEditor(field, tool, context, sink);
             case FieldType.Profile profile -> new ProfileEditor(field, context, sink);
             case FieldType.ProfileMap(String property) -> new ProfileMapEditor(property, context, sink);
         };
@@ -638,6 +652,10 @@ final class FieldEditors {
         void press(Key key) {
             switch (KeyConflicts.check(context.keymap(), actionId, key)) {
                 case KeyConflicts.Accepted(String raw) -> sink.submit(field.key(), Optional.of(text(raw)));
+                case KeyConflicts.ShellKey(String name, String raw) -> {
+                    sink.submit(field.key(), Optional.of(text(raw)));
+                    sink.warn(Msg.SETTINGS_WINDOW_KEY_SHELL.text(name));
+                }
                 case KeyConflicts.Reserved(String name) -> sink.warn(Msg.SETTINGS_WINDOW_KEY_RESERVED.text(name));
                 case KeyConflicts.TakenBy(String name, String by) ->
                     sink.warn(Msg.SETTINGS_WINDOW_KEY_TAKEN.text(name, ownerName(by)));

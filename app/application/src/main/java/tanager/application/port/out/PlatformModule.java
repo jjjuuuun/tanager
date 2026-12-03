@@ -1,7 +1,9 @@
 package tanager.application.port.out;
 
 import java.util.List;
+import java.util.Map;
 import tanager.application.platform.OperatingSystem;
+import tanager.application.platform.OsInfo;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 
@@ -21,10 +23,23 @@ public interface PlatformModule {
      * 이 OS 에서 띄울 수 있는 셸 프로파일을 탐지한다.
      *
      * <p>예외를 던지지 않는다. 일부 탐지가 실패하면(WSL 미설치 등) 그 항목만 빠진다. 외부 명령을 실행하므로 최대 수 초
-     * 블로킹될 수 있어 EDT 에서 부르지 않는다. 순서는 탐지 순서(Windows 는 WSL 배포판 → PowerShell → cmd)이고, 기본
+     * 블로킹될 수 있어 EDT 에서 부르지 않는다. 순서는 탐지 순서(Windows 는 WSL 배포판 → PowerShell → cmd → Git Bash)이고, 기본
      * 프로파일 결정은 ListProfiles · 설정(FR-SES-02)이 한다. 돌려주는 목록은 수정할 수 없다.
      */
     List<ShellProfile> shells();
+
+    /**
+     * {@code chosen}(사용자가 지정한 실행 파일, #328)을 적용한 {@link #shells()}. 지정한 파일을 쓸 수 없으면 자동으로 찾은 파일을 쓴다. 위치를 바꿀
+     * 수 있는 셸이 없는 OS 는 {@code chosen} 을 보지 않는다.
+     */
+    default List<ShellProfile> shells(Map<ShellTool, String> chosen) {
+        return shells();
+    }
+
+    /** 셸 실행 파일의 위치(#328). 돌려주는 것만으로는 아무것도 보지 않는다. */
+    default ShellExecutables shellExecutables() {
+        return ShellExecutables.none();
+    }
 
     /**
      * {@code profile} 셸을 {@code dir} 에서 띄우는 PTY 명령을 만든다(ADR-0007 · 0009). 외부 상태를 보지 않는 순수 계산이다 —
@@ -62,6 +77,15 @@ public interface PlatformModule {
      * 그래서 한 번은 짧아야 한다(수십 ms).
      */
     SystemAppearance appearance();
+
+    /**
+     * 정보 창에 보일 OS 이름 · 버전 · 아키텍처(#319). {@code os} 는 자바가 알려 준 값이고, 더 알아낸 것(에디션 · 23H2)을 더해 돌려준다. 예외를 던지지
+     * 않는다 — 알아내지 못한 값은 {@code os} 의 것이다. 외부 명령을 실행할 수 있어 EDT 에서 부르지 않는다.
+     */
+    OsInfo osInfo(OperatingSystem os);
+
+    /** 프로세스가 이 앱의 창에서 도는지(#322). 사이드바의 실행 중인 대화 표시에 쓴다. */
+    AppProcesses processes();
 
     /** 호스트 · 디스크 · WSL 리소스 수집기(FR-MON-01 · 02, #187). 돌려주는 것만으로는 아무것도 재지 않는다. */
     ResourceProbe resources();

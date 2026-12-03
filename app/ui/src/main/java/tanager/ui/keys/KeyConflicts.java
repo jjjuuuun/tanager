@@ -21,6 +21,14 @@ public final class KeyConflicts {
         }
     }
 
+    /** 쓸 수 있지만 셸 · Claude Code 가 쓰는 키라 알린다(#329). {@code key} 는 그 키의 이름, {@code raw} 는 설정에 쓸 원문. */
+    public record ShellKey(String key, String raw) implements Check {
+        public ShellKey {
+            Objects.requireNonNull(key, "key");
+            Objects.requireNonNull(raw, "raw");
+        }
+    }
+
     /** 셸 · 에디터 · 터미널이 쓰는 키다(SDD §8.2 예약 키). */
     public record Reserved(String key) implements Check {
         public Reserved {
@@ -56,7 +64,9 @@ public final class KeyConflicts {
         if (!prefixField && current.prefix().filter(candidate::equals).isPresent()) {
             return new TakenBy(candidate.text(), Keymap.PREFIX_ID);
         }
-        return new Accepted(candidate.raw());
+        return ReservedKeys.shellKey(candidate)
+                ? new ShellKey(candidate.text(), candidate.raw())
+                : new Accepted(candidate.raw());
     }
 
     /** 수식키만 누른 것인가 — 키 칸은 다음 키를 기다린다. */

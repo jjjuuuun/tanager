@@ -27,7 +27,9 @@ import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
+import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.application.port.in.QueryToolDataUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordEnvironmentsUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
@@ -35,8 +37,11 @@ import tanager.application.port.in.ResolvedAppearance;
 import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
+import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
+import tanager.application.port.in.WatchUsageUseCase;
+import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
@@ -47,11 +52,15 @@ import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.PtyLauncher;
 import tanager.application.port.out.ResourceProbe;
 import tanager.application.port.out.SettingsContributor;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.Subscription;
+import tanager.application.port.out.ToolDataSource;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
+import tanager.application.port.out.UsageSource;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.service.AppearanceWatcher;
+import tanager.application.service.ArtifactQueryService;
 import tanager.application.service.ColorSchemeLibrary;
 import tanager.application.service.ConversationImporter;
 import tanager.application.service.ConversationResumer;
@@ -66,11 +75,15 @@ import tanager.application.service.MissingPathScanner;
 import tanager.application.service.PaneManager;
 import tanager.application.service.ProfileCatalog;
 import tanager.application.service.ResourceWatcher;
+import tanager.application.service.RunningConversationWatcher;
 import tanager.application.service.SessionStarter;
 import tanager.application.service.SettingsCatalog;
 import tanager.application.service.SettingsReloader;
+import tanager.application.service.ShellExecutableService;
 import tanager.application.service.StartupCommands;
+import tanager.application.service.ToolDataQueryService;
 import tanager.application.service.ToolkitQueryService;
+import tanager.application.service.UsageWatcher;
 import tanager.application.service.VisitRecorder;
 import tanager.application.service.WindowRecorder;
 import tanager.application.service.WorkspaceRestorer;
@@ -119,10 +132,14 @@ final class Assembly {
     private final AppearanceWatcher appearance;
     private final MissingPathScanner missingPaths;
     private final ToolkitQueryService toolkit;
+    private final UsageWatcher usage;
+    private final ArtifactQueryService artifacts;
+    private final ToolDataQueryService toolData;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
     private final SettingsRegistry settingsRegistry;
     private final ColorSchemesUseCase colorSchemes;
+    private final ShellExecutablesUseCase executables;
     private volatile Subscription watchingSettings = () -> {};
 
     private Assembly(
@@ -143,10 +160,14 @@ final class Assembly {
             AppearanceWatcher appearance,
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
+            UsageWatcher usage,
+            ArtifactQueryService artifacts,
+            ToolDataQueryService toolData,
             ConversationImporter conversations,
             ConversationResumer resumer,
             SettingsRegistry settingsRegistry,
-            ColorSchemesUseCase colorSchemes) {
+            ColorSchemesUseCase colorSchemes,
+            ShellExecutablesUseCase executables) {
         this.profiles = profiles;
         this.sessions = sessions;
         this.state = state;
@@ -164,10 +185,14 @@ final class Assembly {
         this.appearance = appearance;
         this.missingPaths = missingPaths;
         this.toolkit = toolkit;
+        this.usage = usage;
+        this.artifacts = artifacts;
+        this.toolData = toolData;
         this.conversations = conversations;
         this.resumer = resumer;
         this.settingsRegistry = settingsRegistry;
         this.colorSchemes = colorSchemes;
+        this.executables = executables;
     }
 
     /**
@@ -196,7 +221,6 @@ final class Assembly {
             UiDispatcher ui,
             Consumer<StartupPhase> startup,
             boolean measure) {
-        ProfileCatalog catalog = new ProfileCatalog(platform);
         IntegrationStatus integration = new IntegrationStatus(platform);
         warmShellIntegration(integration);
         Path appData = platform.dirs().appData();
@@ -204,6 +228,8 @@ final class Assembly {
         // 설정을 읽기 전에 찾아야 toolkit.paths 의 공급자 키를 검사한다(#251)
         List<ToolkitProvider> toolkitProviders = loadAll(ToolkitProvider.class, "도구함 공급자");
         JsonConfigRepository config = new JsonConfigRepository(configFile, pathKeys(toolkitProviders));
+        // 설정의 셸 실행 파일 위치(#328)로 탐지한다
+        ProfileCatalog catalog = new ProfileCatalog(platform, config);
         JsonStateRepository history =
                 new JsonStateRepository(appData.resolve(STATE_FILE), HistoryPolicy.DEFAULT, InstantSource.system());
         CompletableFuture<StoredState> reading = readState(history, startup);
@@ -244,7 +270,23 @@ final class Assembly {
                 platform.hostFiles(),
                 task -> Thread.ofVirtual().name("tanager-conversations").start(task),
                 InstantSource.system());
-        detectShells(catalog, new EnvironmentRecorder(state));
+        // 사이드바의 실행 중인 대화 표시(#322). 세션이 있는 동안 5초마다 가상 스레드에서 작은 파일만 읽는다 — wsl.exe 를 부르지 않는다
+        new RunningConversationWatcher(
+                state,
+                conversationSources,
+                platform.hostFiles(),
+                platform.processes(),
+                scheduler,
+                task -> Thread.ofVirtual().name("tanager-running-conversations").start(task));
+        EnvironmentRecorder environments = new EnvironmentRecorder(state);
+        detectShells(catalog, environments);
+        // 설정을 읽기 전에 구독해야 시작 때 쓸 수 없는 실행 파일을 알린다(#328)
+        ShellExecutableService executables = new ShellExecutableService(
+                state,
+                platform.shellExecutables(),
+                catalog,
+                environments,
+                task -> Thread.ofVirtual().name("tanager-shell-executables").start(task));
         VisitRecorder visits = new VisitRecorder(state, InstantSource.system());
         // 새 창의 시작 명령(#216). 예약은 저장 타이머를 같이 쓰고(일이 짧다) 셸에 쓰기는 가상 스레드(블로킹될 수 있다)
         StartupCommands startupCommands = new StartupCommands(
@@ -289,6 +331,29 @@ final class Assembly {
                 () -> settings.current().toolkit(),
                 task -> Thread.ofVirtual().name("tanager-toolkit").start(task),
                 scheduler);
+        // 사용률 읽기 예약은 리소스 타이머를 같이 쓴다 — 종료 때 같이 버린다(#326)
+        UsageWatcher usage = new UsageWatcher(
+                state,
+                loadAll(UsageSource.class, "사용률 공급자"),
+                platform.hostFiles(),
+                monitorScheduler,
+                task -> Thread.ofVirtual().name("tanager-usage").start(task),
+                InstantSource.system(),
+                ui);
+        ArtifactQueryService artifacts = new ArtifactQueryService(
+                loadAll(ArtifactSource.class, "산출물 공급자"),
+                platform.hostFiles(),
+                () -> settings.current().toolkit(),
+                task -> Thread.ofVirtual().name("tanager-artifacts").start(task),
+                InstantSource.system(),
+                ui);
+        ToolDataQueryService toolData = new ToolDataQueryService(
+                state,
+                loadAll(ToolDataSource.class, "데이터 공급자"),
+                platform.hostFiles(),
+                task -> Thread.ofVirtual().name("tanager-tool-data").start(task),
+                InstantSource.system(),
+                ui);
         return new Assembly(
                 catalog,
                 starter,
@@ -307,10 +372,14 @@ final class Assembly {
                 appearance,
                 missingPaths,
                 toolkit,
+                usage,
+                artifacts,
+                toolData,
                 conversations,
                 resumer,
-                collectSettings(),
-                new ColorSchemeLibrary(new JsonColorSchemeStore(appData.resolve(SCHEMES_DIR))));
+                collectSettings(platform.shellExecutables().tools()),
+                new ColorSchemeLibrary(new JsonColorSchemeStore(appData.resolve(SCHEMES_DIR))),
+                executables);
     }
 
     /** 사용자 설정 파일(config.json, ADR-0009). 시작 언어(#302)도 조립 전에 여기서 읽는다. */
@@ -319,9 +388,9 @@ final class Assembly {
     }
 
     // 앱 섹션 + 등록된 기여자들(화면의 키 섹션 · toolkit 어댑터의 위치 섹션 등, #274)
-    private static SettingsRegistry collectSettings() {
+    private static SettingsRegistry collectSettings(List<ShellTool> tools) {
         List<SettingsContributor> contributors = new ArrayList<>();
-        contributors.add(new CoreSettings());
+        contributors.add(new CoreSettings(tools));
         contributors.addAll(loadAll(SettingsContributor.class, "설정 섹션 기여자"));
         return new SettingsCatalog(contributors);
     }
@@ -413,6 +482,11 @@ final class Assembly {
         return settingsRegistry;
     }
 
+    /** 설정 창의 셸 실행 파일 칸(#328). */
+    ShellExecutablesUseCase executables() {
+        return executables;
+    }
+
     /** 사용자 터미널 색 구성표(앱 폴더의 schemes/, #274). */
     ColorSchemesUseCase colorSchemes() {
         return colorSchemes;
@@ -449,6 +523,21 @@ final class Assembly {
     /** 고른 폴더 · 세션의 도구함(FR-TK-01, #209). 도구함 패널(#217)이 쓴다. */
     QueryToolkitUseCase toolkit() {
         return toolkit;
+    }
+
+    /** 레일 아이콘의 AI 도구 사용률(FR-TK-11, #326). */
+    WatchUsageUseCase usage() {
+        return usage;
+    }
+
+    /** 산출물 화면의 조회(FR-TK-12, #330). */
+    QueryArtifactsUseCase artifacts() {
+        return artifacts;
+    }
+
+    /** Claude 데이터 화면의 조회(FR-TK-13, #330). */
+    QueryToolDataUseCase toolData() {
+        return toolData;
     }
 
     /** 이전 대화 가져오기 — 창 활성화 때 오래된 기록을 다시 읽는다(FR-TK-09, #215). */

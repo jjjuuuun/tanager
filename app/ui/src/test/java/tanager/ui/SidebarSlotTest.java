@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.Dimension;
 import java.awt.Rectangle;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.workspace.PanelState;
 import tanager.domain.workspace.WindowState;
+import tanager.ui.chrome.SidebarView;
 import tanager.ui.motion.Motion;
 
 /** 사이드바 자리(#152 · #287). 화면 없이 배치만 본다. 전환 진행은 AnimatorTest 가 본다. */
@@ -34,7 +36,7 @@ class SidebarSlotTest {
     }
 
     private static SidebarSlot slot(JPanel sidebar, Supplier<Motion> motion, PanelState state) {
-        return new SidebarSlot(sidebar, new JPanel(), motion, state, SidebarSlot.View.FOLDERS);
+        return new SidebarSlot(SidebarScreens.of(sidebar, new JPanel()), motion, state, SidebarView.FOLDERS);
     }
 
     private static WindowState saved(boolean folders, boolean toolkit) {
@@ -191,9 +193,9 @@ class SidebarSlotTest {
             SidebarSlot slot = slot(sidebar(), () -> OFF);
 
             // when / then
-            slot.press(SidebarSlot.View.FOLDERS);
+            slot.press(SidebarView.FOLDERS);
             assertThat(slot.shown()).isFalse();
-            slot.press(SidebarSlot.View.FOLDERS);
+            slot.press(SidebarView.FOLDERS);
             assertThat(slot.shown()).isTrue();
         });
     }
@@ -222,31 +224,31 @@ class SidebarSlotTest {
             // given
             JPanel folders = sidebar();
             JPanel toolkit = new JPanel();
-            SidebarSlot slot =
-                    new SidebarSlot(folders, toolkit, () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.FOLDERS);
+            SidebarSlot slot = new SidebarSlot(
+                    SidebarScreens.of(folders, toolkit), () -> OFF, new PanelState(true, WIDTH), SidebarView.FOLDERS);
 
             // when
-            slot.press(SidebarSlot.View.TOOLKIT);
+            slot.press(SidebarView.TOOLKIT);
             slot.component().setSize(WIDTH, 100);
             slot.component().doLayout();
 
             // then
             assertThat(slot.shown()).isTrue();
-            assertThat(slot.view()).isEqualTo(SidebarSlot.View.TOOLKIT);
-            assertThat(slot.showing(SidebarSlot.View.TOOLKIT)).isTrue();
-            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isFalse();
+            assertThat(slot.view()).isEqualTo(SidebarView.TOOLKIT);
+            assertThat(slot.showing(SidebarView.TOOLKIT)).isTrue();
+            assertThat(slot.showing(SidebarView.FOLDERS)).isFalse();
             assertThat(toolkit.isVisible()).isTrue();
             assertThat(folders.isVisible()).isFalse();
             assertThat(toolkit.getBounds()).isEqualTo(new Rectangle(0, 0, WIDTH, 100));
             assertThat(slot.component().getPreferredSize().width).isEqualTo(WIDTH);
 
             // when - 보이는 화면의 버튼을 다시 누른다
-            slot.press(SidebarSlot.View.TOOLKIT);
+            slot.press(SidebarView.TOOLKIT);
 
             // then
             assertThat(slot.shown()).isFalse();
             assertThat(slot.component().isVisible()).isFalse();
-            assertThat(slot.showing(SidebarSlot.View.TOOLKIT)).isFalse();
+            assertThat(slot.showing(SidebarView.TOOLKIT)).isFalse();
         });
     }
 
@@ -258,13 +260,13 @@ class SidebarSlotTest {
             JPanel folders = sidebar();
             JPanel toolkit = new JPanel();
             SidebarSlot slot = new SidebarSlot(
-                    folders, toolkit, () -> OFF, new PanelState(false, WIDTH), SidebarSlot.View.TOOLKIT);
+                    SidebarScreens.of(folders, toolkit), () -> OFF, new PanelState(false, WIDTH), SidebarView.TOOLKIT);
 
             // when
-            slot.press(SidebarSlot.View.FOLDERS);
+            slot.press(SidebarView.FOLDERS);
 
             // then
-            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(slot.showing(SidebarView.FOLDERS)).isTrue();
             assertThat(slot.component().isVisible()).isTrue();
             assertThat(folders.isVisible()).isTrue();
             assertThat(toolkit.isVisible()).isFalse();
@@ -277,14 +279,17 @@ class SidebarSlotTest {
         onEdt(() -> {
             // given
             SidebarSlot slot = new SidebarSlot(
-                    sidebar(), new JPanel(), () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.TOOLKIT);
+                    SidebarScreens.of(sidebar(), new JPanel()),
+                    () -> OFF,
+                    new PanelState(true, WIDTH),
+                    SidebarView.TOOLKIT);
 
             // when
-            slot.open(SidebarSlot.View.FOLDERS);
-            slot.open(SidebarSlot.View.FOLDERS);
+            slot.open(SidebarView.FOLDERS);
+            slot.open(SidebarView.FOLDERS);
 
             // then
-            assertThat(slot.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(slot.showing(SidebarView.FOLDERS)).isTrue();
         });
     }
 
@@ -293,17 +298,21 @@ class SidebarSlotTest {
     void restoresFromSavedWindowState() throws Exception {
         onEdt(() -> {
             // when
-            SidebarSlot toolkitOnly = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(false, true));
-            SidebarSlot both = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(true, true));
-            SidebarSlot folders = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(true, false));
-            SidebarSlot none = SidebarSlot.restored(sidebar(), new JPanel(), () -> OFF, saved(false, false));
+            SidebarSlot toolkitOnly =
+                    SidebarSlot.restored(SidebarScreens.of(sidebar(), new JPanel()), () -> OFF, saved(false, true));
+            SidebarSlot both =
+                    SidebarSlot.restored(SidebarScreens.of(sidebar(), new JPanel()), () -> OFF, saved(true, true));
+            SidebarSlot folders =
+                    SidebarSlot.restored(SidebarScreens.of(sidebar(), new JPanel()), () -> OFF, saved(true, false));
+            SidebarSlot none =
+                    SidebarSlot.restored(SidebarScreens.of(sidebar(), new JPanel()), () -> OFF, saved(false, false));
 
             // then
-            assertThat(toolkitOnly.showing(SidebarSlot.View.TOOLKIT)).isTrue();
-            assertThat(both.showing(SidebarSlot.View.FOLDERS)).isTrue();
-            assertThat(folders.showing(SidebarSlot.View.FOLDERS)).isTrue();
+            assertThat(toolkitOnly.showing(SidebarView.TOOLKIT)).isTrue();
+            assertThat(both.showing(SidebarView.FOLDERS)).isTrue();
+            assertThat(folders.showing(SidebarView.FOLDERS)).isTrue();
             assertThat(none.shown()).isFalse();
-            assertThat(none.view()).isEqualTo(SidebarSlot.View.FOLDERS);
+            assertThat(none.view()).isEqualTo(SidebarView.FOLDERS);
             assertThat(toolkitOnly.state()).isEqualTo(new PanelState(true, 250));
         });
     }
@@ -315,12 +324,12 @@ class SidebarSlotTest {
             // given
             JPanel folders = sidebar();
             JPanel toolkit = new JPanel();
-            SidebarSlot slot =
-                    new SidebarSlot(folders, toolkit, () -> OFF, new PanelState(true, WIDTH), SidebarSlot.View.FOLDERS);
+            SidebarSlot slot = new SidebarSlot(
+                    SidebarScreens.of(folders, toolkit), () -> OFF, new PanelState(true, WIDTH), SidebarView.FOLDERS);
 
             // when
             boolean changed = slot.resize(320);
-            slot.press(SidebarSlot.View.TOOLKIT);
+            slot.press(SidebarView.TOOLKIT);
 
             // then
             assertThat(changed).isTrue();
@@ -363,5 +372,61 @@ class SidebarSlotTest {
             // then
             assertThat(slot.state()).isEqualTo(new PanelState(true, 300));
         });
+    }
+
+    @Test
+    @DisplayName("산출물 화면도 같은 자리 · 폭에서 바꿔 보이고 다시 누르면 접힌다(#330)")
+    void artifactsShareTheSlot() throws Exception {
+        onEdt(() -> {
+            // given
+            var screens = SidebarScreens.of(sidebar(), new JPanel());
+            SidebarSlot slot = new SidebarSlot(screens, () -> OFF, new PanelState(true, WIDTH), SidebarView.FOLDERS);
+
+            // when
+            slot.press(SidebarView.ARTIFACTS);
+
+            // then
+            assertThat(slot.showing(SidebarView.ARTIFACTS)).isTrue();
+            assertThat(screens.get(SidebarView.ARTIFACTS).isVisible()).isTrue();
+            assertThat(screens.get(SidebarView.FOLDERS).isVisible()).isFalse();
+            assertThat(slot.component().getPreferredSize().width).isEqualTo(WIDTH);
+
+            // when
+            slot.press(SidebarView.ARTIFACTS);
+
+            // then
+            assertThat(slot.shown()).isFalse();
+        });
+    }
+
+    @Test
+    @DisplayName("저장된 화면 이름으로 되살린다 — 모르는 이름이면 작업 폴더, 접혀 있었으면 접힌 채다(#330)")
+    void restoresNamedView() throws Exception {
+        onEdt(() -> {
+            // when
+            SidebarSlot artifacts = restored(true, "artifacts");
+            SidebarSlot data = restored(true, "data");
+            SidebarSlot unknown = restored(true, "future");
+            SidebarSlot hidden = restored(false, "artifacts");
+
+            // then
+            assertThat(artifacts.showing(SidebarView.ARTIFACTS)).isTrue();
+            assertThat(data.showing(SidebarView.DATA)).isTrue();
+            assertThat(unknown.showing(SidebarView.FOLDERS)).isTrue();
+            assertThat(hidden.shown()).isFalse();
+        });
+    }
+
+    private static SidebarSlot restored(boolean visible, String view) {
+        return SidebarSlot.restored(
+                SidebarScreens.of(sidebar(), new JPanel()),
+                () -> OFF,
+                new WindowState(
+                        Optional.empty(),
+                        false,
+                        new PanelState(visible, WIDTH),
+                        new PanelState(false, 300),
+                        List.of(),
+                        Optional.of(view)));
     }
 }

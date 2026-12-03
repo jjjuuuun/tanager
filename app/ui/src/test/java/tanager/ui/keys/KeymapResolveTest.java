@@ -72,15 +72,34 @@ class KeymapResolveTest {
     @DisplayName("다른 동작의 기본 키로 바꾸면 재정의가 이기고, 키를 잃은 동작은 키가 없으며 Unbound 로 알린다")
     void overrideWinsOverDefault() {
         // when
-        KeymapResolution resolution = resolve(Map.of("pane.zoom", "alt LEFT"));
+        KeymapResolution resolution = resolve(Map.of("pane.zoom", "ctrl shift W"));
 
         // then
         Keymap keymap = resolution.keymap();
-        assertThat(keymap.actionFor(KeyEvent.VK_LEFT, ALT_DOWN_MASK)).contains(new LayoutAction.Zoom());
-        assertThat(keymap.keyOf(new LayoutAction.Focus(Direction.LEFT))).isEmpty();
+        assertThat(keymap.actionFor(KeyEvent.VK_W, CTRL_SHIFT)).contains(new LayoutAction.Zoom());
+        assertThat(keymap.keyOf(new LayoutAction.Close())).isEmpty();
         assertThat(keymap.actionFor(KeyEvent.VK_Z, CTRL_SHIFT)).isEmpty();
         assertThat(resolution.problems())
-                .containsExactly(new KeyProblem.Unbound("pane.focusLeft", "Alt+←", "pane.zoom"));
+                .containsExactly(new KeyProblem.Unbound("pane.close", "Ctrl+Shift+W", "pane.zoom"));
+    }
+
+    @Test
+    @DisplayName("예전 기본 키를 직접 지정해 둔 사용자의 설정은 그대로 듣는다 — 알림도 없다(#329)")
+    void oldDefaultsChosenByUserStay() {
+        // when
+        KeymapResolution resolution = resolve(Map.of(
+                "pane.focusLeft", "alt LEFT",
+                "pane.swapRight", "ctrl shift RIGHT",
+                "font.smaller", "ctrl MINUS"));
+
+        // then
+        Keymap keymap = resolution.keymap();
+        assertThat(resolution.problems()).isEmpty();
+        assertThat(keymap.actionFor(KeyEvent.VK_LEFT, ALT_DOWN_MASK)).contains(new LayoutAction.Focus(Direction.LEFT));
+        assertThat(keymap.actionFor(KeyEvent.VK_RIGHT, CTRL_SHIFT)).contains(new LayoutAction.Swap(Direction.RIGHT));
+        assertThat(keymap.actionFor(KeyEvent.VK_MINUS, CTRL_DOWN_MASK)).contains(new KeyAction.FontSmaller());
+        assertThat(keymap.actionFor(KeyEvent.VK_LEFT, CTRL_DOWN_MASK | ALT_DOWN_MASK))
+                .isEmpty();
     }
 
     @Test

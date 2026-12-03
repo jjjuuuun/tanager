@@ -5,12 +5,14 @@ import java.awt.Component;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.Arc2D;
 import java.awt.geom.Area;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.util.Objects;
+import java.util.Optional;
 import javax.swing.AbstractButton;
 import javax.swing.Icon;
 import tanager.ui.theme.ColorToken;
@@ -33,6 +35,12 @@ public final class ChromeIcon implements Icon {
         SUN,
         /** 달 — 다크 테마(레일 테마 버튼, #302). */
         MOON,
+        /** 산출물 — 새로 만든 문서(레일, #330). */
+        ARTIFACTS,
+        /** Claude 데이터 — 쌓인 원통(레일, #330). */
+        DATA,
+        /** 사용률 계기판(레일, #326). */
+        USAGE,
         /** ⋯ 더 보기. */
         MORE,
         /** ▾ 목록 열기. */
@@ -43,10 +51,17 @@ public final class ChromeIcon implements Icon {
 
     private final Shape shape;
     private final int size;
+    private final Optional<ColorToken> tint;
 
     public ChromeIcon(Shape shape, int size) {
+        this(shape, size, Optional.empty());
+    }
+
+    /** @param tint 늘 이 색으로 그린다(사용률 단계, #326). 비면 켜짐 · 마우스에 따라 {@code text} · {@code muted} */
+    public ChromeIcon(Shape shape, int size, Optional<ColorToken> tint) {
         this.shape = Objects.requireNonNull(shape, "shape");
         this.size = size;
+        this.tint = Objects.requireNonNull(tint, "tint");
     }
 
     @Override
@@ -57,7 +72,7 @@ public final class ChromeIcon implements Icon {
         try {
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g2.setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE);
-            g2.setColor(ThemeColors.get(hot ? ColorToken.TEXT : ColorToken.MUTED));
+            g2.setColor(ThemeColors.get(tint.orElse(hot ? ColorToken.TEXT : ColorToken.MUTED)));
             g2.setStroke(new BasicStroke(STROKE, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g2.translate(x, y);
             g2.scale(size / 16.0, size / 16.0);
@@ -105,6 +120,32 @@ public final class ChromeIcon implements Icon {
                 moon.subtract(new Area(new Ellipse2D.Float(6, 0.5f, 10, 10)));
                 g.draw(moon);
             }
+            case ARTIFACTS -> {
+                // 모서리를 접은 문서와 그 안의 +
+                Path2D page = new Path2D.Float();
+                page.moveTo(3.5f, 2);
+                page.lineTo(9.5f, 2);
+                page.lineTo(12.5f, 5);
+                page.lineTo(12.5f, 14);
+                page.lineTo(3.5f, 14);
+                page.closePath();
+                g.draw(page);
+                g.draw(new Line2D.Float(8, 7, 8, 11.5f));
+                g.draw(new Line2D.Float(5.75f, 9.25f, 10.25f, 9.25f));
+            }
+            case DATA -> {
+                g.draw(new Ellipse2D.Float(3, 2, 10, 4));
+                g.draw(new Line2D.Float(3, 4, 3, 12));
+                g.draw(new Line2D.Float(13, 4, 13, 12));
+                g.draw(new Arc2D.Float(3, 6, 10, 4, 180, 180, Arc2D.OPEN));
+                g.draw(new Arc2D.Float(3, 10, 10, 4, 180, 180, Arc2D.OPEN));
+            }
+            case USAGE -> {
+                // 계기판: 위쪽 반원 눈금과 바늘
+                g.draw(new Arc2D.Float(2, 3.5f, 12, 12, -20, 220, Arc2D.OPEN));
+                g.draw(new Line2D.Float(8, 9.5f, 11, 6.5f));
+                g.fill(new Ellipse2D.Float(7, 8.5f, 2, 2));
+            }
             case MORE -> {
                 for (int i = 0; i < 3; i++) {
                     g.fill(new Ellipse2D.Float(2.5f + i * 4.5f, 7, 2, 2));
@@ -126,6 +167,11 @@ public final class ChromeIcon implements Icon {
         float tip = x + 3 * direction;
         g.draw(new Line2D.Float(direction > 0 ? x : x, 4.5f, tip, 8));
         g.draw(new Line2D.Float(tip, 8, x, 11.5f));
+    }
+
+    /** 늘 쓰는 색. 비면 상태에 따라 바뀐다. */
+    public Optional<ColorToken> tint() {
+        return tint;
     }
 
     /** 그리는 모양. */

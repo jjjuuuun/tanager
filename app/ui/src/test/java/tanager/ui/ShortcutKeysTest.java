@@ -17,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.out.KeyConfig;
 import tanager.domain.layout.Orientation;
+import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.KeyRoute;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
@@ -228,6 +229,21 @@ class ShortcutKeysTest {
         // then
         assertThat(routes).containsExactly(SWALLOW, SWALLOW, PASS);
         assertThat(shown).containsExactly(true);
+    }
+
+    @Test
+    @DisplayName("자판이 Ctrl+Alt+0 으로 글자(독일어 })를 치면 글자 원래 크기(Ctrl+Alt+0)보다 글자가 먼저다(#329)")
+    void ctrlAltTextBeatsShortcut() {
+        // given
+        ShortcutKeys keys = keys(Keymap.defaults());
+
+        // when
+        List<KeyRoute> german = stroke(keys, KeyEvent.VK_0, CTRL_DOWN_MASK | ALT_DOWN_MASK, '}');
+        KeyRoute korean = keys.route(pressed(KeyEvent.VK_0, CTRL_DOWN_MASK | ALT_DOWN_MASK, KeyEvent.CHAR_UNDEFINED));
+
+        // then
+        assertThat(german).containsExactly(PASS, PASS, PASS);
+        assertThat(korean).isEqualTo(new KeyRoute.Run(new KeyAction.FontReset()));
     }
 
     @Test

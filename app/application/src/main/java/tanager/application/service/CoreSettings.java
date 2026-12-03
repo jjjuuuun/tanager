@@ -15,6 +15,7 @@ import tanager.application.port.out.SettingField;
 import tanager.application.port.out.SettingsContributor;
 import tanager.application.port.out.SettingsSection;
 import tanager.application.port.out.SettingsValues;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.Theme;
 import tanager.application.port.out.ThemeMode;
@@ -41,14 +42,35 @@ public final class CoreSettings implements SettingsContributor {
     private static final double THRESHOLD_STEP = 0.05;
     private static final double LINE_HEIGHT_STEP = 0.1;
 
-    private static final List<SettingsSection> SECTIONS = build();
+    private final List<SettingsSection> sections;
+
+    /** 실행 파일 위치를 바꿀 수 있는 셸이 없는 OS. */
+    public CoreSettings() {
+        this(List.of());
+    }
+
+    /** {@code tools} 마다 셸 섹션에 실행 파일 칸을 둔다(#328). */
+    public CoreSettings(List<ShellTool> tools) {
+        this.sections = build(List.copyOf(tools));
+    }
 
     @Override
     public List<SettingsSection> sections() {
-        return SECTIONS;
+        return sections;
     }
 
-    private static List<SettingsSection> build() {
+    private static SettingField[] shellFields(List<ShellTool> tools) {
+        List<SettingField> fields = new ArrayList<>();
+        fields.add(field(ConfigPath.DEFAULT_PROFILE, new FieldType.Profile(), "shell", "default shell"));
+        fields.add(field(ConfigPath.of("profiles"), new FieldType.ProfileMap("startDir"), "start folder", "startDir"));
+        for (ShellTool tool : tools) {
+            fields.add(field(
+                    tool.configPath(), new FieldType.ShellExecutablePath(tool), "executable", "path", tool.fileName()));
+        }
+        return fields.toArray(SettingField[]::new);
+    }
+
+    private static List<SettingsSection> build(List<ShellTool> tools) {
         return List.of(
                 section(
                         "general",
@@ -112,15 +134,7 @@ public final class CoreSettings implements SettingsContributor {
                                         TerminalConfig.MAX_SCROLLBACK,
                                         Optional.of(UNIT_LINES)),
                                 "scrollback")),
-                section(
-                        "shell",
-                        40,
-                        field(ConfigPath.DEFAULT_PROFILE, new FieldType.Profile(), "shell", "default shell"),
-                        field(
-                                ConfigPath.of("profiles"),
-                                new FieldType.ProfileMap("startDir"),
-                                "start folder",
-                                "startDir")),
+                section("shell", 40, shellFields(tools)),
                 section(
                         "toolkit",
                         60,

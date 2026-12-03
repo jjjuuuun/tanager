@@ -15,6 +15,7 @@ import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import tanager.application.platform.OsInfo;
 import tanager.application.platform.PlatformSelectionError;
 import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.AppEvents;
@@ -25,14 +26,18 @@ import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.application.port.in.QueryToolDataUseCase;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.RecordWindowStateUseCase;
 import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
+import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
+import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
@@ -41,6 +46,7 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
+import tanager.ui.files.ConversationTitles;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.i18n.Msg;
@@ -51,6 +57,7 @@ import tanager.ui.settings.SettingsWindow;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.JediTermColors;
 import tanager.ui.theme.SoftTheme;
+import tanager.ui.trace.InputTrace;
 
 /**
  * Swing 화면의 입구. 조립 루트(app/bootstrap)만 부른다. 소프트 테마(설정 + OS 를 따라 실행 중에도 바뀜, #185) · 번들 D2Coding · 분할한
@@ -71,6 +78,11 @@ public final class SwingUi {
         JComponent.setDefaultLocale(locale);
     }
 
+    /** 입력 진단(#323)을 켠다. 실행 옵션으로만 켜고 앱이 끝날 때까지 돈다. 어느 스레드에서나 부른다. */
+    public static void traceInput() {
+        SwingUtilities.invokeLater(InputTrace::start);
+    }
+
     /**
      * EDT 에서 메인 창을 띄우고 {@code initial} 의 창마다 셸을 연다(기억한 셸이 없으면 셸 선택 화면). {@code events} 의 저장소 알림은 상태줄에 보인다.
      *
@@ -78,11 +90,15 @@ public final class SwingUi {
      * @param settings 지금 설정 · 설정 파일 · 바로 적용(FR-CFG-03, #274). 바뀐 설정은 {@code events} 의 SettingsChanged 로 온다
      * @param registry 설정 창(Ctrl+,, #274)이 화면을 만드는 섹션 · 항목 목록
      * @param schemes 사용자 터미널 색 구성표 — 시작할 때 읽어 터미널 색에 쓰고, 설정 창이 가져온다(#274)
+     * @param executables 설정 창의 셸 실행 파일 칸(#328)
      * @param resources 상태줄 오른쪽의 리소스 표시(#187 · #188). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param missingPaths 창이 활성화되면 사라진 이력 경로를 다시 확인한다(FR-HIS-08, #186)
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
+     * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
+     * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
+     * @param toolData Claude 데이터 화면의 조회(FR-TK-13, #330). 화면이 보이는 동안에만 묻는다
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
      * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
@@ -90,6 +106,7 @@ public final class SwingUi {
      * @param windowState 메인 창의 자리 · 크기 · 최대화 · 사이드바를 기록한다(#180). 바뀌면 작업 공간과 같이 1초 안에 저장된다
      * @param initialWindow 시작 때 복원한 창 상태. 저장된 자리가 지금 모니터들에 보이지 않으면 주 모니터의 기본 자리에 띄운다
      * @param measurement 측정 모드(#222). 꺼져 있으면 {@link Measurement#OFF} — 창을 띄운 뒤 켜진 측정을 시작한다
+     * @param osInfo 정보 창(#319)에 보일 OS. 외부 명령을 쓸 수 있어 EDT 밖에서, 정보 창을 열 때마다 부른다
      * @param onShutdown 앱을 끝낼 때 셸을 닫은 뒤 EDT 밖에서 한 번 부른다(미저장 이력 저장 등, ADR-0011). 끝나면 프로세스를 끝낸다
      */
     public static void showMainWindow(
@@ -102,18 +119,23 @@ public final class SwingUi {
             SettingsUseCase settings,
             SettingsRegistry registry,
             ColorSchemesUseCase schemes,
+            ShellExecutablesUseCase executables,
             AppEvents events,
             WatchResourcesUseCase resources,
             CheckMissingPathsUseCase missingPaths,
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
+            WatchUsageUseCase usage,
+            QueryArtifactsUseCase artifacts,
+            QueryToolDataUseCase toolData,
             ApplyThemeUseCase appearance,
             UiLanguage startLanguage,
             Workspace initial,
             RecordWindowStateUseCase windowState,
             WindowState initialWindow,
             Measurement measurement,
+            Supplier<OsInfo> osInfo,
             Runnable onShutdown) {
         Objects.requireNonNull(measurement, "measurement");
         Objects.requireNonNull(startLanguage, "startLanguage");
@@ -124,6 +146,7 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
+        AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -145,13 +168,20 @@ public final class SwingUi {
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
             }
-            // 사이드바는 이력 · 세션 · 환경 순서 · 가져온 대화가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
+            // 산출물 화면의 대화 이름(#330). 창이 생기기 전에 온 것은 만들 때 넣는다
+            if (event instanceof AppEvent.ConversationsChanged(var listed)) {
+                latestTitles.set(ConversationTitles.of(listed));
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
+            }
+            if (event instanceof AppEvent.SessionsChanged) {
+                Optional.ofNullable(shown.get()).ifPresent(MainWindow::sessionsChanged);
+            }
+            // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
-                    || event instanceof AppEvent.SessionsChanged
-                    || event instanceof AppEvent.SessionCwdChanged
                     || event instanceof AppEvent.EnvironmentsChanged
                     || event instanceof AppEvent.MissingPathsChanged
-                    || event instanceof AppEvent.ConversationsChanged) {
+                    || event instanceof AppEvent.ConversationsChanged
+                    || event instanceof AppEvent.RunningConversationsChanged) {
                 Optional.ofNullable(shown.get()).ifPresent(MainWindow::historyChanged);
             }
         });
@@ -196,6 +226,9 @@ public final class SwingUi {
                     conversations,
                     resume,
                     toolkit,
+                    usage,
+                    artifacts,
+                    toolData,
                     onShutdown,
                     terminal,
                     motion,
@@ -203,15 +236,18 @@ public final class SwingUi {
                     initial,
                     windowState,
                     initialWindow,
-                    measurement);
+                    measurement,
+                    osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
+            window.titlesChanged(latestTitles.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,
                             settings,
                             schemes,
                             profiles,
+                            executables,
                             Map.of(ConfigPath.of("appearance", "language"), new JsonValue.Text(startLanguage.name())),
                             terminalSchemes::preview,
                             terminalSchemes::userSchemes,

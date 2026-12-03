@@ -131,6 +131,29 @@
       ]
     },
     {
+      "key": "M9",
+      "title": "M9 셸 · 도구함 확장",
+      "release": "v1.2.0",
+      "scope": "v1.1.0 사용 의견 반영: Git Bash · 셸 경로 설정, Claude Code 키를 표준 터미널처럼 전달, 한글 입력 · 블록 문자 수정, 폴더 트리 정리, 도구함 Global · Local 그룹, Claude 사용률, 산출물 · Claude 데이터 탭, 창을 새 탭으로 놓기",
+      "done": "사용자 테스트 빌드 확인, CI green",
+      "requirements": [
+        "FR-SES-01",
+        "FR-SES-03",
+        "FR-HIS-02",
+        "FR-HIS-03",
+        "FR-TK-02",
+        "FR-TK-03",
+        "FR-TK-05",
+        "FR-TK-09",
+        "FR-TK-11",
+        "FR-TK-12",
+        "FR-TK-13",
+        "FR-LAY-10",
+        "FR-LAY-12",
+        "FR-CFG-03"
+      ]
+    },
+    {
       "key": "M7",
       "title": "M7 macOS",
       "release": "v2.0.0",

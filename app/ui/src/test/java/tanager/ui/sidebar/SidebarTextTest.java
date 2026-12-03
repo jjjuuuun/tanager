@@ -12,13 +12,10 @@ import org.junit.jupiter.api.Test;
 import tanager.domain.history.Alias;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.PastConversation;
-import tanager.domain.history.SessionLeaf;
-import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
-import tanager.domain.shared.PaneId;
 
 /** 사이드바 노드의 글자 · 툴팁(순수, #84). */
 class SidebarTextTest {
@@ -34,18 +31,6 @@ class SidebarTextTest {
     void environmentLabels() {
         assertThat(SidebarText.environment(UBUNTU)).isEqualTo("WSL · Ubuntu-24.04");
         assertThat(SidebarText.environment(new ShellEnvironment.Windows())).isEqualTo("Windows");
-    }
-
-    @Test
-    @DisplayName("세션은 '#번호 셸', 끝났으면 종료 코드를 붙인다")
-    void sessionLabels() {
-        SessionLeaf running =
-                new SessionLeaf(new PaneId("p1"), 1, "bash", UBUNTU, Optional.empty(), new SessionStatus.Running());
-        SessionLeaf exited =
-                new SessionLeaf(new PaneId("p2"), 2, "bash", UBUNTU, Optional.empty(), new SessionStatus.Exited(3));
-
-        assertThat(SidebarText.session(running)).isEqualTo("#1 bash");
-        assertThat(SidebarText.session(exited)).isEqualTo("#2 bash · 종료 3");
     }
 
     @Test
@@ -103,7 +88,7 @@ class SidebarTextTest {
                 Instant.parse("2026-11-25T00:41:00Z"));
 
         // when
-        String tooltip = SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN);
+        String tooltip = SidebarText.conversationTooltip(talk, false, SEOUL, Locale.KOREAN);
 
         // then
         assertThat(tooltip)
@@ -113,6 +98,20 @@ class SidebarTextTest {
                 .contains("3f2a9c1b")
                 .doesNotContain("3f2a9c1b-")
                 .contains("claude --resume");
+    }
+
+    @Test
+    @DisplayName("실행 중인 대화의 툴팁은 초록 점의 뜻을 글로도 알린다(#322)")
+    void runningConversationTooltip() {
+        // given
+        PastConversation talk = new PastConversation(
+                VisitSource.CLAUDE_CODE, new ConversationId("abc"), wsl("/home/me/a"), Optional.empty(), Instant.EPOCH);
+
+        // when · then
+        assertThat(SidebarText.conversationTooltip(talk, true, SEOUL, Locale.KOREAN))
+                .contains("지금 Tanager 창에서 실행 중");
+        assertThat(SidebarText.conversationTooltip(talk, false, SEOUL, Locale.KOREAN))
+                .doesNotContain("실행 중");
     }
 
     @Test
@@ -127,7 +126,7 @@ class SidebarTextTest {
                 Instant.parse("2026-11-25T00:41:00Z"));
 
         // when · then
-        assertThat(SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN))
+        assertThat(SidebarText.conversationTooltip(talk, false, SEOUL, Locale.KOREAN))
                 .contains("(제목 없음)")
                 .contains("abc");
     }
@@ -145,7 +144,7 @@ class SidebarTextTest {
                 Instant.parse("2026-11-25T00:41:00Z"));
 
         // when
-        String tooltip = SidebarText.conversationTooltip(talk, SEOUL, Locale.KOREAN);
+        String tooltip = SidebarText.conversationTooltip(talk, false, SEOUL, Locale.KOREAN);
 
         // then 요약 부분의 줄을 공백으로 다시 이으면 원래 요약이다
         String[] lines = tooltip.substring("<html>".length()).split("<br>");

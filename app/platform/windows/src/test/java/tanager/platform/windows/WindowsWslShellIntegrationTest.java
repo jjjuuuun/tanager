@@ -241,7 +241,7 @@ class WindowsWslShellIntegrationTest {
         assertThat(run.text())
                 .contains("NESTED_OK")
                 .doesNotContain("__tanager_prompt")
-                .doesNotContain("__tanager_osc7");
+                .doesNotContain("__tanager_report");
         assertThat(run.cwds()).hasSizeGreaterThanOrEqualTo(2);
     }
 

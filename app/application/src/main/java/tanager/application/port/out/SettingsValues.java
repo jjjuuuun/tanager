@@ -68,7 +68,7 @@ public final class SettingsValues {
         return List.of(field.key());
     }
 
-    // 없을 수 있는 키: 기본 셸 · 셸별 표와 그 칸 · prefix · 바꾼 키 · 도구 위치
+    // 없을 수 있는 키: 기본 셸 · 셸별 표와 그 칸 · 셸 실행 파일 · prefix · 바꾼 키 · 도구 위치
     private static Optional<JsonValue> optional(AppConfig config, List<String> keys) {
         String first = keys.getFirst();
         return switch (keys.size()) {
@@ -90,6 +90,12 @@ public final class SettingsValues {
                 }
                 if (first.equals("keys") && keys.get(1).equals("bindings")) {
                     yield Optional.ofNullable(config.keys().bindings().get(keys.get(2)))
+                            .map(SettingsValues::text);
+                }
+                if (first.equals("shells") && keys.get(1).equals("executables")) {
+                    yield ShellTool.ofKey(keys.get(2))
+                            .flatMap(tool -> Optional.ofNullable(
+                                    config.shells().executables().get(tool)))
                             .map(SettingsValues::text);
                 }
                 yield Optional.empty();

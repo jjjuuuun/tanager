@@ -14,6 +14,7 @@ import tanager.domain.layout.Rect;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.ui.i18n.Msg;
+import tanager.ui.keys.KeyAction;
 import tanager.ui.keys.KeyHelp;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
@@ -29,11 +30,20 @@ public final class PaneMenu {
     /** 메뉴 한 줄. */
     public sealed interface Entry {}
 
-    /** 누르는 항목. */
-    public record Item(String label, boolean enabled, Command command) implements Entry {
+    /**
+     * 누르는 항목.
+     *
+     * @param reason 꺼진 이유(툴팁). 켜졌거나 알릴 것이 없으면 비어 있다
+     */
+    public record Item(String label, boolean enabled, Command command, Optional<String> reason) implements Entry {
         public Item {
             Objects.requireNonNull(label, "label");
             Objects.requireNonNull(command, "command");
+            Objects.requireNonNull(reason, "reason");
+        }
+
+        public Item(String label, boolean enabled, Command command) {
+            this(label, enabled, command, Optional.empty());
         }
     }
 
@@ -161,10 +171,18 @@ public final class PaneMenu {
                 split,
                 ShellMenu.openWith(choices, keymap),
                 new Submenu(Msg.PANE_MENU_SWAP.text(), swaps),
-                new Item(Msg.PANE_MENU_TO_NEW_TAB.text(), tree.panes().size() > 1, new Command.ToNewTab()),
+                toNewTab(keymap, tree.panes().size() > 1),
                 ShellMenu.reopen(choices, shell),
                 ShellMenu.makeCurrentDefault(choices, shell),
                 act(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close(), true));
+    }
+
+    private static Item toNewTab(Keymap keymap, boolean movable) {
+        return new Item(
+                KeyHelp.withKey(keymap, Msg.PANE_MENU_TO_NEW_TAB.text(), new KeyAction.PaneToNewTab()),
+                movable,
+                new Command.ToNewTab(),
+                movable ? Optional.empty() : Optional.of(Msg.PANE_SOLE_IN_TAB.text()));
     }
 
     private static Item act(Keymap keymap, Msg name, LayoutAction action, boolean enabled) {

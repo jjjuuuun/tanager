@@ -75,3 +75,30 @@
 - 새 AI 도구 공급자도 같은 틀(리소스 표 + `pathKeys()` + `variables()`)을 쓰면 된다.
 - 바뀐 SPI: `ConversationSource.scan(ConversationQuery)`(이전 `scan(env, hostHome)`), `HostFiles.home(env, variables)`(이전 `home(env)` 는 default 로 남김), `ToolkitQuery` 에 `variables` · `paths`.
 - 남은 것: 설정 파일의 `env` 블록(사용자 · 관리형 settings 의 `CLAUDE_CONFIG_DIR`)은 따르지 않는다 — 그 파일 자체가 옮겨질 폴더 안에 있어 순환이고, 문서도 셸 환경 변수를 기본으로 든다. Windows 쪽 값은 앱 시작 때의 프로세스 환경이라 그 뒤 바꾼 사용자 환경 변수는 다시 시작해야 보인다.
+
+## 개정 (2026-12-02, #325) — 프런트매터 판정 기준은 Claude Code
+**배경**: 따옴표 없는 `description` 안의 `: ` 때문에 Claude Code 에서 잘 쓰이는 `SKILL.md` 가 도구함에는 "읽지 못한 파일"로 보였다. 사용자 결정 2026-12-02 "Claude Code 가 인식하는 것처럼만 하면 된다".
+
+**확인한 것**(2026-12-02)
+- 문서 [skills](https://code.claude.com/docs/en/skills): 여는 `---` 는 첫 줄이어야 하고, YAML 을 못 읽으면 스킬은 필드 없이 실린다. [sub-agents](https://code.claude.com/docs/en/sub-agents): YAML 을 못 읽으면 그 파일을 건너뛴다.
+- 문서에 없는 경우는 문서가 권하는 검사 명령 `claude plugin validate`(2.1.334)를 합성 파일에 돌려 되는지만 보았다. 됨: 맨 위 값 안의 `: ` · 기호로 시작하는 값 · 탭 들여쓰기 · BOM · CRLF. 안 됨: `: ` 값의 이어지는 줄, 들여쓴 줄의 `: ` 값, 콜론으로 끝나는 값, 짝이 안 맞는 따옴표, `키: 값` 이 아닌 줄. 닫는 `---` 가 없으면 "프런트매터 없음"으로 본다.
+
+**결정**
+- `Frontmatter`: 엄격한 YAML → 실패하면 맨 위 `키: 값` 줄을 첫 `: ` 에서만 나눠 값을 따옴표로 감싸고(들여쓴 탭은 공백으로) 한 번 더 → 그래도 안 되면 형식 오류. 그 이상 흉내 내지 않는다.
+- 깨진 스킬 · 커맨드는 경고와 함께 폴더 · 파일 이름으로 보인다(규칙은 이미 그랬다). 깨진 서브에이전트는 전처럼 항목 없이 경고만 싣는다.
+- `ToolkitWarning.Malformed` 에 무엇이 틀렸는지(`Problem`)를 더한다. 파서 메시지는 여전히 담지 않는다.
+
+**남은 것**: Claude Code 는 줄 가운데의 `---` 도 닫는 표시로 보는 것 같으나(`"a --- b"` 가 실패) 문서에 없는 동작이라 따르지 않는다.
+
+## 개정 (2026-12-02, #326) — 사용률 공급자 `UsageSource`
+**배경**: Claude Code 의 5시간 · 주간 사용률을 앱에서 보고 싶다. 구독 사용률을 제3 앱이 읽는 공개 API 는 없다. 로그인 토큰(`.credentials.json`)을 가져다 비공개 엔드포인트를 부르는 방식은 비밀값을 다루고 예고 없이 깨진다.
+
+**결정**
+- 값은 Claude Code 가 `statusLine` 명령에 넘기는 `rate_limits` 를 **사용자의 스크립트가 파일로 남긴 것만** 읽는다. 로그인 정보 · `~/.claude.json` · 설정 파일은 읽지 않고, 어떤 파일도 쓰지 않는다. 연결은 안내와 복사할 조각으로만 한다.
+- `ToolkitProvider` 에 넣지 않고 따로 `UsageSource` SPI 를 둔다. 도구함은 경로마다 묻고 지문으로 캐시하는데 사용률은 환경마다 주기로 읽는다 — 둘을 한 인터페이스에 두면 구현이 관계없는 메서드를 떠안는다. id 는 같은 도구의 `ToolkitProvider.id()` 와 같아 `toolkit.providers` · `toolkit.paths` 를 같이 쓴다. 입력은 `ProviderQuery`(환경 · 홈 · 변수 · 위치 지정 · 경로 변환).
+- 기본 파일은 `<사용자 폴더>/tanager-usage.json`(위치 표 `usageFile`). Claude Code 를 쓰면 늘 있는 폴더라 만들 것이 없고, `CLAUDE_CONFIG_DIR` 로 계정을 나눠 쓰면 파일도 같이 나뉜다. 다른 도구가 이미 남기는 파일이 있으면 `toolkit.paths.claude-code.usageFile` 로 가리킨다.
+- 여러 환경이면 가장 최근에 남긴 값 하나를 보인다 — 사용률은 계정에 걸리고 같은 계정을 여러 환경에서 쓰는 것이 보통이다. 화면은 어느 환경의 언제 값인지 같이 보인다.
+
+**결과**
+- 환경마다 다른 계정을 쓰면 마지막에 일한 계정의 값만 보인다.
+- Claude Code 가 쉬면 값이 오래된다 — 기준 시각으로 알린다.

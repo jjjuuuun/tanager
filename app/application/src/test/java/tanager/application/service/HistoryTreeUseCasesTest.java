@@ -192,7 +192,7 @@ class HistoryTreeUseCasesTest {
     }
 
     @Test
-    @DisplayName("트리 조회는 이력 · 세션 · 탐지 순서를 DirectoryTree.project 로 투영한 결과와 같다")
+    @DisplayName("트리 조회는 이력 · 탐지 순서를 DirectoryTree.project 로 투영한 결과와 같다 — 열린 셸 창은 트리를 바꾸지 않는다(#322)")
     void treeIsDirectoryTreeProjection() {
         // given
         WorkHistory history = history(wsl("/home/me/a"), win("C:\\work"));
@@ -212,9 +212,7 @@ class HistoryTreeUseCasesTest {
         HistoryTree tree = new HistoryTreeQuery(state).tree("", false);
 
         // then
-        assertThat(tree)
-                .isEqualTo(DirectoryTree.project(
-                        history, sessions.leaves(), new TreeQuery("", false, List.of(WIN, UBUNTU))));
+        assertThat(tree).isEqualTo(DirectoryTree.project(history, new TreeQuery("", false, List.of(WIN, UBUNTU))));
         assertThat(order(tree)).containsExactly(WIN, UBUNTU);
     }
 

@@ -16,7 +16,7 @@ import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
 /**
- * 말풍선 아이콘(시안 B, ADR-0006 개정 #203 — 컬러 이모지 대신 직접 그린다). 묶음 줄 앞 14px, 폴더 줄 오른쪽 12px + 대화 수. 색은 테마
+ * 말풍선 아이콘(시안 B, ADR-0006 개정 #203 — 컬러 이모지 대신 직접 그린다). 폴더 줄 오른쪽 12px + 대화 수. 색은 테마
  * 토큰이고 그릴 때 읽는다(테마를 바꿔도 따라간다).
  */
 final class ConversationIcon implements Icon {
@@ -39,11 +39,6 @@ final class ConversationIcon implements Icon {
         this.ascent = metrics.getAscent();
         this.textHeight = metrics.getHeight();
         this.height = Math.max(size, metrics.getHeight());
-    }
-
-    /** 묶음 줄 앞의 말풍선. */
-    static ConversationIcon group(Font font, FontMetrics metrics) {
-        return new ConversationIcon(14, Optional.empty(), font, metrics);
     }
 
     /** 폴더 줄 오른쪽의 Claude 사용 표시 — 대화가 있으면 그 수를 뒤에 쓴다. {@code metrics} 는 {@code font}(12px)의 것. */

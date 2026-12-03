@@ -7,6 +7,8 @@ public sealed interface KeyAction
                 KeyAction.ToggleSidebar,
                 KeyAction.SearchTree,
                 KeyAction.ToggleToolkit,
+                KeyAction.ToggleArtifacts,
+                KeyAction.ToggleToolData,
                 KeyAction.OpenSettings,
                 KeyAction.ChooseShell,
                 KeyAction.OpenSettingsFile,
@@ -15,7 +17,8 @@ public sealed interface KeyAction
                 KeyAction.FontSmaller,
                 KeyAction.FontReset,
                 KeyAction.CommandPalette,
-                KeyAction.ToggleStatusBar {
+                KeyAction.ToggleStatusBar,
+                KeyAction.PaneToNewTab {
 
     /** 사이드바 보이기 · 숨기기(FR-UI-04). */
     record ToggleSidebar() implements KeyAction {}
@@ -25,6 +28,12 @@ public sealed interface KeyAction
 
     /** 도구함 패널 보이기 · 숨기기(FR-UI-04, #217). */
     record ToggleToolkit() implements KeyAction {}
+
+    /** 산출물 화면 보이기 · 숨기기(FR-TK-12, #330). 기본 키가 없다. */
+    record ToggleArtifacts() implements KeyAction {}
+
+    /** Claude 데이터 화면 보이기 · 숨기기(FR-TK-13, #330). 기본 키가 없다. */
+    record ToggleToolData() implements KeyAction {}
 
     /** 설정 창을 연다 — 이미 열려 있으면 앞으로(#274). id 는 그대로 {@code settings.open} 이다. */
     record OpenSettings() implements KeyAction {}
@@ -52,4 +61,7 @@ public sealed interface KeyAction
 
     /** 상태줄 보이기 · 숨기기(#273). 기본 키가 없다. */
     record ToggleStatusBar() implements KeyAction {}
+
+    /** 포커스 창을 맨 뒤의 새 탭으로(#332). 탭의 유일한 창이면 옮기지 않고 알린다. 기본 키가 없다. */
+    record PaneToNewTab() implements KeyAction {}
 }

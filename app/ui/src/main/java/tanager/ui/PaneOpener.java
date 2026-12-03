@@ -15,7 +15,6 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
 import tanager.domain.session.ProfileId;
-import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.i18n.NoticeText;
@@ -48,11 +47,6 @@ final class PaneOpener implements SidebarOpener {
     @Override
     public void openHome(ShellEnvironment env) {
         run(() -> useCase.openHome(env, Optional.empty()));
-    }
-
-    @Override
-    public void openSame(PaneId pane, OpenPlacement placement) {
-        run(() -> useCase.openSame(pane, Optional.of(placement)));
     }
 
     /** 창 영역에 놓은 폴더(#151): 놓은 창 {@code zone} 의 변에 그 경로를 연다. 그사이 창이 닫혔으면 알린다. EDT 에서 부른다. */

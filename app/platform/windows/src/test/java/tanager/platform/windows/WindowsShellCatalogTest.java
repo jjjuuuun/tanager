@@ -14,6 +14,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import tanager.application.port.out.ShellTool;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -214,5 +215,61 @@ class WindowsShellCatalogTest {
         List<ShellProfile> profiles = shells(outcome);
         // then
         assertThat(ids(profiles)).containsExactly("wsl:Ubuntu", "powershell", "cmd");
+    }
+
+    @Test
+    @DisplayName("Git Bash 를 찾으면 맨 뒤에 더한다 — Windows 환경, OSC 9;9(#327)")
+    void gitBashComesLast() {
+        // given
+        String bash = "C:\\Program Files\\Git\\bin\\bash.exe";
+        WindowsShellCatalog catalog = new WindowsShellCatalog(
+                new FakeCommandRunner(two()),
+                new WindowsShellExecutables(
+                        new FakeWindowsFiles(), ENV, () -> Optional.of(bash), file -> Optional.empty()),
+                TIMEOUT);
+
+        // when
+        List<ShellProfile> all = catalog.shells();
+
+        // then
+        assertThat(ids(all)).containsExactly("wsl:Ubuntu-24.04", "wsl:Debian", "powershell", "cmd", "gitBash");
+        assertThat(all.getLast())
+                .isEqualTo(new ShellProfile(
+                        new ProfileId("gitBash"),
+                        "Git Bash",
+                        ShellKind.GIT_BASH,
+                        new ShellEnvironment.Windows(),
+                        new LaunchTemplate(bash, List.of()),
+                        IntegrationMode.OSC9_9));
+    }
+
+    @Test
+    @DisplayName("지정한 실행 파일(#328)로 띄우고, WSL 배포판도 그 wsl.exe 에 묻는다")
+    void usesChosenExecutables() {
+        // given
+        FakeCommandRunner runner = new FakeCommandRunner(two());
+        FakeWindowsFiles files = new FakeWindowsFiles()
+                .file("E:\\wsl\\wsl.exe")
+                .file("E:\\ps\\PowerShell.EXE")
+                .file("E:\\git\\bin\\bash.exe");
+        WindowsShellCatalog catalog = new WindowsShellCatalog(
+                runner, new WindowsShellExecutables(files, ENV, Optional::empty, file -> Optional.empty()), TIMEOUT);
+
+        // when
+        List<ShellProfile> all = catalog.shells(Map.of(
+                ShellTool.WSL, "E:\\wsl\\wsl.exe",
+                ShellTool.POWERSHELL, "E:\\ps\\PowerShell.EXE",
+                ShellTool.CMD, "E:\\gone\\cmd.exe",
+                ShellTool.GIT_BASH, "E:\\git\\bin\\bash.exe"));
+
+        // then — 없는 cmd 는 자동으로 찾은 것을 쓴다(셸이 아예 안 뜨는 일이 없게)
+        assertThat(runner.commands()).containsExactly(List.of("E:\\wsl\\wsl.exe", "--list", "--quiet"));
+        assertThat(executables(all))
+                .containsExactly(
+                        "E:\\wsl\\wsl.exe",
+                        "E:\\wsl\\wsl.exe",
+                        "E:\\ps\\PowerShell.EXE",
+                        "C:\\Windows\\system32\\cmd.exe",
+                        "E:\\git\\bin\\bash.exe");
     }
 }

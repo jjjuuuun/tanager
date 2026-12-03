@@ -69,8 +69,8 @@ import tanager.ui.toolkit.ToolkitRows.Row;
 
 /**
  * 도구함 패널 ④(ADR-0006 개정 #203 — 도구함 C, #217). 위에서부터 머리줄(도구함 · 폴더 + 새로고침) · 2px 진행 막대 · 공급자 칩(둘 이상일 때) · 거르기
- * 칸(Ctrl+F) · 경고 띠 · 접는 종류 섹션 목록. 상세는 줄 아래에서 펼친다(한 번에 하나). 목록 모양은 {@link ToolkitRows}, 상세 글자는 {@link
- * ToolkitDetail} 이 정하고 이 클래스는 그리기만 한다. 비밀값은 도메인에 없어 그릴 수 없다.
+ * 칸(Ctrl+F) · 경고 띠 · 범위 그룹(Local · Global, #324) 안의 접는 종류 섹션 목록. 상세는 줄 아래에서 펼친다(한 번에 하나). 목록 모양은
+ * {@link ToolkitRows}, 상세 글자는 {@link ToolkitDetail} 이 정하고 이 클래스는 그리기만 한다. 비밀값은 도메인에 없어 그릴 수 없다.
  *
  * <p>EDT 에서만 쓴다. 상태는 화면 상태({@link ToolkitRows.State})뿐이고 도구함 내용은 {@link #show} 로 받는다.
  */
@@ -85,7 +85,10 @@ public final class ToolkitPanel {
     static final int CHIP_ROW_HEIGHT = 28;
     static final int CHIP_MIN_WIDTH = 48;
     static final int SECTION_INDENT = 8;
-    static final int ITEM_INDENT = 24;
+    /** 그룹 안의 종류 섹션은 그룹 머리({@link #SECTION_INDENT})보다 한 단계 안이다(#324). */
+    static final int NESTED_SECTION_INDENT = 16;
+
+    static final int ITEM_INDENT = 32;
     static final int PROGRESS_HEIGHT = 2;
     /** 경로 복사 버튼이 ✓ · 복사됨으로 있는 시간(#312). */
     static final Duration COPIED_FOR = Duration.ofMillis(1200);
@@ -148,12 +151,12 @@ public final class ToolkitPanel {
     /**
      * @param query 가린 항목 · 수정 시각을 묻는다(순수 · 빠름 — EDT 에서 부른다)
      * @param motion 상세 펼침 · 도는 표시의 움직임. 끄면 바로 바뀌고 돌지 않는다
-     * @param collapsed 저장된 접은 섹션
+     * @param collapsed 저장된 접은 그룹 · 섹션
      */
     public ToolkitPanel(
             QueryToolkitUseCase query,
             Supplier<Motion> motion,
-            Set<ToolkitSection> collapsed,
+            Set<ToolkitFold> collapsed,
             InstantSource clock,
             ZoneId zone) {
         this(query, motion, collapsed, clock, zone, ToolkitPanel::swingDelay);
@@ -167,7 +170,7 @@ public final class ToolkitPanel {
     ToolkitPanel(
             QueryToolkitUseCase query,
             Supplier<Motion> motion,
-            Set<ToolkitSection> collapsed,
+            Set<ToolkitFold> collapsed,
             InstantSource clock,
             ZoneId zone,
             ToolkitController.Delay delay) {
@@ -234,7 +237,7 @@ public final class ToolkitPanel {
         return collapse;
     }
 
-    /** 섹션을 접거나 폈을 때(저장할 때). */
+    /** 그룹 · 섹션을 접거나 폈을 때(저장할 때). */
     public void onCollapsedChanged(Runnable action) {
         this.onCollapsedChanged = Objects.requireNonNull(action, "action");
     }
@@ -254,8 +257,8 @@ public final class ToolkitPanel {
         }
     }
 
-    /** 접은 섹션(저장할 것). */
-    public Set<ToolkitSection> collapsed() {
+    /** 접은 그룹 · 섹션(저장할 것). */
+    public Set<ToolkitFold> collapsed() {
         return state.collapsed();
     }
 
@@ -488,6 +491,7 @@ public final class ToolkitPanel {
         shown = ToolkitRows.of(current, state, item -> query.winnerOf(current, item));
         for (Row row : shown) {
             JComponent component = switch (row) {
+                case Row.Group group -> groupRow(group, stale);
                 case Row.Header header -> headerRow(header, stale);
                 case Row.Item item -> itemRow(item, stale);
                 case Row.NoMatch _ -> noMatchRow();
@@ -503,20 +507,40 @@ public final class ToolkitPanel {
         rows.repaint();
     }
 
+    private JComponent groupRow(Row.Group group, boolean stale) {
+        JLabel name = new JLabel(group.group().label());
+        JPanel row =
+                foldRow(name, SECTION_INDENT, group.count(), group.collapsed(), stale, ToolkitFold.of(group.group()));
+        // 띠 바탕으로 그룹과 섹션 머리를 가른다
+        Themed.background(row, ColorToken.HEADER);
+        row.setOpaque(true);
+        row.setToolTipText(group.group().hint());
+        return row;
+    }
+
     private JComponent headerRow(Row.Header header, boolean stale) {
-        JPanel row = fixed(new JPanel(new BorderLayout(6, 0)), SECTION_HEIGHT);
-        row.setOpaque(false);
-        row.setBorder(new EmptyBorder(0, SECTION_INDENT, 0, SECTION_INDENT + 2));
         JLabel name = new JLabel(header.section().label());
         name.setIcon(ToolkitIcon.of(header.section()));
         name.setIconTextGap(6);
+        return foldRow(
+                name,
+                NESTED_SECTION_INDENT,
+                header.count(),
+                header.collapsed(),
+                stale,
+                ToolkitFold.of(header.group(), header.section()));
+    }
+
+    /** 접고 펴는 머리 줄: 펼침 표시 · 이름 · 항목 수. */
+    private JPanel foldRow(JLabel name, int indent, int items, boolean collapsed, boolean stale, ToolkitFold fold) {
+        JPanel row = fixed(new JPanel(new BorderLayout(6, 0)), SECTION_HEIGHT);
+        row.setOpaque(false);
+        row.setBorder(new EmptyBorder(0, indent, 0, SECTION_INDENT + 2));
         Themed.foreground(name, stale ? ColorToken.MUTED : ColorToken.TEXT);
         name.setFont(name.getFont().deriveFont(Font.BOLD));
         JLabel chevron = new JLabel(new ToolkitIcon(
-                header.collapsed() ? ToolkitIcon.Shape.CHEVRON_RIGHT : ToolkitIcon.Shape.CHEVRON_DOWN,
-                ColorToken.MUTED,
-                12));
-        JLabel count = new JLabel(Integer.toString(header.count()));
+                collapsed ? ToolkitIcon.Shape.CHEVRON_RIGHT : ToolkitIcon.Shape.CHEVRON_DOWN, ColorToken.MUTED, 12));
+        JLabel count = new JLabel(Integer.toString(items));
         Themed.foreground(count, ColorToken.MUTED);
         row.add(chevron, BorderLayout.WEST);
         row.add(name, BorderLayout.CENTER);
@@ -525,7 +549,7 @@ public final class ToolkitPanel {
         row.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
-                toggleSection(header.section());
+                toggleFold(fold);
             }
         });
         return row;
@@ -542,7 +566,7 @@ public final class ToolkitPanel {
                 line.expanded() ? ToolkitIcon.Shape.CHEVRON_DOWN : ToolkitIcon.Shape.CHEVRON_RIGHT,
                 ColorToken.MUTED,
                 12));
-        // 들여쓰기 24 = 섹션 8 + 펼침 표시 12 + 간격
+        // 펼침 표시가 이름 바로 앞에 온다 — 들여쓰기에서 펼침 표시 12 를 뺀 만큼 민다
         chevron.setBorder(new EmptyBorder(0, ITEM_INDENT - SECTION_INDENT - 12, 0, 0));
         JLabel name = new JLabel(item.name());
         Themed.foreground(name, muted ? ColorToken.MUTED : ColorToken.TEXT);
@@ -758,8 +782,8 @@ public final class ToolkitPanel {
         renderRows();
     }
 
-    private void toggleSection(ToolkitSection section) {
-        state = state.toggleCollapsed(section);
+    private void toggleFold(ToolkitFold fold) {
+        state = state.toggleCollapsed(fold);
         renderRows();
         onCollapsedChanged.run();
     }
@@ -840,8 +864,13 @@ public final class ToolkitPanel {
         reread.doClick();
     }
 
-    void clickHeader(ToolkitSection section) {
-        toggleSection(section);
+    void clickHeader(ToolkitFold fold) {
+        toggleFold(fold);
+    }
+
+    /** {@link #rows()} 의 {@code index} 번째 줄의 툴팁. */
+    String rowTooltip(int index) {
+        return rowComponents.get(index).getToolTipText();
     }
 
     void clickItem(ToolkitItem item) {

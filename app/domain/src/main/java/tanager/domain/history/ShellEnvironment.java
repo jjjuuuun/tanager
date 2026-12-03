@@ -23,7 +23,7 @@ public sealed interface ShellEnvironment {
         }
     }
 
-    /** Windows 호스트(PowerShell 5.1 · cmd). 경로는 '\' 구분, 대소문자 무시. */
+    /** Windows 호스트(PowerShell 5.1 · cmd · Git Bash). 경로는 '\' 구분, 대소문자 무시. */
     record Windows() implements ShellEnvironment {
         @Override
         public OsFamily family() {

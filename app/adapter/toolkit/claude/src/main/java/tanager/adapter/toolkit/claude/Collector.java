@@ -107,6 +107,17 @@ final class Collector {
         });
     }
 
+    /**
+     * {@link #frontmatter} 와 같되 형식이 틀리면 경고와 함께 빈 프런트매터를 준다 — 스킬 · 커맨드는 프런트매터가 깨져도 Claude Code 가 필드 없이
+     * 쓴다(문서 skills "Frontmatter reference", #325).
+     */
+    Optional<Frontmatter> frontmatterOrEmpty(Location file) {
+        return read(file, Frontmatter::read).map(read -> {
+            read.error().ifPresent(error -> malformed(file, error));
+            return read.value().orElse(Frontmatter.EMPTY);
+        });
+    }
+
     /** 파일 내용을 {@code parser} 로 읽는다. 파일을 지문 입력으로 적는다. 지문 재기 중이거나 일반 파일이 아니면 empty, 읽지 못하면 {@code Unreadable} 경고를 싣고 empty. */
     <T> Optional<T> read(Location file, Parser<T> parser) {
         note(file.host());
@@ -134,7 +145,7 @@ final class Collector {
 
     /** 그 파일의 형식 오류 경고. */
     void malformed(Location file, FormatError error) {
-        warn(new ToolkitWarning.Malformed(new SourceRef(file.env()), error.line()));
+        warn(new ToolkitWarning.Malformed(new SourceRef(file.env()), error.line(), error.problem()));
     }
 
     void item(ToolkitItem item) {

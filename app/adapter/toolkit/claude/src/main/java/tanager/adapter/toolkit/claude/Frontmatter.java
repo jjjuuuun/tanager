@@ -11,7 +11,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ToolkitWarning.Malformed.Problem;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.TokenStreamLocation;
 import tools.jackson.databind.JsonNode;
@@ -20,6 +23,9 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 /**
  * Markdown 파일 맨 앞의 YAML 프런트매터({@code ---} 와 {@code ---} 사이). 글자로 쓸 수 있는 값(글자 · 숫자 · 참거짓, 그 목록)만 든다.
  * 앞부분 {@link #MAX_BYTES} 바이트 넘게 읽지 않는다.
+ *
+ * <p>판정 기준은 Claude Code 다(사용자 결정, #325). 엄격한 YAML 로 읽히지 않으면 맨 위 {@code 키: 값} 줄을 첫 {@code ": "} 에서만 나눠 값을
+ * 글자 그대로 본 다음 다시 읽는다. 그래도 안 되면 형식 오류다 — 어느 파일이 되고 안 되는지는 {@code claude plugin validate} 로 맞춰 보았다.
  */
 record Frontmatter(Map<String, String> values) {
 
@@ -28,6 +34,16 @@ record Frontmatter(Map<String, String> values) {
 
     private static final String FENCE = "---";
     private static final char BOM = '﻿';
+
+    /** 맨 위(들여쓰지 않은) {@code 키: 값} 줄. */
+    private static final Pattern FIELD = Pattern.compile("([A-Za-z_-]+):[ \\t]+(\\S.*)");
+
+    /** 따옴표 없는 값에 있으면 YAML 이 글자로 보지 않을 수 있는 기호. */
+    private static final Pattern SPECIAL = Pattern.compile(":\\s|[{}\\[\\]*&#!|>%@`]");
+
+    /** 프런트매터가 없는 파일. */
+    static final Frontmatter EMPTY = new Frontmatter(Map.of());
+
     private static final YAMLMapper YAML = YAMLMapper.builder().build();
 
     Frontmatter {
@@ -42,7 +58,7 @@ record Frontmatter(Map<String, String> values) {
                 new InputStreamReader(new BoundedInputStream(raw, MAX_BYTES), StandardCharsets.UTF_8))) {
             String first = reader.readLine();
             if (first == null || !isFence(stripBom(first))) {
-                return Result.ok(new Frontmatter(Map.of()));
+                return Result.ok(EMPTY);
             }
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
                 if (isFence(line)) {
@@ -53,9 +69,9 @@ record Frontmatter(Map<String, String> values) {
             }
         }
         if (!closed) {
-            return Result.err(new FormatError(OptionalInt.of(1)));
+            return Result.err(new FormatError(OptionalInt.of(1), Problem.FRONTMATTER_NOT_CLOSED));
         }
-        return parse(String.join("\n", lines));
+        return parse(lines);
     }
 
     /**
@@ -89,21 +105,67 @@ record Frontmatter(Map<String, String> values) {
         return text.isEmpty() ? Optional.empty() : Optional.of(text);
     }
 
-    private static Result<Frontmatter, FormatError> parse(String yaml) {
-        if (yaml.isBlank()) {
-            return Result.ok(new Frontmatter(Map.of()));
+    private static Result<Frontmatter, FormatError> parse(List<String> lines) {
+        if (lines.stream().allMatch(String::isBlank)) {
+            return Result.ok(EMPTY);
         }
-        JsonNode root;
         try {
-            root = YAML.readTree(yaml);
-        } catch (JacksonException e) {
-            return Result.err(new FormatError(lineOf(e.getLocation())));
+            return of(YAML.readTree(String.join("\n", lines)));
+        } catch (JacksonException strict) {
+            return parseLeniently(lines);
         }
+    }
+
+    private static Result<Frontmatter, FormatError> parseLeniently(List<String> lines) {
+        List<String> quoted = lines.stream().map(Frontmatter::quoteValue).toList();
+        try {
+            return of(YAML.readTree(String.join("\n", quoted)));
+        } catch (JacksonException e) {
+            OptionalInt line = lineOf(e.getLocation());
+            boolean quote = line.isPresent() && startsWithQuote(lines, line.getAsInt() - 2);
+            return Result.err(new FormatError(line, quote ? Problem.QUOTES : Problem.YAML));
+        }
+    }
+
+    // 줄 수를 바꾸지 않는다 — 오류의 줄 번호가 원래 파일과 맞게
+    private static String quoteValue(String line) {
+        Matcher field = FIELD.matcher(line);
+        if (!field.matches()) {
+            return spacesForTabs(line);
+        }
+        String value = field.group(2).strip();
+        if (isQuoted(value) || !SPECIAL.matcher(value).find()) {
+            return line;
+        }
+        return field.group(1) + ": \"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+    }
+
+    // Claude Code 는 탭 들여쓰기도 읽는다. YAML 표준은 막는다
+    private static String spacesForTabs(String line) {
+        String body = line.stripLeading();
+        return line.substring(0, line.length() - body.length()).replace("\t", "  ") + body;
+    }
+
+    private static boolean isQuoted(String value) {
+        return value.length() > 1
+                && (value.startsWith("\"") && value.endsWith("\"") || value.startsWith("'") && value.endsWith("'"));
+    }
+
+    private static boolean startsWithQuote(List<String> lines, int index) {
+        if (index < 0 || index >= lines.size()) {
+            return false;
+        }
+        Matcher field = FIELD.matcher(lines.get(index));
+        return field.matches()
+                && (field.group(2).startsWith("\"") || field.group(2).startsWith("'"));
+    }
+
+    private static Result<Frontmatter, FormatError> of(JsonNode root) {
         if (root == null || root.isMissingNode() || root.isNull()) {
-            return Result.ok(new Frontmatter(Map.of()));
+            return Result.ok(EMPTY);
         }
         if (!root.isObject()) {
-            return Result.err(new FormatError(OptionalInt.empty()));
+            return Result.err(new FormatError(OptionalInt.empty(), Problem.NOT_KEY_VALUE));
         }
         Map<String, String> values = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> field : root.properties()) {

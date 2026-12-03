@@ -84,11 +84,11 @@ class ToolkitPanelTest {
         });
     }
 
-    private ToolkitPanel panel(Set<ToolkitSection> collapsed) {
+    private ToolkitPanel panel(Set<ToolkitFold> collapsed) {
         return panel(OFF, collapsed);
     }
 
-    private ToolkitPanel panel(Motion motion, Set<ToolkitSection> collapsed) {
+    private ToolkitPanel panel(Motion motion, Set<ToolkitFold> collapsed) {
         return onEdt(() -> new ToolkitPanel(query, () -> motion, collapsed, CLOCK, ZoneId.of("Asia/Seoul"), delay));
     }
 
@@ -101,6 +101,7 @@ class ToolkitPanelTest {
         for (Row row : rows) {
             names.add(
                     switch (row) {
+                        case Row.Group group -> "[" + group.group() + "]";
                         case Row.Header header -> "# " + header.section();
                         case Row.Item line -> line.item().name();
                         case Row.NoMatch _ -> "(no match)";
@@ -131,7 +132,8 @@ class ToolkitPanelTest {
 
         // then
         assertThat(onEdt(() -> names(panel.rows())))
-                .containsExactly("# SKILL", "adr", "commit", "tdd", "# MCP", "github");
+                .containsExactly(
+                        "[LOCAL]", "# SKILL", "adr", "tdd", "[GLOBAL]", "# SKILL", "commit", "# MCP", "github");
         assertThat(onEdt(panel::chipsVisible)).isFalse();
         assertThat(onEdt(panel::warningVisible)).isFalse();
         assertThat(onEdt(panel::emptyVisible)).isFalse();
@@ -164,7 +166,7 @@ class ToolkitPanelTest {
         // then
         assertThat(chips).isEqualTo(2);
         assertThat(onEdt(panel::chipsVisible)).isTrue();
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "c");
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL", "c");
     }
 
     @Test
@@ -187,7 +189,7 @@ class ToolkitPanelTest {
         // then
         assertThat(onEdt(panel::warningVisible)).isTrue();
         assertThat(onEdt(panel::warningText)).contains("읽지 못한 파일 1");
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "tdd");
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL", "tdd");
     }
 
     @Test
@@ -229,13 +231,44 @@ class ToolkitPanelTest {
 
         // when
         onEdt(() -> {
-            panel.clickHeader(ToolkitSection.SKILL);
+            panel.clickHeader(ToolkitFold.of(ToolkitGroup.LOCAL, ToolkitSection.SKILL));
             return null;
         });
 
         // then
-        assertThat(onEdt(panel::collapsed)).containsExactly(ToolkitSection.SKILL);
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL");
+        assertThat(onEdt(panel::collapsed)).containsExactly(ToolkitFold.of(ToolkitGroup.LOCAL, ToolkitSection.SKILL));
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL");
+        assertThat(changes).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("그룹 머리를 누르면 그룹이 접히고 접은 것을 알린다. 머리의 툴팁이 뜻을 설명한다(#324)")
+    void groupTogglesCollapse() {
+        // given
+        ToolkitPanel panel = panel(Set.of());
+        AtomicInteger changes = new AtomicInteger();
+        ToolkitView view = new ToolkitView(
+                WORK,
+                List.of(
+                        item(ToolkitKind.SKILL, "a", ToolkitScope.PROJECT),
+                        item(ToolkitKind.SKILL, "b", ToolkitScope.USER)),
+                List.of());
+        onEdt(() -> {
+            panel.onCollapsedChanged(changes::incrementAndGet);
+            panel.show(loaded(view));
+            return null;
+        });
+
+        // when
+        onEdt(() -> {
+            panel.clickHeader(ToolkitFold.of(ToolkitGroup.GLOBAL));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(panel::collapsed)).containsExactly(ToolkitFold.of(ToolkitGroup.GLOBAL));
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL", "a", "[GLOBAL]");
+        assertThat(onEdt(() -> panel.rowTooltip(3))).isEqualTo(ToolkitGroup.GLOBAL.hint());
         assertThat(changes).hasValue(1);
     }
 
@@ -243,7 +276,7 @@ class ToolkitPanelTest {
     @DisplayName("저장된 접은 섹션으로 시작하면 그 섹션은 머리만 보인다")
     void startsWithSavedCollapse() {
         // given
-        ToolkitPanel panel = panel(Set.of(ToolkitSection.MCP));
+        ToolkitPanel panel = panel(Set.of(ToolkitFold.of(ToolkitGroup.GLOBAL, ToolkitSection.MCP)));
         ToolkitView view = new ToolkitView(
                 WORK,
                 List.of(
@@ -258,7 +291,7 @@ class ToolkitPanelTest {
         });
 
         // then
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "a", "# MCP");
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL", "a", "[GLOBAL]", "# MCP");
     }
 
     @Test
@@ -290,7 +323,7 @@ class ToolkitPanelTest {
         // then
         Optional<ToolkitDetail> detail = onEdt(panel::openDetail);
         assertThat(detail).isPresent();
-        assertThat(detail.get().attributes()).containsExactly(new ToolkitDetail.Line("env.GITHUB_TOKEN", "••••"));
+        assertThat(detail.get().attributes()).containsExactly(new ToolkitDetail.Line("환경 변수 GITHUB_TOKEN", "••••"));
         assertThat(onEdt(panel::detailText)).contains("••••").doesNotContain("ghp_");
     }
 
@@ -313,9 +346,10 @@ class ToolkitPanelTest {
         Optional<ToolkitDetail> detail = onEdt(panel::openDetail);
 
         // then
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "deploy", "deploy");
+        assertThat(onEdt(() -> names(panel.rows())))
+                .containsExactly("[LOCAL]", "# SKILL", "deploy", "[GLOBAL]", "# SKILL", "deploy");
         assertThat(onEdt(() -> panel.mutedRow(2))).isTrue();
-        assertThat(onEdt(() -> panel.mutedRow(1))).isFalse();
+        assertThat(onEdt(() -> panel.mutedRow(5))).isFalse();
         assertThat(detail.flatMap(ToolkitDetail::shadowedBy))
                 .hasValueSatisfying(
                         text -> assertThat(text).contains(winner.source().file().path()));
@@ -336,11 +370,11 @@ class ToolkitPanelTest {
         });
         boolean progress = onEdt(() -> {
             panel.show(new ToolkitScreen(Optional.of(WORK), Optional.of(view), true, true));
-            return panel.progressVisible() && panel.mutedRow(1);
+            return panel.progressVisible() && panel.mutedRow(2);
         });
         boolean done = onEdt(() -> {
             panel.show(loaded(view));
-            return panel.progressVisible() || panel.skeletonVisible() || panel.mutedRow(1);
+            return panel.progressVisible() || panel.skeletonVisible() || panel.mutedRow(2);
         });
 
         // then
@@ -372,7 +406,7 @@ class ToolkitPanelTest {
         });
 
         // then
-        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("# SKILL", "deploy");
+        assertThat(onEdt(() -> names(panel.rows()))).containsExactly("[LOCAL]", "# SKILL", "deploy");
     }
 
     /** 누른 동작을 적고 {@link #typeable} 로 "터미널에 입력"을 켜고 끄는 동작. */

@@ -155,7 +155,7 @@ main{padding:28px 20px 80px}.grid2,.grid3{grid-template-columns:1fr}}
 ├─ app/adapter/pty/              PtyLauncher 구현 (pty4j)
 ├─ app/adapter/persistence/      저장소 구현 (JSON 파일)
 ├─ app/adapter/toolkit/claude/   ToolkitProvider 구현 (Claude Code 구성 읽기 전용)
-├─ app/platform/windows/         PlatformModule 구현 (WSL · PowerShell · cmd)
+├─ app/platform/windows/         PlatformModule 구현 (WSL · PowerShell · cmd · Git Bash)
 │  └─ src/main/resources/shell-integration/{tanager.bash, tanager.ps1}
 ├─ app/platform/macos/           PlatformModule 구현 (M7)
 ├─ app/ui/                       사이드바 트리, 분할 뷰, JediTerm 연결
@@ -433,7 +433,7 @@ Closes: #12</code></pre>
 <tr><td>ci · 1. lint</td><td>ubuntu</td><td><code>./gradlew spotlessCheck</code></td><td>로컬에서 <code>spotlessApply</code></td></tr>
 <tr><td>ci · 2a. test-core</td><td>ubuntu</td><td>domain · application · :architecture + JaCoCo 게이트(domain 90%, application 80%)</td><td>규칙 위반 또는 커버리지 부족</td></tr>
 <tr><td>ci · 2b. test-windows</td><td>windows</td><td><code>./gradlew check -PexcludeTags=wsl</code> (ConPTY · PowerShell 통합 포함)</td><td>Windows 전용 동작 회귀</td></tr>
-<tr><td>ci · 3. package-smoke</td><td>windows</td><td>WiX 5.0.2 설치(<code>.github/actions/setup-wix</code>) → <code>:bootstrap:jpackageImage verifyAppImage jpackageInstaller</code> (PR · push 모두), app-image · MSI 아티팩트</td><td>패키징 설정 깨짐</td></tr>
+<tr><td>ci · 3. package-smoke</td><td>windows</td><td>WiX 5.0.2 설치(<code>.github/actions/setup-wix</code>) → <code>:bootstrap:jpackageImage verifyAppImage jpackageInstaller -Pversion=0.0.0</code> (PR · push 모두 — 버전을 넘겨 매니페스트 버전도 검사, #319), app-image · MSI 아티팩트</td><td>패키징 설정 깨짐</td></tr>
 <tr><td>pr-lint</td><td>ubuntu</td><td>PR 제목 · 브랜치 이름 · head → base 조합(작업 → dev, dev · hotfix → main, main → dev 역병합), spike 차단</td><td>제목 · 브랜치 · base 수정</td></tr>
 <tr><td>release</td><td>ubuntu → windows → ubuntu</td><td>태그가 main 위인지 확인 → check → app-image zip → msi → git-cliff → <code>gh release create</code></td><td>태그 삭제 후 수정·재태그 (사용자 결정)</td></tr>
 <tr><td>milestones</td><td>ubuntu</td><td><code>.github/milestones.json</code> 이 dev 에 병합되면 GitHub 마일스톤 생성 · 갱신</td><td>JSON 형식 확인</td></tr>

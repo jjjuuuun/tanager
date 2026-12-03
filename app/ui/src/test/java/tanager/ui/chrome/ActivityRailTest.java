@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import javax.swing.JComponent;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
@@ -37,13 +38,8 @@ class ActivityRailTest {
     private ActivityRail rail() {
         return new ActivityRail(new ActivityRail.Actions() {
             @Override
-            public void toggleSidebar() {
-                calls.add("sidebar");
-            }
-
-            @Override
-            public void toggleToolkit() {
-                calls.add("toolkit");
+            public void press(SidebarView view) {
+                calls.add(view.name());
             }
 
             @Override
@@ -54,21 +50,22 @@ class ActivityRailTest {
     }
 
     @Test
-    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · 맨 아래 테마 버튼을 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
+    @DisplayName("레일은 폭 48 · header 바탕이고, 작업 폴더 · 도구함 · 산출물 · Claude 데이터 · 맨 아래 테마 버튼을 누르면 그 동작을 부른다 — 버튼은 포커스를 받지 않는다")
     void railButtonsCallActions() {
         // given
         ActivityRail rail = rail();
 
         // when
-        rail.foldersButton().doClick();
-        rail.toolkitButton().doClick();
+        for (SidebarView view : SidebarView.values()) {
+            rail.button(view).doClick();
+        }
         rail.themeButton().doClick();
 
         // then
-        assertThat(calls).containsExactly("sidebar", "toolkit", "theme");
+        assertThat(calls).containsExactly("FOLDERS", "TOOLKIT", "ARTIFACTS", "DATA", "theme");
         assertThat(rail.component().getPreferredSize().width).isEqualTo(48);
         assertThat(rail.component().getBackground()).isEqualTo(ThemeColors.get(ColorToken.HEADER));
-        assertThat(rail.foldersButton().isFocusable()).isFalse();
+        assertThat(rail.button(SidebarView.FOLDERS).isFocusable()).isFalse();
         assertThat(rail.themeButton().getToolTipText()).isEqualTo("테마");
     }
 
@@ -92,10 +89,17 @@ class ActivityRailTest {
         ActivityRail rail = rail();
 
         // when
-        rail.shown(true, false);
+        rail.shown(Optional.of(SidebarView.ARTIFACTS));
 
         // then
-        assertThat(rail.foldersButton().isSelected()).isTrue();
-        assertThat(rail.toolkitButton().isSelected()).isFalse();
+        assertThat(rail.button(SidebarView.ARTIFACTS).isSelected()).isTrue();
+        assertThat(rail.button(SidebarView.FOLDERS).isSelected()).isFalse();
+        assertThat(rail.button(SidebarView.TOOLKIT).isSelected()).isFalse();
+
+        // when
+        rail.shown(Optional.empty());
+
+        // then
+        assertThat(rail.button(SidebarView.ARTIFACTS).isSelected()).isFalse();
     }
 }

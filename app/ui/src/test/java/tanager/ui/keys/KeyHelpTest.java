@@ -28,11 +28,11 @@ class KeyHelpTest {
                 .containsExactly(
                         new KeyHelp.Row("오른쪽으로 분할", "Alt+Shift+="),
                         new KeyHelp.Row("아래로 분할", "Alt+Shift+-"),
-                        new KeyHelp.Row("다른 창으로 이동", "Alt+←↑→↓"),
+                        new KeyHelp.Row("다른 창으로 이동", "Ctrl+Alt+←↑→↓"),
                         new KeyHelp.Row("크기 조절(5%)", "Alt+Shift+←↑→↓"),
                         new KeyHelp.Row("창 크게 보기 · 되돌리기", "Ctrl+Shift+Z"),
                         new KeyHelp.Row("창 닫기", "Ctrl+Shift+W"),
-                        new KeyHelp.Row("창 교환", "Ctrl+Shift+←→"));
+                        new KeyHelp.Row("창 교환", "Ctrl+Alt+Shift+←→"));
     }
 
     @Test
@@ -60,9 +60,9 @@ class KeyHelpTest {
         assertThat(rows)
                 .containsExactly(
                         new KeyHelp.Row("폴더에서 열기…", "Ctrl+Shift+O"),
-                        new KeyHelp.Row("글자 크게", "Ctrl+="),
-                        new KeyHelp.Row("글자 작게", "Ctrl+-"),
-                        new KeyHelp.Row("원래 크기", "Ctrl+0"),
+                        new KeyHelp.Row("글자 크게", "Ctrl+Alt+="),
+                        new KeyHelp.Row("글자 작게", "Ctrl+Alt+-"),
+                        new KeyHelp.Row("원래 크기", "Ctrl+Alt+0"),
                         new KeyHelp.Row("명령 팔레트", "Ctrl+Shift+P"));
     }
 
@@ -70,7 +70,7 @@ class KeyHelpTest {
     @DisplayName("도움말은 실제로 쓰는 키를 보인다 — 재정의한 키, 묶을 수 없는 방향 키는 따로, 키를 잃은 동작은 —")
     void rowsFollowOverrides() {
         // given 줌이 포커스 왼쪽 키를 가져가고, 오른쪽 분할을 바꾼다
-        Keymap keymap = overridden(Map.of("pane.zoom", "alt LEFT", "pane.splitRight", "ctrl shift D"));
+        Keymap keymap = overridden(Map.of("pane.zoom", "ctrl alt LEFT", "pane.splitRight", "ctrl shift D"));
 
         // when
         List<KeyHelp.Row> rows = KeyHelp.rows(keymap);
@@ -79,8 +79,8 @@ class KeyHelpTest {
         assertThat(rows)
                 .contains(
                         new KeyHelp.Row("오른쪽으로 분할", "Ctrl+Shift+D"),
-                        new KeyHelp.Row("다른 창으로 이동", "Alt+↑ · Alt+→ · Alt+↓"),
-                        new KeyHelp.Row("창 크게 보기 · 되돌리기", "Alt+←"));
+                        new KeyHelp.Row("다른 창으로 이동", "Ctrl+Alt+↑ · Ctrl+Alt+→ · Ctrl+Alt+↓"),
+                        new KeyHelp.Row("창 크게 보기 · 되돌리기", "Ctrl+Alt+←"));
     }
 
     @Test

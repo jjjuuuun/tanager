@@ -39,8 +39,11 @@ import java.nio.file.spi.FileSystemProvider;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
+import tanager.application.port.out.ToolDataSource;
 import tanager.application.port.out.ToolkitProvider;
+import tanager.application.port.out.UsageSource;
 
 /**
  * Tanager 의 아키텍처 규칙(ADR-0002, .claude/rules/architecture.md).
@@ -194,6 +197,21 @@ final class ArchitectureRules {
     /** 대화 기록 공급자({@link ConversationSource}) 구현도 toolkit 어댑터에만 둔다(ADR-0020). 이유는 {@link ToolkitProvider} 와 같다. */
     static ArchRule conversationSourcesLiveInToolkitAdapters(String base) {
         return implementationsLiveInToolkitAdapters(base, ConversationSource.class);
+    }
+
+    /** 사용률 공급자({@link UsageSource}) 구현도 toolkit 어댑터에만 둔다(#326). */
+    static ArchRule usageSourcesLiveInToolkitAdapters(String base) {
+        return implementationsLiveInToolkitAdapters(base, UsageSource.class);
+    }
+
+    /** 산출물 공급자({@link ArtifactSource}) 구현도 toolkit 어댑터에만 둔다(#330). */
+    static ArchRule artifactSourcesLiveInToolkitAdapters(String base) {
+        return implementationsLiveInToolkitAdapters(base, ArtifactSource.class);
+    }
+
+    /** 데이터 공급자({@link ToolDataSource}) 구현도 toolkit 어댑터에만 둔다(#330). */
+    static ArchRule toolDataSourcesLiveInToolkitAdapters(String base) {
+        return implementationsLiveInToolkitAdapters(base, ToolDataSource.class);
     }
 
     private static ArchRule implementationsLiveInToolkitAdapters(String base, Class<?> spi) {

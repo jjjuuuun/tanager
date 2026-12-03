@@ -17,7 +17,7 @@ import tanager.domain.layout.Orientation;
 
 /**
  * 키 표(SDD §8.2). 불변 값이다 — 사용자 재정의는 {@link #resolve} 가 새 표로 돌려준다(FR-CFG-01, #183). 이 키들은 터미널보다 먼저
- * 가로채므로 셸(readline 의 Alt+← 등)에는 가지 않는다.
+ * 가로채므로 셸에는 가지 않는다. 그래서 기본 키는 셸 · Claude Code 가 쓰는 키({@link ReservedKeys#shellKey})를 피한다(#329).
  */
 public final class Keymap {
     private static final int ALT = InputEvent.ALT_DOWN_MASK;
@@ -25,6 +25,8 @@ public final class Keymap {
     private static final int SHIFT = InputEvent.SHIFT_DOWN_MASK;
     private static final int ALT_SHIFT = ALT | SHIFT;
     private static final int CTRL_SHIFT = CTRL | SHIFT;
+    private static final int CTRL_ALT = CTRL | ALT;
+    private static final int CTRL_ALT_SHIFT = CTRL_ALT | SHIFT;
 
     /**
      * 키 하나와 그 이름. 이름은 툴팁에 보인다. 이름이 같은 바인딩은 한 키다(자판 · 숫자패드에 따라 키 코드만 다른 =, -).
@@ -56,18 +58,20 @@ public final class Keymap {
                 new Binding(KeyEvent.VK_ADD, ALT_SHIFT, "Alt+Shift+=", new LayoutAction.Split(Orientation.ROW)),
                 new Binding(KeyEvent.VK_MINUS, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
                 new Binding(KeyEvent.VK_SUBTRACT, ALT_SHIFT, "Alt+Shift+-", new LayoutAction.Split(Orientation.COLUMN)),
-                new Binding(KeyEvent.VK_LEFT, ALT, "Alt+←", new LayoutAction.Focus(Direction.LEFT)),
-                new Binding(KeyEvent.VK_RIGHT, ALT, "Alt+→", new LayoutAction.Focus(Direction.RIGHT)),
-                new Binding(KeyEvent.VK_UP, ALT, "Alt+↑", new LayoutAction.Focus(Direction.UP)),
-                new Binding(KeyEvent.VK_DOWN, ALT, "Alt+↓", new LayoutAction.Focus(Direction.DOWN)),
+                new Binding(KeyEvent.VK_LEFT, CTRL_ALT, "Ctrl+Alt+←", new LayoutAction.Focus(Direction.LEFT)),
+                new Binding(KeyEvent.VK_RIGHT, CTRL_ALT, "Ctrl+Alt+→", new LayoutAction.Focus(Direction.RIGHT)),
+                new Binding(KeyEvent.VK_UP, CTRL_ALT, "Ctrl+Alt+↑", new LayoutAction.Focus(Direction.UP)),
+                new Binding(KeyEvent.VK_DOWN, CTRL_ALT, "Ctrl+Alt+↓", new LayoutAction.Focus(Direction.DOWN)),
                 new Binding(KeyEvent.VK_LEFT, ALT_SHIFT, "Alt+Shift+←", new LayoutAction.Resize(Direction.LEFT)),
                 new Binding(KeyEvent.VK_RIGHT, ALT_SHIFT, "Alt+Shift+→", new LayoutAction.Resize(Direction.RIGHT)),
                 new Binding(KeyEvent.VK_UP, ALT_SHIFT, "Alt+Shift+↑", new LayoutAction.Resize(Direction.UP)),
                 new Binding(KeyEvent.VK_DOWN, ALT_SHIFT, "Alt+Shift+↓", new LayoutAction.Resize(Direction.DOWN)),
                 new Binding(KeyEvent.VK_Z, CTRL_SHIFT, "Ctrl+Shift+Z", new LayoutAction.Zoom()),
                 new Binding(KeyEvent.VK_W, CTRL_SHIFT, "Ctrl+Shift+W", new LayoutAction.Close()),
-                new Binding(KeyEvent.VK_LEFT, CTRL_SHIFT, "Ctrl+Shift+←", new LayoutAction.Swap(Direction.LEFT)),
-                new Binding(KeyEvent.VK_RIGHT, CTRL_SHIFT, "Ctrl+Shift+→", new LayoutAction.Swap(Direction.RIGHT)),
+                new Binding(
+                        KeyEvent.VK_LEFT, CTRL_ALT_SHIFT, "Ctrl+Alt+Shift+←", new LayoutAction.Swap(Direction.LEFT)),
+                new Binding(
+                        KeyEvent.VK_RIGHT, CTRL_ALT_SHIFT, "Ctrl+Alt+Shift+→", new LayoutAction.Swap(Direction.RIGHT)),
                 new Binding(KeyEvent.VK_E, CTRL_SHIFT, "Ctrl+Shift+E", new KeyAction.ToggleSidebar()),
                 new Binding(KeyEvent.VK_F, CTRL_SHIFT, "Ctrl+Shift+F", new KeyAction.SearchTree()),
                 new Binding(KeyEvent.VK_K, CTRL_SHIFT, "Ctrl+Shift+K", new KeyAction.ToggleToolkit()),
@@ -76,13 +80,13 @@ public final class Keymap {
                 new Binding(KeyEvent.VK_SPACE, CTRL_SHIFT, "Ctrl+Shift+Space", new KeyAction.ChooseShell()),
                 // 창 구성 A(#273). Ctrl+O 는 nano 저장 · readline 과 겹쳐 Ctrl+Shift+O 를 쓴다(SDD §8.2)
                 new Binding(KeyEvent.VK_O, CTRL_SHIFT, "Ctrl+Shift+O", new KeyAction.OpenFolder()),
-                new Binding(KeyEvent.VK_EQUALS, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
-                new Binding(KeyEvent.VK_PLUS, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
-                new Binding(KeyEvent.VK_ADD, CTRL, "Ctrl+=", new KeyAction.FontBigger()),
-                new Binding(KeyEvent.VK_MINUS, CTRL, "Ctrl+-", new KeyAction.FontSmaller()),
-                new Binding(KeyEvent.VK_SUBTRACT, CTRL, "Ctrl+-", new KeyAction.FontSmaller()),
-                new Binding(KeyEvent.VK_0, CTRL, "Ctrl+0", new KeyAction.FontReset()),
-                new Binding(KeyEvent.VK_NUMPAD0, CTRL, "Ctrl+0", new KeyAction.FontReset()),
+                new Binding(KeyEvent.VK_EQUALS, CTRL_ALT, "Ctrl+Alt+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_PLUS, CTRL_ALT, "Ctrl+Alt+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_ADD, CTRL_ALT, "Ctrl+Alt+=", new KeyAction.FontBigger()),
+                new Binding(KeyEvent.VK_MINUS, CTRL_ALT, "Ctrl+Alt+-", new KeyAction.FontSmaller()),
+                new Binding(KeyEvent.VK_SUBTRACT, CTRL_ALT, "Ctrl+Alt+-", new KeyAction.FontSmaller()),
+                new Binding(KeyEvent.VK_0, CTRL_ALT, "Ctrl+Alt+0", new KeyAction.FontReset()),
+                new Binding(KeyEvent.VK_NUMPAD0, CTRL_ALT, "Ctrl+Alt+0", new KeyAction.FontReset()),
                 new Binding(KeyEvent.VK_P, CTRL_SHIFT, "Ctrl+Shift+P", new KeyAction.CommandPalette()),
                 // 탭(#181). Ctrl+Tab 은 AWT 의 포커스 이동 키지만 키 표가 먼저 가로챈다
                 new Binding(KeyEvent.VK_T, CTRL_SHIFT, "Ctrl+Shift+T", new TabAction.New()),

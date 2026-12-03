@@ -217,3 +217,21 @@ ADR-0003 은 셸 통합 스크립트가 프롬프트마다 OSC 7(bash) · OSC 9;
   - 실제 oh-my-posh · `$PROFILE` 을 쓰는 사용자 환경. 통합 테스트는 `-NoProfile` 에 테스트 스크립트로 흉내만 냈다.
   - 사용자 `PROMPT` 가 이미 다른 OSC(예: Windows Terminal 의 OSC 9;9 · 133)를 넣어 둔 경우의 중복.
   - 한글을 표현하지 못하는 OEM 코드 페이지(437 등) PC 의 통합 테스트 — 한글 테스트는 건너뛰도록 돼 있고, 이 PC(949)에서는 모두 돌았다.
+
+## Git Bash (#327, 2026-12-02)
+
+v1.2.0 에서 Git for Windows 의 Git Bash 를 지원 셸에 더한다(사용자 결정). PowerShell 7 · MSYS2 · Cygwin 단독 설치는 계속 범위 밖이다.
+
+- **종류**: `ShellKind.GIT_BASH` 를 새로 둔다. `BASH` 를 Windows 환경과 짝지어 쓰는 방법도 되지만, 기동 · 통합이 WSL bash 와 달라 `switch` 가 빠진 곳을 컴파일러가 찾게 했다. 셸 종류는 저장 파일에 쓰지 않으므로 스키마는 그대로다(저장하는 것은 프로파일 id `gitBash`). Git 이 사라진 PC 에서 복원하면 다른 셸과 같이 선택 화면이 뜬다(ADR-0009).
+- **경로**: 이슈의 처음 안은 OSC 7 로 `/c/…` 를 받아 앱이 `C:\…` 로 바꾸는 것이었다. 대신 셸이 MSYS 내장 `pwd -W` 로 바꿔 OSC 9;9 로 알린다.
+  - `/tmp`(= `%TEMP%`) · `/usr` · `/` 와 바뀐 마운트는 글자 규칙으로 풀 수 없다.
+  - 앱에 MSYS 경로가 들어오지 않으므로 `PathTranslator` 의 WSL 마운트(`/mnt/c`, 루트가 `/` 인 배포판의 `/c`)와 헷갈릴 일이 없다.
+  - `$(pwd -W)` 는 fork 라서 `$PWD` 가 바뀌었을 때만 부른다.
+- **주입**: `bash.exe -c "IFS=; set -f; [ -r $TANAGER_RC ] && CYG_SYS_BASHRC=1 exec $BASH --rcfile $TANAGER_RC -i; exec $BASH --login -i"` + 환경 `TANAGER_RC`(Windows 경로 그대로).
+  - 경로를 argv 에 넣지 않는다 — MSYS 런타임은 명령줄의 `'` 를 따옴표로 읽는다. 감쌀 원소에는 `"` 를 쓸 수 없어(#107) `IFS=` 와 `set -f` 로 한 단어를 지킨다. 둘 다 `exec` 한 bash 로 새지 않는다.
+  - `--login -i` 에 `PROMPT_COMMAND` 환경 변수를 주는 방법은 버렸다. 사용자 `.bashrc` 가 `PROMPT_COMMAND=…` 로 덮으면 통합이 사라진다.
+  - `--rcfile` 은 `--login` 과 못 쓰므로 WSL 처럼 `tanager.bash` 가 로그인 셸 순서를 흉내 낸다. 읽는 동안만 `shopt -q login_shell` 을 참으로 답하는 함수를 두고 끝나면 지운다.
+  - Git 의 bash 는 `--rcfile` 앞에 `/etc/bash.bashrc` 를 읽고 `/etc/profile` 이 또 읽는다. `CYG_SYS_BASHRC=1` 로 첫 번째를 건너뛴다(`git --exec-path` 를 부르는 프롬프트 준비가 두 번 돌지 않는다).
+  - 스크립트를 못 읽으면 통합 없는 로그인 셸로 뜬다.
+- **테스트**: `GitBashConPtyTest`(`@Tag("windows")`, Git 이 없으면 건너뜀) — 실제 bash 를 ConPTY 로 띄운다. `HOME` 과 스크립트 폴더는 임시 폴더다.
+- **알려진 한계**: 셸이 뜬 뒤의 `shopt login_shell` 은 off 이고 `logout` · `~/.bash_logout` 은 쓰지 않는다(`exit` 은 된다). Git 의 `/etc/profile.d/bash_profile.sh` 는 `~/.bashrc` 만 있고 프로필이 없으면 `~/.bash_profile` 을 만든다 — Git Bash 를 직접 열어도 같은 동작이고 Tanager 가 하는 일이 아니다.

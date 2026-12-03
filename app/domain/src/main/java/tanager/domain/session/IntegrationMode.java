@@ -4,7 +4,7 @@ package tanager.domain.session;
 public enum IntegrationMode {
     /** bash · zsh 의 OSC 7 ({@code file://host/path}). */
     OSC7,
-    /** PowerShell · cmd 의 OSC 9;9 (따옴표 안의 Windows 경로). */
+    /** PowerShell · cmd · Git Bash 의 OSC 9;9 (Windows 경로, 따옴표는 있어도 없어도 된다). */
     OSC9_9,
     /** 셸 통합 없음 — cwd 를 추적하지 않는다. */
     NONE

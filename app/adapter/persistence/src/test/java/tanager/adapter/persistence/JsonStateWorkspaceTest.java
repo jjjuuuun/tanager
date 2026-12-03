@@ -699,6 +699,62 @@ class JsonStateWorkspaceTest {
     }
 
     @Test
+    @DisplayName("사이드바 화면 이름을 sidebar.view 로 쓰고 다시 읽으면 같다. 작업 폴더 · 도구함으로 바꾸면 지운다(#330)")
+    void writesSidebarView() throws IOException {
+        // given
+        write(file(), fixture("v2.json"));
+        JsonStateRepository repository = repository();
+        WorkspaceSnapshot loaded = ok(repository.loadWorkspace()).snapshot().orElseThrow();
+        WindowState before = loaded.window();
+        WindowState artifacts = new WindowState(
+                before.bounds(),
+                before.maximized(),
+                before.sidebar(),
+                before.toolkit(),
+                before.toolkitCollapsed(),
+                Optional.of("artifacts"));
+
+        // when
+        ok(repository.saveWorkspace(new WorkspaceSnapshot(loaded.workspace(), artifacts)));
+
+        // then
+        assertThat(onDisk().get("window").get("sidebar").get("view").stringValue())
+                .isEqualTo("artifacts");
+        assertThat(ok(repository.loadWorkspace()).snapshot().orElseThrow().window())
+                .isEqualTo(artifacts);
+
+        // when
+        ok(repository.saveWorkspace(new WorkspaceSnapshot(loaded.workspace(), before)));
+
+        // then
+        assertThat(onDisk().get("window").get("sidebar").has("view")).isFalse();
+    }
+
+    @Test
+    @DisplayName("예전 파일에는 sidebar.view 가 없고, 문자열이 아니거나 비면 없는 것으로 읽는다 — 창 상태는 버리지 않는다(#330)")
+    void readsFilesWithoutSidebarView() throws IOException {
+        for (String view : List.of("", ", \"view\": 3", ", \"view\": \" \"")) {
+            // given
+            write(
+                    file(),
+                    "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                            + " \"panes\": { \"p1\": {} } }, \"window\": { \"sidebar\": { \"visible\": true, \"width\": 250"
+                            + view + " } } }");
+
+            // when
+            JsonStateRepository repository = repository();
+            LoadedWorkspace loaded = ok(repository.loadWorkspace());
+            repository.close();
+
+            // then
+            WindowState window = loaded.snapshot().orElseThrow().window();
+            assertThat(window.sidebar()).isEqualTo(new PanelState(true, 250));
+            assertThat(window.sidebarView()).isEmpty();
+            assertThat(loaded.notices()).isEmpty();
+        }
+    }
+
+    @Test
     @DisplayName("작업 공간 없이 window 만 있으면 스냅샷은 비지만, 이력을 저장해도 window 는 남는다")
     void windowWithoutWorkspaceSurvivesHistorySave() throws IOException {
         // given

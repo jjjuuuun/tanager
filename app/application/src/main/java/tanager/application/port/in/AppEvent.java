@@ -10,7 +10,9 @@ import tanager.application.port.out.ConfigError;
 import tanager.application.port.out.ConfigWarning;
 import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
+import tanager.application.port.out.ShellExecutable;
 import tanager.application.port.out.WorkspaceLoadNotice;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
@@ -127,6 +129,13 @@ public sealed interface AppEvent {
         }
     }
 
+    /** 지금 이 앱의 창에서 실행 중인 대화가 바뀌었다(#322). 새 집합 전체를 싣는다 — 사이드바 대화 줄의 초록 점. 저장하지 않는다. */
+    record RunningConversationsChanged(Set<ConversationRef> running) implements AppEvent {
+        public RunningConversationsChanged {
+            running = Set.copyOf(running);
+        }
+    }
+
     /** 대화 가져오기에 사용자에게 알릴 일이 생겼다 — 그 origin 은 이번 실행 동안 가져오지 않는다. 상태줄 알림 한 줄. */
     record ImportNotice(ImportProblem problem) implements AppEvent {
         public ImportNotice {
@@ -233,6 +242,20 @@ public sealed interface AppEvent {
             @Override
             public String describe() {
                 return "이전 설정을 쓴다: " + error.describe();
+            }
+        }
+
+        /** 지정한 셸 실행 파일({@code executable.unusable()})을 쓸 수 없어 자동으로 찾은 파일을 쓴다(#328). */
+        record ExecutableSubstituted(ShellExecutable executable) implements SettingsProblem {
+            public ExecutableSubstituted {
+                Objects.requireNonNull(executable, "executable");
+            }
+
+            @Override
+            public String describe() {
+                return "지정한 " + executable.tool() + " 실행 파일을 쓸 수 없다: "
+                        + executable.unusable().orElse("") + " → "
+                        + executable.used().orElse("없음");
             }
         }
 

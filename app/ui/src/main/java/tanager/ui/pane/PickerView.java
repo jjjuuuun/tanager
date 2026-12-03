@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.Optional;
 import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellProfile;
+import tanager.ui.chrome.ShellTips;
 import tanager.ui.i18n.Msg;
 
 /**
@@ -39,12 +40,14 @@ record PickerView(
      * @param name 프로파일 이름
      * @param detail "WSL · Ubuntu · bash" / "Windows · cmd"
      * @param selected 선택된 행
+     * @param tip 실제로 띄우는 파일(#328)
      */
-    record Row(String key, String name, String detail, boolean selected) {
+    record Row(String key, String name, String detail, boolean selected, String tip) {
         Row {
             Objects.requireNonNull(key, "key");
             Objects.requireNonNull(name, "name");
             Objects.requireNonNull(detail, "detail");
+            Objects.requireNonNull(tip, "tip");
         }
     }
 
@@ -54,7 +57,8 @@ record PickerView(
         for (int i = 0; i < picker.choices().size(); i++) {
             ShellProfile shell = picker.choices().get(i);
             String key = i < DIGIT_KEYS ? String.valueOf(i + 1) : "";
-            rows.add(new Row(key, shell.name(), PaneView.status(shell), i == picker.selected()));
+            rows.add(new Row(
+                    key, shell.name(), PaneView.status(shell), i == picker.selected(), ShellTips.connected(shell)));
         }
         return new PickerView(
                 TITLE,

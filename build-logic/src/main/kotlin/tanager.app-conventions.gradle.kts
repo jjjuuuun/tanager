@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.concurrent.TimeUnit
+import java.util.jar.JarFile
 import java.util.zip.ZipFile
 
 plugins {
@@ -241,10 +242,11 @@ val noticedLicenseFile = Regex("`(licenses/[A-Za-z0-9._-]+)`")
 val noticedJar = Regex("`([A-Za-z0-9._-]+\\.jar)`")
 val verifyAppImage = tasks.register("verifyAppImage") {
     group = "verification"
-    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL · 앱 아이콘이 들어 있는지 검사한다"
+    description = "app-image 안에 LICENSE · 제3자 고지와 라이선스 전문 · 런타임 legal · D2Coding 글꼴과 OFL · 앱 아이콘 · 앱 버전이 들어 있는지 검사한다"
     dependsOn(jpackageImage)
     inputs.dir(imageDir)
     inputs.dir(appIconDir)
+    val expectedVersion = project.version.toString().takeIf { it != Project.DEFAULT_VERSION }
     doLast {
         val root = imageDir.get().asFile
         val files = root.walkTopDown().filter { it.isFile }.toList()
@@ -262,6 +264,13 @@ val verifyAppImage = tasks.register("verifyAppImage") {
             if (fonts.size != 2) problems += "${jar.name} 안 fonts/*.ttf 가 2개가 아님: $fonts"
             if ("fonts/OFL.txt" !in entries) problems += "${jar.name} 안 fonts/OFL.txt 없음"
             logger.lifecycle("ok  ${jar.relativeTo(root)}: $fonts")
+            // 정보 창의 버전은 이 매니페스트에서 온다(#319). -Pversion 으로 만든 이미지인데 없으면 버전 줄이 조용히 사라진다
+            val manifestVersion = JarFile(jar).use { it.manifest?.mainAttributes?.getValue("Implementation-Version") }
+            if (manifestVersion != expectedVersion) {
+                problems += "${jar.name} 매니페스트의 Implementation-Version 이 $manifestVersion (기대: $expectedVersion)"
+            } else {
+                logger.lifecycle("ok  ${jar.relativeTo(root)}: Implementation-Version=$manifestVersion")
+            }
         }
         // 고지 파일이 여러 개면 대조를 건너뛰지 않고 실패한다(조용한 통과 방지)
         val noticeFiles = files.filter { it.name == "THIRD-PARTY-NOTICES.md" }

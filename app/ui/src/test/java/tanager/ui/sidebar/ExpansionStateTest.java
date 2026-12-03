@@ -14,16 +14,13 @@ import tanager.domain.history.DirectoryTree;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.HistoryTree;
 import tanager.domain.history.PastConversation;
-import tanager.domain.history.SessionLeaf;
-import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.TreeQuery;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
-import tanager.domain.shared.PaneId;
 
-/** 트리가 다시 투영돼도 펼침 · 선택을 경로 · 창 ID 로 이어 간다(#84). */
+/** 트리가 다시 투영돼도 펼침 · 선택을 경로 · 대화 ID 로 이어 간다(#84). */
 class ExpansionStateTest {
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final Instant T0 = Instant.parse("2026-11-27T00:00:00Z");
@@ -37,20 +34,12 @@ class ExpansionStateTest {
         return new NodeKey.Folder(wsl(raw));
     }
 
-    private static HistoryTree tree(List<SessionLeaf> sessions, String... visited) {
+    private static HistoryTree tree(String... visited) {
         WorkHistory history = WorkHistory.empty(HistoryPolicy.DEFAULT);
         for (String raw : visited) {
             history = history.recordVisit(wsl(raw), T0);
         }
-        return DirectoryTree.project(history, sessions, new TreeQuery("", false, List.of(UBUNTU)));
-    }
-
-    private static HistoryTree tree(String... visited) {
-        return tree(List.of(), visited);
-    }
-
-    private static SessionLeaf session(String pane, String cwd) {
-        return new SessionLeaf(new PaneId(pane), 1, "bash", UBUNTU, Optional.of(wsl(cwd)), new SessionStatus.Running());
+        return DirectoryTree.project(history, new TreeQuery("", false, List.of(UBUNTU)));
     }
 
     @Test
@@ -103,22 +92,6 @@ class ExpansionStateTest {
     }
 
     @Test
-    @DisplayName("고른 세션은 셸이 다른 폴더로 옮겨도 창 ID 로 다시 고르고, 보이도록 조상을 펼친다")
-    void selectedSessionFollowsPaneId() {
-        // given
-        NodeKey p1 = new NodeKey.Session(new PaneId("p1"));
-        ExpansionState state = new ExpansionState(Set.of(ENV), Optional.of(p1));
-
-        // when: 세션이 /srv/app 으로 옮겼다
-        ExpansionState.Restored restored =
-                state.restoreIn(tree(List.of(session("p1", "/srv/app")), "/home/me", "/srv/app"));
-
-        // then
-        assertThat(restored.selected()).contains(p1);
-        assertThat(restored.expanded()).contains(ENV, folder("/srv/app"));
-    }
-
-    @Test
     @DisplayName("고른 노드가 사라지면 선택이 없다")
     void vanishedSelectionIsEmpty() {
         // given
@@ -155,11 +128,7 @@ class ExpansionStateTest {
                     Optional.of("대화 " + i),
                     T0.plusSeconds(i)));
         }
-        return DirectoryTree.project(history, List.of(), conversations, new TreeQuery("", false, List.of(UBUNTU)));
-    }
-
-    private static NodeKey group(String raw) {
-        return new NodeKey.ConversationGroup(wsl(raw));
+        return DirectoryTree.project(history, conversations, new TreeQuery("", false, List.of(UBUNTU)));
     }
 
     private static NodeKey talk(String id) {
@@ -167,57 +136,44 @@ class ExpansionStateTest {
     }
 
     @Test
-    @DisplayName("대화가 있는 폴더 바로 뒤에 '대화 N' 묶음 · 대화 · 더 보기 키가 온다. 대화가 없는 폴더에는 묶음이 없다(#219)")
+    @DisplayName("대화가 있는 폴더 바로 뒤에 대화 · 더 보기 키가 온다 — 묶음 줄은 없다(#322)")
     void conversationKeysFollowFolder() {
         // when
         List<NodeKey> keys = new ArrayList<>(Nodes.keys(withConversations(25)));
 
         // then
         int at = keys.indexOf(folder("/home/me/a"));
-        assertThat(keys.get(at + 1)).isEqualTo(group("/home/me/a"));
-        assertThat(keys.get(at + 2)).isEqualTo(talk("c25"));
-        assertThat(keys.get(at + 22)).isEqualTo(new NodeKey.MoreConversations(wsl("/home/me/a")));
-        assertThat(keys.get(at + 23)).isEqualTo(folder("/home/me/b"));
-        assertThat(keys).doesNotContain(group("/home/me/b"));
+        assertThat(keys.get(at + 1)).isEqualTo(talk("c25"));
+        assertThat(keys.get(at + 21)).isEqualTo(new NodeKey.MoreConversations(wsl("/home/me/a")));
+        assertThat(keys.get(at + 22)).isEqualTo(folder("/home/me/b"));
     }
 
     @Test
-    @DisplayName("묶음 펼침을 기억하지 않으면 접힌 채고, 복원은 대화가 없을 때와 같다(#219)")
-    void groupIsCollapsedByDefault() {
+    @DisplayName("고른 대화 · 더 보기는 다시 투영해도 다시 고르고, 보이도록 폴더 · 조상을 편다(#219 · #322)")
+    void keepsConversationSelection() {
         // given
-        ExpansionState state = new ExpansionState(
-                Set.of(ENV, folder("/home/me"), folder("/home/me/a")), Optional.of(folder("/home/me/a")));
-
-        // when · then
-        assertThat(state.restoreIn(withConversations(25))).isEqualTo(state.restoreIn(withConversations(0)));
-        assertThat(state.restoreIn(withConversations(25)).expanded()).doesNotContain(group("/home/me/a"));
-    }
-
-    @Test
-    @DisplayName("편 묶음은 다시 투영해도 펼친 채고, 고른 대화는 다시 고르며 보이도록 묶음 · 폴더 · 조상을 편다(#219)")
-    void keepsGroupExpansionAndConversationSelection() {
-        // given: 묶음을 펴고 대화 하나를 골랐다
-        ExpansionState state = new ExpansionState(Set.of(group("/home/me/a")), Optional.of(talk("c20")));
+        NodeKey more = new NodeKey.MoreConversations(wsl("/home/me/a"));
 
         // when: 대화가 하나 늘었다
-        ExpansionState.Restored restored = state.restoreIn(withConversations(26));
+        ExpansionState.Restored talk =
+                new ExpansionState(Set.of(), Optional.of(talk("c20"))).restoreIn(withConversations(26));
+        ExpansionState.Restored page = new ExpansionState(Set.of(), Optional.of(more)).restoreIn(withConversations(26));
 
         // then
-        assertThat(restored.expanded()).contains(ENV, folder("/home/me"), folder("/home/me/a"), group("/home/me/a"));
-        assertThat(restored.selected()).contains(talk("c20"));
+        assertThat(talk.expanded()).containsExactlyInAnyOrder(ENV, folder("/home/me"), folder("/home/me/a"));
+        assertThat(talk.selected()).contains(talk("c20"));
+        assertThat(page.selected()).contains(more);
     }
 
     @Test
-    @DisplayName("대화가 모두 사라지면 묶음 펼침 · 대화 선택의 기억을 버린다(#219)")
-    void dropsGroupWhenConversationsVanish() {
-        // given
-        ExpansionState state = new ExpansionState(Set.of(group("/home/me/a")), Optional.of(talk("c3")));
-
+    @DisplayName("대화가 모두 사라지면 대화 선택의 기억을 버린다(#219)")
+    void dropsSelectionWhenConversationsVanish() {
         // when
-        ExpansionState.Restored restored = state.restoreIn(withConversations(0));
+        ExpansionState.Restored restored =
+                new ExpansionState(Set.of(), Optional.of(talk("c3"))).restoreIn(withConversations(0));
 
         // then
-        assertThat(restored.expanded()).doesNotContain(group("/home/me/a"));
         assertThat(restored.selected()).isEmpty();
+        assertThat(restored.expanded()).isEmpty();
     }
 }

@@ -2,6 +2,7 @@ package tanager.adapter.persistence;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -21,6 +22,8 @@ import tanager.application.port.out.MonitorConfig;
 import tanager.application.port.out.MonitorItem;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderPaths;
+import tanager.application.port.out.ShellTool;
+import tanager.application.port.out.ShellsConfig;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.TerminalScheme;
 import tanager.application.port.out.ThemeMode;
@@ -35,7 +38,7 @@ import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * config.json 의 appearance · terminal · history · monitor · keys · toolkit 을 읽는다(SDD §9.3, ADR-0009). 키마다 따로 판단한다 — 형식이 틀린 키는
+ * config.json 의 appearance · terminal · history · monitor · keys · toolkit · shells 를 읽는다(SDD §9.3, ADR-0009). 키마다 따로 판단한다 — 형식이 틀린 키는
  * 그 키만 기본값으로 두고, 범위 밖 숫자는 경계로 고정하며, 배열 · 객체 안의 틀린 항목은 그 항목만 뺀다. 경고는 만들 때 받은 목록에 쌓는다.
  * 읽기 한 번에 하나씩 만든다.
  */
@@ -199,6 +202,26 @@ final class ConfigSections {
                                 .orElse(defaults.importClaudeProjects()),
                         paths(s.get("paths"))))
                 .orElse(defaults);
+    }
+
+    // 셸 실행 파일 위치(#328): 글자만 읽는다 — 파일이 있는지는 플랫폼이 셸을 탐지할 때 본다
+    ShellsConfig shells(JsonNode node) {
+        String key = "shells.executables";
+        Map<ShellTool, String> executables = new EnumMap<>(ShellTool.class);
+        Optional<ObjectNode> object = section(node, "shells").flatMap(s -> section(s.get("executables"), key));
+        if (object.isEmpty()) {
+            return ShellsConfig.defaults();
+        }
+        for (Map.Entry<String, JsonNode> entry : object.get().properties()) {
+            String entryKey = key + "." + entry.getKey();
+            Optional<ShellTool> tool = ShellTool.ofKey(entry.getKey());
+            if (tool.isEmpty()) {
+                ignore(entryKey, IgnoredReason.UNKNOWN_KEY);
+                continue;
+            }
+            nonBlankString(entry.getValue(), entryKey).ifPresent(path -> executables.put(tool.get(), path));
+        }
+        return new ShellsConfig(executables);
     }
 
     // ---- toolkit.paths (#251) ----

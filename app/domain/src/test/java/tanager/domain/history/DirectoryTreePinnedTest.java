@@ -44,7 +44,7 @@ class DirectoryTreePinnedTest {
         WorkHistory h = alias(pin(pin(history(infra, tanager), infra), tanager), infra, "인프라");
 
         // when
-        HistoryTree tree = project(h, List.of(), ALL);
+        HistoryTree tree = project(h, ALL);
 
         // then
         assertThat(pinnedLabels(tree)).containsExactly("Tanager", "인프라");
@@ -61,7 +61,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath b = path(WSL_U, "/b");
 
         // when
-        HistoryTree tree = project(pin(history(a, b), b), List.of(), ALL);
+        HistoryTree tree = project(pin(history(a, b), b), ALL);
 
         // then
         assertThat(tree.pinned()).extracting(p -> p.entry().path()).containsExactly(b);
@@ -71,7 +71,7 @@ class DirectoryTreePinnedTest {
     @DisplayName("고정 항목이 없으면 고정됨 섹션은 비어 있다")
     void noPinnedMeansEmptySection() {
         // when
-        HistoryTree tree = project(history(path(WSL_U, "/a")), List.of(), ALL);
+        HistoryTree tree = project(history(path(WSL_U, "/a")), ALL);
 
         // then
         assertThat(tree.pinned()).isEmpty();
@@ -85,7 +85,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath drive = path(WIN, "C:\\");
 
         // when
-        HistoryTree tree = project(pin(pin(history(wslRoot, drive), wslRoot), drive), List.of(), ALL);
+        HistoryTree tree = project(pin(pin(history(wslRoot, drive), wslRoot), drive), ALL);
 
         // then
         assertThat(pinnedLabels(tree)).containsExactlyInAnyOrder("/", "C:\\");
@@ -100,7 +100,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath c = path(WSL_U, "/x/gamma");
 
         // when
-        HistoryTree tree = project(pin(pin(pin(history(a, b, c), a), b), c), List.of(), ALL);
+        HistoryTree tree = project(pin(pin(pin(history(a, b, c), a), b), c), ALL);
 
         // then
         assertThat(pinnedLabels(tree)).containsExactly("Alpha", "beta", "gamma");
@@ -114,8 +114,8 @@ class DirectoryTreePinnedTest {
         WorkspacePath second = path(WSL_U, "/b/x");
 
         // when
-        HistoryTree forward = project(pin(pin(history(first, second), first), second), List.of(), ALL);
-        HistoryTree backward = project(pin(pin(history(second, first), second), first), List.of(), ALL);
+        HistoryTree forward = project(pin(pin(history(first, second), first), second), ALL);
+        HistoryTree backward = project(pin(pin(history(second, first), second), first), ALL);
 
         // then
         assertThat(forward.pinned()).extracting(p -> p.entry().path()).containsExactly(first, second);
@@ -135,8 +135,8 @@ class DirectoryTreePinnedTest {
         Collections.reverse(backward);
 
         // when
-        HistoryTree a = project(pinAll(forward), List.of(), ALL);
-        HistoryTree b = project(pinAll(backward), List.of(), ALL);
+        HistoryTree a = project(pinAll(forward), ALL);
+        HistoryTree b = project(pinAll(backward), ALL);
 
         // then
         assertThat(a.pinned())
@@ -153,7 +153,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath river = path(WSL_U, "/x/" + Normalizer.normalize("가람", Normalizer.Form.NFC));
 
         // when
-        HistoryTree tree = project(pinAll(List.of(sky, river)), List.of(), ALL);
+        HistoryTree tree = project(pinAll(List.of(sky, river)), ALL);
 
         // then
         assertThat(tree.pinned()).extracting(p -> p.entry().path()).containsExactly(river, sky);
@@ -174,7 +174,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath a = path(WSL_U, "/a");
 
         // when
-        HistoryTree tree = project(pin(history(a), a), List.of(), ALL);
+        HistoryTree tree = project(pin(history(a), a), ALL);
 
         // then
         assertThat(tree.pinned()).extracting(PinnedEntry::matched).containsExactly(false);
@@ -189,8 +189,8 @@ class DirectoryTreePinnedTest {
         WorkHistory h = alias(pin(pin(history(tanager, infra), tanager), infra), infra, "인프라");
 
         // when
-        HistoryTree byAlias = project(h, List.of(), new TreeQuery("인프", false, List.of(WIN, WSL_U)));
-        HistoryTree byName = project(h, List.of(), new TreeQuery("TAN", false, List.of(WIN, WSL_U)));
+        HistoryTree byAlias = project(h, new TreeQuery("인프", false, List.of(WIN, WSL_U)));
+        HistoryTree byName = project(h, new TreeQuery("TAN", false, List.of(WIN, WSL_U)));
 
         // then
         assertThat(pinnedLabels(byAlias)).containsExactly("인프라");
@@ -206,7 +206,7 @@ class DirectoryTreePinnedTest {
         WorkHistory h = alias(pin(history(infra), infra), infra, "인프라");
 
         // when
-        HistoryTree tree = project(h, List.of(), new TreeQuery("infra", false, List.of(WIN)));
+        HistoryTree tree = project(h, new TreeQuery("infra", false, List.of(WIN)));
 
         // then
         assertThat(pinnedLabels(tree)).containsExactly("인프라");
@@ -221,7 +221,7 @@ class DirectoryTreePinnedTest {
         WorkHistory h = pin(pin(history(inProj, other), inProj), other);
 
         // when
-        HistoryTree tree = project(h, List.of(), new TreeQuery("me/proj", false, List.of(WSL_U)));
+        HistoryTree tree = project(h, new TreeQuery("me/proj", false, List.of(WSL_U)));
 
         // then
         assertThat(tree.pinned()).extracting(p -> p.entry().path()).containsExactly(inProj);
@@ -235,8 +235,7 @@ class DirectoryTreePinnedTest {
         WorkspacePath b = path(WSL_U, "/b/web");
 
         // when
-        HistoryTree tree =
-                project(pin(pin(history(a, b), a), b), List.of(), new TreeQuery("web", false, List.of(WSL_U)));
+        HistoryTree tree = project(pin(pin(history(a, b), a), b), new TreeQuery("web", false, List.of(WSL_U)));
 
         // then
         assertThat(pinnedLabels(tree)).containsExactly("web");

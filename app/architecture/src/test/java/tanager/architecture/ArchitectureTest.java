@@ -130,6 +130,30 @@ class ArchitectureTest {
     }
 
     @Test
+    @DisplayName("사용률 공급자(UsageSource) 구현은 tanager.adapter.toolkit.. 에만 있다")
+    void usageSourcesLiveInToolkitAdapters() {
+        ArchitectureRules.usageSourcesLiveInToolkitAdapters(BASE)
+                .allowEmptyShould(true)
+                .check(production);
+    }
+
+    @Test
+    @DisplayName("산출물 공급자(ArtifactSource) 구현은 tanager.adapter.toolkit.. 에만 있다")
+    void artifactSourcesLiveInToolkitAdapters() {
+        ArchitectureRules.artifactSourcesLiveInToolkitAdapters(BASE)
+                .allowEmptyShould(true)
+                .check(production);
+    }
+
+    @Test
+    @DisplayName("데이터 공급자(ToolDataSource) 구현은 tanager.adapter.toolkit.. 에만 있다")
+    void toolDataSourcesLiveInToolkitAdapters() {
+        ArchitectureRules.toolDataSourcesLiveInToolkitAdapters(BASE)
+                .allowEmptyShould(true)
+                .check(production);
+    }
+
+    @Test
     @DisplayName("제품 코드는 네트워크 API(HTTP · 소켓 · URL 연결)를 쓰지 않는다")
     void noNetworkAccess() {
         ArchitectureRules.noNetworkAccess(BASE).allowEmptyShould(true).check(production);

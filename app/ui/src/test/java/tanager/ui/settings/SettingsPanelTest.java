@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import javax.swing.AbstractButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
@@ -32,7 +33,10 @@ import tanager.application.port.out.AnimationMode;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.AppearanceConfig;
 import tanager.application.port.out.ConfigPath;
+import tanager.application.port.out.ExecutableProblem;
 import tanager.application.port.out.JsonValue;
+import tanager.application.port.out.ShellExecutable;
+import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.TerminalConfig;
 import tanager.application.port.out.ThemeMode;
 import tanager.application.port.out.UiLanguage;
@@ -85,6 +89,19 @@ class SettingsPanelTest {
         @Override
         public Optional<Path> chooseFolder(Component parent) {
             return Optional.empty();
+        }
+
+        @Override
+        public Optional<Path> chooseFile(Component parent, String fileName) {
+            return Optional.empty();
+        }
+
+        // D:\\ok\\ 아래만 있는 파일이다. 결과는 바로 온다
+        @Override
+        public void checkExecutable(ShellTool tool, String path, Consumer<ExecutableProblem> rejected) {
+            if (!path.startsWith("D:\\ok\\")) {
+                rejected.accept(ExecutableProblem.NOT_FOUND);
+            }
         }
 
         // 시스템 언어로 시작했다
@@ -154,8 +171,8 @@ class SettingsPanelTest {
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
-            SettingsCatalog registry =
-                    new SettingsCatalog(List.of(new CoreSettings(), new KeySettings(), new TestSettingsContributor()));
+            SettingsCatalog registry = new SettingsCatalog(List.of(
+                    new CoreSettings(List.of(ShellTool.values())), new KeySettings(), new TestSettingsContributor()));
             panel = new SettingsPanel(registry, SettingsText.of(Locale.KOREA), host, AppConfig.defaults());
             panel.onClose(() -> closed++);
         });
@@ -464,6 +481,21 @@ class SettingsPanelTest {
         assertThat(onEdt(() -> panel.warning("keys.bindings.pane.splitRight")))
                 .hasValueSatisfying(
                         text -> assertThat(text).contains("Ctrl+Shift+W").contains("창 닫기"));
+    }
+
+    @Test
+    @DisplayName("셸 · Claude Code 가 쓰는 키는 받아 두고 그 칸에 알린다(#329)")
+    void shellKeyIsAcceptedWithWarning() {
+        // given
+        run(() -> panel.select("keys"));
+
+        // when
+        run(() -> panel.pressKey("keys.prefix", new Key(KeyEvent.VK_B, InputEvent.CTRL_DOWN_MASK)));
+
+        // then
+        assertThat(onEdt(panel::pendingCount)).isEqualTo(1);
+        assertThat(onEdt(() -> panel.warning("keys.prefix")))
+                .hasValueSatisfying(text -> assertThat(text).contains("Ctrl+B").contains("Claude Code"));
     }
 
     @Test
@@ -786,5 +818,94 @@ class SettingsPanelTest {
         }
 
         assertThat(problems).isEmpty();
+    }
+
+    // ---- 셸 실행 파일(#328) ----
+
+    private static final String CMD_KEY = "shells.executables.cmd";
+    private static final String AUTO_CMD = "C:\\Windows\\System32\\cmd.exe";
+
+    private void showShells(Optional<String> chosen) {
+        Optional<String> automatic = Optional.of(AUTO_CMD);
+        run(() -> {
+            panel.select("shell");
+            panel.executablesChanged(List.of(new ShellExecutable(
+                    ShellTool.CMD, chosen.or(() -> automatic), automatic, Optional.empty(), Optional.empty())));
+        });
+    }
+
+    private void typeCmd(String path) {
+        run(() -> {
+            panel.executable(CMD_KEY).type(path);
+            panel.executable(CMD_KEY).commit();
+        });
+    }
+
+    @Test
+    @DisplayName("셸 실행 파일 칸은 자동으로 찾은 경로와 ✓ 를 보이고, 그대로 두면 저장할 변경이 없다")
+    void showsConnectedExecutable() {
+        // when
+        showShells(Optional.empty());
+        typeCmd(AUTO_CMD);
+
+        // then
+        assertThat(onEdt(() -> panel.executable(CMD_KEY).text())).isEqualTo(AUTO_CMD);
+        assertThat(onEdt(() -> panel.executable(CMD_KEY).markText())).isEqualTo("✓");
+        assertThat(onEdt(() -> panel.changedMark(CMD_KEY))).isFalse();
+        assertThat(onEdt(panel::pendingCount)).isZero();
+    }
+
+    @Test
+    @DisplayName("경로를 적고 저장하면 그 키만 쓴다 — 저장 전에는 ✓ 가 없고 ↺ 가 보이며, '경로로 복사' 의 큰따옴표는 뗀다")
+    void writesChosenExecutable() {
+        // given
+        showShells(Optional.empty());
+
+        // when
+        typeCmd("\"D:\\ok\\cmd.exe\"");
+
+        // then
+        assertThat(onEdt(() -> panel.executable(CMD_KEY).markText())).isEmpty();
+        assertThat(onEdt(() -> panel.changedMark(CMD_KEY))).isTrue();
+        run(panel::apply);
+        assertThat(writes)
+                .containsExactly(
+                        Map.of(ShellTool.CMD.configPath(), Optional.of(new JsonValue.Text("D:\\ok\\cmd.exe"))));
+    }
+
+    @Test
+    @DisplayName("없는 파일을 적으면 칸에 경고가 나오고 저장할 수 없다. ↺ 로 자동 경로로 돌아간다")
+    void rejectsMissingExecutable() {
+        // given
+        showShells(Optional.empty());
+
+        // when
+        typeCmd("E:\\old\\cmd.exe");
+
+        // then
+        assertThat(onEdt(() -> panel.warning(CMD_KEY))).isPresent();
+        assertThat(onEdt(panel::canSave)).isFalse();
+        run(() -> panel.resetField(CMD_KEY));
+        assertThat(onEdt(() -> panel.executable(CMD_KEY).text())).isEqualTo(AUTO_CMD);
+        assertThat(onEdt(() -> panel.warning(CMD_KEY))).isEmpty();
+        assertThat(onEdt(panel::pendingCount)).isZero();
+    }
+
+    @Test
+    @DisplayName("저장 직전 검사에 걸리면 쓰지 않았다고 알리고 변경을 남기며 창을 닫지 않는다")
+    void rejectedAtWriteKeepsTheWindow() {
+        // given
+        showShells(Optional.empty());
+        typeCmd("D:\\ok\\cmd.exe");
+        run(panel::save);
+
+        // when
+        run(() -> panel.rejected(Map.of(ShellTool.CMD.configPath(), "파일이 없습니다")));
+
+        // then
+        assertThat(closed).isZero();
+        assertThat(onEdt(panel::pendingCount)).isEqualTo(1);
+        assertThat(onEdt(() -> panel.warning(CMD_KEY))).contains("파일이 없습니다");
+        assertThat(onEdt(panel::canSave)).isFalse();
     }
 }

@@ -28,6 +28,8 @@ record ClaudePaths(Map<String, Value> values, List<String> extraProjectDirs, Set
     static final String PROJECTS_DIR = "projectsDir";
     static final String PROJECT_DIR_NAME = "projectDirName";
     static final String EXTRA_PROJECT_DIRS = "extraProjectDirs";
+    static final String USAGE_FILE = "usageFile";
+    static final String TEMP_DIR = "tempDir";
 
     /** 설정 {@code toolkit.paths.claude-code} 에서 읽는 키와 모양. */
     static final Map<String, PathSetting.Shape> PATH_KEYS = Map.of(
@@ -36,11 +38,13 @@ record ClaudePaths(Map<String, Value> values, List<String> extraProjectDirs, Set
             USER_CONFIG_FILE, PathSetting.Shape.PATH,
             PROJECTS_DIR, PathSetting.Shape.PATH,
             PROJECT_DIR_NAME, PathSetting.Shape.NAME,
-            EXTRA_PROJECT_DIRS, PathSetting.Shape.PATHS);
+            EXTRA_PROJECT_DIRS, PathSetting.Shape.PATHS,
+            USAGE_FILE, PathSetting.Shape.PATH,
+            TEMP_DIR, PathSetting.Shape.PATH);
 
     /** 위치 표에서 풀어 내는 키(값 하나). */
     static final List<String> RESOLVED_KEYS =
-            List.of(MANAGED_DIR, USER_DIR, USER_CONFIG_FILE, PROJECTS_DIR, PROJECT_DIR_NAME);
+            List.of(MANAGED_DIR, USER_DIR, USER_CONFIG_FILE, PROJECTS_DIR, PROJECT_DIR_NAME, USAGE_FILE, TEMP_DIR);
 
     private static final LocationTable TABLE = LocationTable.load("claude-locations.properties");
     private static final String HOME = "home";

@@ -218,6 +218,18 @@ public sealed interface FieldType {
         }
     }
 
+    /** 셸 실행 파일(#328) — 지금 연결된 경로를 보이고, 비어 있으면 자동으로 찾는다. 파일이 있는지는 화면이 셸 실행 파일 포트로 따로 본다(블로킹). */
+    record ShellExecutablePath(ShellTool tool) implements FieldType {
+        public ShellExecutablePath {
+            Objects.requireNonNull(tool, "tool");
+        }
+
+        @Override
+        public Optional<FieldProblem> check(JsonValue value) {
+            return nonBlank(value);
+        }
+    }
+
     /**
      * 셸별 표. 항목 key 는 {@code profiles} 이고 칸 하나가 {@code profiles.<셸 id>.<property>} 다. {@link #check} 는 칸 하나의 값을 본다.
      *

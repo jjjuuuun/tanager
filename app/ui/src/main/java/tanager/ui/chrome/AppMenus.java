@@ -122,11 +122,17 @@ public final class AppMenus {
     /**
      * 켜고 끄는 항목의 지금 상태.
      *
+     * @param view 사이드바에 보이는 화면. 접혔으면 empty
      * @param theme 설정의 테마
      */
-    public record State(boolean sidebar, boolean toolkit, boolean statusBar, ThemeMode theme) {
+    public record State(Optional<SidebarView> view, boolean statusBar, ThemeMode theme) {
         public State {
+            Objects.requireNonNull(view, "view");
             Objects.requireNonNull(theme, "theme");
+        }
+
+        private boolean showing(SidebarView target) {
+            return view.equals(Optional.of(target));
         }
     }
 
@@ -189,8 +195,22 @@ public final class AppMenus {
                 Msg.MENU_VIEW.text(),
                 'V',
                 List.of(
-                        toggle(keymap, Msg.MENU_SIDEBAR, new KeyAction.ToggleSidebar(), state.sidebar()),
-                        toggle(keymap, Msg.MENU_TOOLKIT, new KeyAction.ToggleToolkit(), state.toolkit()),
+                        toggle(
+                                keymap,
+                                Msg.MENU_SIDEBAR,
+                                new KeyAction.ToggleSidebar(),
+                                state.showing(SidebarView.FOLDERS)),
+                        toggle(
+                                keymap,
+                                Msg.MENU_TOOLKIT,
+                                new KeyAction.ToggleToolkit(),
+                                state.showing(SidebarView.TOOLKIT)),
+                        toggle(
+                                keymap,
+                                Msg.ARTIFACTS_TITLE,
+                                new KeyAction.ToggleArtifacts(),
+                                state.showing(SidebarView.ARTIFACTS)),
+                        toggle(keymap, Msg.DATA_TITLE, new KeyAction.ToggleToolData(), state.showing(SidebarView.DATA)),
                         plain(Msg.MENU_SIDEBAR_WIDER, new Command.SidebarWider()),
                         plain(Msg.MENU_SIDEBAR_NARROWER, new Command.SidebarNarrower()),
                         toggle(keymap, Msg.MENU_STATUS_BAR, new KeyAction.ToggleStatusBar(), state.statusBar()),
@@ -213,6 +233,7 @@ public final class AppMenus {
                         new Separator(),
                         run(keymap, Msg.MENU_NEXT_TAB, new TabAction.Next()),
                         run(keymap, Msg.MENU_PREVIOUS_TAB, new TabAction.Previous()),
+                        run(keymap, Msg.MENU_PANE_TO_NEW_TAB, new KeyAction.PaneToNewTab()),
                         new Separator(),
                         run(keymap, Msg.LAYOUT_CLOSE, new LayoutAction.Close())));
     }

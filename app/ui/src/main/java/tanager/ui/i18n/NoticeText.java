@@ -11,6 +11,7 @@ import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.LaunchError;
+import tanager.application.port.out.ShellExecutable;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.domain.history.Alias;
 import tanager.domain.history.AliasProblem;
@@ -136,6 +137,13 @@ public final class NoticeText {
         return switch (problem) {
             case AppEvent.SettingsProblem.KeptPrevious(ConfigError error) -> t(Msg.SETTINGS_KEPT_PREVIOUS, of(error));
             case AppEvent.SettingsProblem.Warned(ConfigWarning warning) -> of(warning);
+            case AppEvent.SettingsProblem.ExecutableSubstituted(ShellExecutable executable) -> {
+                String unusable = executable.unusable().orElse("");
+                yield executable
+                        .used()
+                        .map(used -> t(Msg.SETTINGS_SHELL_SUBSTITUTED, unusable, used))
+                        .orElseGet(() -> t(Msg.SETTINGS_SHELL_UNUSABLE, unusable));
+            }
         };
     }
 

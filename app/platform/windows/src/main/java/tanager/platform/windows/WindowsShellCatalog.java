@@ -6,10 +6,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.regex.Pattern;
+import tanager.application.port.out.ShellTool;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.session.IntegrationMode;
 import tanager.domain.session.LaunchTemplate;
@@ -17,54 +18,60 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 
-/** Windows 에서 띄울 수 있는 셸(WSL 배포판 · Windows PowerShell 5.1 · cmd)을 탐지한다. */
+/** Windows 에서 띄울 수 있는 셸(WSL 배포판 · Windows PowerShell 5.1 · cmd · Git Bash)을 탐지한다. */
 final class WindowsShellCatalog {
     private static final Logger LOG = System.getLogger(WindowsShellCatalog.class.getName());
-    private static final String DEFAULT_SYSTEM_ROOT = "C:\\Windows";
-    // Path.of(..).isAbsolute() 는 Windows 가 아닌 JVM 에서 "C:\.." 를 상대 경로로 보므로 문자열로 판정한다.
-    private static final Pattern WINDOWS_ABSOLUTE = Pattern.compile("^[A-Za-z]:\\\\.*");
 
     private final CommandRunner runner;
-    private final Function<String, Optional<String>> env;
+    private final WindowsShellExecutables executables;
     private final Duration wslTimeout;
 
+    /** Git Bash 를 찾지 않는 탐지. */
     WindowsShellCatalog(CommandRunner runner, Function<String, Optional<String>> env, Duration wslTimeout) {
+        this(
+                runner,
+                new WindowsShellExecutables(new NioWindowsFiles(), env, Optional::empty, PeFileVersion::read),
+                wslTimeout);
+    }
+
+    WindowsShellCatalog(CommandRunner runner, WindowsShellExecutables executables, Duration wslTimeout) {
         this.runner = Objects.requireNonNull(runner, "runner");
-        this.env = Objects.requireNonNull(env, "env");
+        this.executables = Objects.requireNonNull(executables, "executables");
         this.wslTimeout = Objects.requireNonNull(wslTimeout, "wslTimeout");
     }
 
+    WindowsShellExecutables executables() {
+        return executables;
+    }
+
     /**
-     * WSL 배포판 → powershell → cmd 의 탐지 순서. WSL 탐지가 실패하면 WSL 항목만 빠진다. 불변 목록.
+     * WSL 배포판 → powershell → cmd → Git Bash 의 탐지 순서. WSL 탐지가 실패하면 WSL 항목만, Git 이 없으면 Git Bash 만 빠진다. 불변
+     * 목록. 실행 파일은 {@code chosen}(사용자가 지정한 위치, #328)이 쓸 수 있으면 그것이다 — 배포판 목록도 그 {@code wsl.exe} 에 묻는다.
      *
      * <p>배포판은 {@code --list --quiet} 의 순서를 그대로 쓴다. 첫 항목이 기본 배포판이라는 보장은 없다.
      */
-    List<ShellProfile> shells() {
-        String systemRoot = windowsAbsolute("SystemRoot").orElse(DEFAULT_SYSTEM_ROOT);
-        String system32 = stripTrailingBackslashes(systemRoot) + "\\System32";
-        String wslExe = system32 + "\\wsl.exe";
+    List<ShellProfile> shells(Map<ShellTool, String> chosen) {
         List<ShellProfile> profiles = new ArrayList<>();
-        for (String distro : distros(wslExe)) {
-            profiles.add(wsl(wslExe, distro));
-        }
-        profiles.add(powershell(system32));
-        profiles.add(cmd(windowsAbsolute("ComSpec").orElse(system32 + "\\cmd.exe")));
+        executables.used(ShellTool.WSL, chosen).ifPresent(wslExe -> {
+            for (String distro : distros(wslExe)) {
+                profiles.add(wsl(wslExe, distro));
+            }
+        });
+        executables
+                .used(ShellTool.POWERSHELL, chosen)
+                .map(WindowsShellCatalog::powershell)
+                .ifPresent(profiles::add);
+        executables.used(ShellTool.CMD, chosen).map(WindowsShellCatalog::cmd).ifPresent(profiles::add);
+        executables
+                .used(ShellTool.GIT_BASH, chosen)
+                .map(WindowsShellCatalog::gitBash)
+                .ifPresent(profiles::add);
         return List.copyOf(profiles);
     }
 
-    /** 환경변수 값이 {@code X:\} 로 시작하는 Windows 절대 경로일 때만. 비었거나 상대 경로면 없음으로 본다. */
-    private Optional<String> windowsAbsolute(String name) {
-        return env.apply(name)
-                .map(String::strip)
-                .filter(v -> WINDOWS_ABSOLUTE.matcher(v).matches());
-    }
-
-    private static String stripTrailingBackslashes(String path) {
-        int end = path.length();
-        while (end > 0 && path.charAt(end - 1) == '\\') {
-            end--;
-        }
-        return path.substring(0, end);
+    /** 실행 파일을 모두 자동으로 찾은 {@link #shells(Map)}. */
+    List<ShellProfile> shells() {
+        return shells(Map.of());
     }
 
     private static ShellProfile wsl(String wslExe, String distro) {
@@ -77,13 +84,13 @@ final class WindowsShellCatalog {
                 IntegrationMode.OSC7);
     }
 
-    private static ShellProfile powershell(String system32) {
+    private static ShellProfile powershell(String executable) {
         return new ShellProfile(
                 new ProfileId("powershell"),
                 "Windows PowerShell",
                 ShellKind.WINDOWS_POWERSHELL,
                 new ShellEnvironment.Windows(),
-                new LaunchTemplate(system32 + "\\WindowsPowerShell\\v1.0\\powershell.exe", List.of("-NoLogo")),
+                new LaunchTemplate(executable, List.of("-NoLogo")),
                 IntegrationMode.OSC9_9);
     }
 
@@ -92,6 +99,16 @@ final class WindowsShellCatalog {
                 new ProfileId("cmd"),
                 "cmd",
                 ShellKind.CMD,
+                new ShellEnvironment.Windows(),
+                new LaunchTemplate(executable, List.of()),
+                IntegrationMode.OSC9_9);
+    }
+
+    private static ShellProfile gitBash(String executable) {
+        return new ShellProfile(
+                new ProfileId("gitBash"),
+                "Git Bash",
+                ShellKind.GIT_BASH,
                 new ShellEnvironment.Windows(),
                 new LaunchTemplate(executable, List.of()),
                 IntegrationMode.OSC9_9);
