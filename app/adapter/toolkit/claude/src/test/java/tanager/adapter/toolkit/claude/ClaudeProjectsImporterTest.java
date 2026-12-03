@@ -269,8 +269,22 @@ class ClaudeProjectsImporterTest {
     }
 
     @Test
-    @DisplayName("10MB 대화 파일에서도 앞 256KB 넘게 읽지 않는다")
-    void readsAtMost256KiB() {
+    @DisplayName("첫 메시지가 400KB 첨부 줄 뒤에 있어도 제목을 찾는다(#358)")
+    void findsTitleAfterLargeLine() {
+        // given
+        String attachment = toolResult("/home/dev/alpha", "x".repeat(400 * 1024));
+        home.conversation("-home-dev-alpha", ID_1 + ".jsonl", T1, attachment, user("/home/dev/alpha", "로그인 고치기"));
+
+        // when
+        ConversationScan scan = scanWsl();
+
+        // then
+        assertThat(only(scan).title()).contains("로그인 고치기");
+    }
+
+    @Test
+    @DisplayName("10MB 대화 파일에서도 앞 1MB 넘게 읽지 않는다")
+    void readsAtMost1MiB() {
         // given 디스크에는 자리만 두고, 열면 10MB 를 내는 가짜 스트림이 읽힌 바이트를 센다
         Path file = home.conversation("-home-dev-alpha", ID_1 + ".jsonl", T1, "");
         byte[] head = (assistant("/home/dev/alpha") + "\n").getBytes(StandardCharsets.UTF_8);
@@ -288,7 +302,7 @@ class ClaudeProjectsImporterTest {
 
         // then
         assertThat(opened).hasSize(1);
-        assertThat(opened.getFirst().read).isPositive().isLessThanOrEqualTo(256 * 1024);
+        assertThat(opened.getFirst().read).isPositive().isLessThanOrEqualTo(1024 * 1024);
         assertThat(opened.getFirst().closed).isTrue();
         assertThat(only(scan).title()).isEmpty();
     }

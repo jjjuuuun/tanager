@@ -22,7 +22,7 @@ record TranscriptHead(Optional<String> cwd, Optional<String> title) {
     static final int MAX_LINES = 200;
 
     /** 한 파일에서 읽는 최대 바이트. 이 뒤로 걸친 줄은 잘려 JSON 이 깨지므로 버려진다. */
-    static final int MAX_BYTES = 256 * 1024;
+    static final int MAX_BYTES = 1024 * 1024;
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
