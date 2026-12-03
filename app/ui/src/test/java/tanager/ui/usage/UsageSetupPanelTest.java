@@ -47,7 +47,7 @@ class UsageSetupPanelTest {
     }
 
     @Test
-    @DisplayName("환경 · 셸마다 조각 셋(스크립트 · 설정 · 한 줄)을 보이고, 복사 단추는 그 글자를 그대로 복사한다")
+    @DisplayName("환경 · 셸마다 조각 셋(이미 쓸 때의 한 줄이 먼저, 없을 때의 스크립트 · 설정)을 보이고, 복사 단추는 그 글자를 그대로 복사한다")
     void copiesSnippets() {
         // given
         List<String> copied = new ArrayList<>();
@@ -62,7 +62,30 @@ class UsageSetupPanelTest {
         panel.copyButtons().forEach(button -> button.doClick());
 
         // then
-        assertThat(copied).containsExactly("script", "{settings}", "line", "bash script", "{bash}", "bash line");
+        assertThat(copied).containsExactly("line", "script", "{settings}", "bash line", "bash script", "{bash}");
+    }
+
+    @Test
+    @DisplayName("이미 상태줄을 쓸 때가 먼저이고 settings.json 을 고치지 않는다고 밝힌다. 없을 때는 쓰던 상태줄이 사라진다고 알린다(#366)")
+    void haveComesFirst() {
+        // given
+        UsageSetupPanel panel = new UsageSetupPanel(List.of(WINDOWS, UBUNTU), text -> {});
+
+        for (int choice = 0; choice < 2; choice++) {
+            // when
+            panel.choose(choice);
+            String shown = panel.shownText();
+
+            // then
+            assertThat(shown)
+                    .containsSubsequence(
+                            "둘 중 하나만 하면 된다",
+                            "이미 상태줄을 쓸 때",
+                            "settings.json 은 고치지 않는다",
+                            "상태줄이 없을 때",
+                            "쓰던 상태줄이 사라진다",
+                            "다음 답을 하면 사용률이 보인다");
+        }
     }
 
     @Test

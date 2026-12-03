@@ -486,6 +486,7 @@ public enum Msg {
     USAGE_SETUP_HAVE("usage.setup.have"),
     USAGE_SETUP_LINE_BASH("usage.setup.lineBash"),
     USAGE_SETUP_LINE_POWERSHELL("usage.setup.linePowerShell"),
+    USAGE_SETUP_AFTER("usage.setup.after"),
     USAGE_SETUP_COPY("usage.setup.copy"),
     FILES_SIZE_KB("files.sizeKb"),
     FILES_SIZE_MB("files.sizeMb"),
