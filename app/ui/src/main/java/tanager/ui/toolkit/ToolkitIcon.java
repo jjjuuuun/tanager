@@ -33,6 +33,7 @@ public final class ToolkitIcon implements Icon {
         OPEN_FILE,
         COPY,
         CHECK,
+        PLUG,
         WARN,
         CHEVRON_RIGHT,
         CHEVRON_DOWN
@@ -155,6 +156,7 @@ public final class ToolkitIcon implements Icon {
                     tick.lineTo(pad + span * 0.95f, pad + span * 0.2f);
                     g2.draw(tick);
                 }
+                case PLUG -> plug(g2, pad, span);
                 case WARN -> {
                     Path2D triangle = new Path2D.Float();
                     triangle.moveTo(pad + span / 2, pad);
@@ -204,6 +206,21 @@ public final class ToolkitIcon implements Icon {
         head.lineTo(ex - dx * length * 0.4 + dy * half, ey - dy * length * 0.4 - dx * half);
         head.closePath();
         g2.fill(head);
+    }
+
+    // 플러그(#366 연결 방법): 핀 둘 · 아래가 둥근 몸통 · 내려가는 선. 도구함의 MCP 표식과는 뜻이 달라 따로 그린다
+    private static void plug(Graphics2D g2, float pad, float span) {
+        float top = pad + span * 0.32f;
+        g2.draw(new Line2D.Float(pad + span * 0.32f, pad, pad + span * 0.32f, top));
+        g2.draw(new Line2D.Float(pad + span * 0.68f, pad, pad + span * 0.68f, top));
+        Path2D body = new Path2D.Float();
+        body.moveTo(pad + span * 0.1f, top);
+        body.lineTo(pad + span * 0.9f, top);
+        body.curveTo(
+                pad + span * 0.9f, pad + span * 0.86f, pad + span * 0.1f, pad + span * 0.86f, pad + span * 0.1f, top);
+        body.closePath();
+        g2.draw(body);
+        g2.draw(new Line2D.Float(pad + span * 0.5f, pad + span * 0.73f, pad + span * 0.5f, pad + span));
     }
 
     @Override

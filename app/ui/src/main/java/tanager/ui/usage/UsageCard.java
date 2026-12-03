@@ -27,18 +27,19 @@ import tanager.ui.theme.Themed;
 import tanager.ui.toolkit.ToolkitIcon;
 
 /**
- * 사용률 아이콘에 마우스를 올리면 뜨는 막대(FR-TK-11, #326): 제목 · ↻ / 줄마다 이름 · 막대 · % · 초기화 / 어디 · 언제 기준 · 연결 방법. 값이 없으면 막대
+ * 사용률 아이콘에 마우스를 올리면 뜨는 막대(FR-TK-11, #326): 제목 · 연결 방법 · ↻ / 줄마다 이름 · 막대 · % · 초기화 / 어디 · 언제 기준. 값이 없으면 막대
  * 대신 안내다. 포커스를 받지 않는다 — 키보드는 터미널에 남는다. EDT 에서만 만진다.
  */
 final class UsageCard extends JPanel {
     private static final int GAP = 8;
+    private static final int ICON = 14;
 
     private final JPanel rows = new JPanel(new GridBagLayout());
     private final JLabel basis = new JLabel();
     private final JLabel guide = new JLabel();
-    private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, 14);
+    private final ToolkitIcon refreshIcon = new ToolkitIcon(ToolkitIcon.Shape.REFRESH, ColorToken.MUTED, ICON);
     private final JButton refresh = new JButton(refreshIcon);
-    private final JButton connect = new JButton(Msg.USAGE_CONNECT.text());
+    private final JButton connect = new JButton(new ToolkitIcon(ToolkitIcon.Shape.PLUG, ColorToken.MUTED, ICON));
     private final Spin spin;
     private int rowCount;
 
@@ -78,31 +79,32 @@ final class UsageCard extends JPanel {
         JLabel title = new JLabel(Msg.USAGE_TITLE.text());
         Themed.foreground(title, ColorToken.TEXT);
         flat(refresh);
-        refresh.setMargin(new Insets(0, 0, 0, 0));
         refresh.setToolTipText(Html.tooltip(Msg.USAGE_REFRESH_TIP.text()));
         refresh.addActionListener(e -> {
             if (spin.start()) {
                 actions.refresh(spin::finish);
             }
         });
+        flat(connect);
+        connect.setToolTipText(Html.tooltip(Msg.USAGE_CONNECT.text()));
+        connect.getAccessibleContext().setAccessibleName(Msg.USAGE_CONNECT.text());
+        connect.addActionListener(e -> actions.connect());
+        JPanel buttons = clear(new JPanel(new BorderLayout(GAP, 0)));
+        buttons.add(connect, BorderLayout.WEST);
+        buttons.add(refresh, BorderLayout.EAST);
         JPanel head = clear(new JPanel(new BorderLayout(GAP, 0)));
         head.add(title, BorderLayout.CENTER);
-        head.add(refresh, BorderLayout.EAST);
+        head.add(buttons, BorderLayout.EAST);
         clear(rows);
         guide.setText(Html.tooltip(Msg.USAGE_NOT_CONNECTED.text()));
         Themed.foreground(guide, ColorToken.MUTED);
         Themed.foreground(basis, ColorToken.MUTED);
-        connect.setFocusable(false);
-        connect.addActionListener(e -> actions.connect());
-        JPanel foot = clear(new JPanel(new BorderLayout(GAP, 0)));
-        foot.add(basis, BorderLayout.CENTER);
-        foot.add(connect, BorderLayout.EAST);
         JPanel body = clear(new JPanel(new BorderLayout()));
         body.add(rows, BorderLayout.NORTH);
         body.add(guide, BorderLayout.CENTER);
         add(head, BorderLayout.NORTH);
         add(body, BorderLayout.CENTER);
-        add(foot, BorderLayout.SOUTH);
+        add(basis, BorderLayout.SOUTH);
         show(Optional.empty());
     }
 
@@ -115,6 +117,7 @@ final class UsageCard extends JPanel {
         }
         rows.setVisible(shown.isPresent());
         guide.setVisible(shown.isEmpty());
+        basis.setVisible(shown.isPresent());
         basis.setText(shown.map(UsageText.Shown::basis).orElse(""));
         // 화면에 없는 동안에도 다음에 띄울 크기가 맞게
         invalidate();
@@ -151,6 +154,7 @@ final class UsageCard extends JPanel {
         button.setFocusable(false);
         button.setContentAreaFilled(false);
         button.setBorderPainted(false);
+        button.setMargin(new Insets(0, 0, 0, 0));
     }
 
     // 테마를 바꿔도 바탕이 남지 않게 토큰에서 읽는다
@@ -173,6 +177,10 @@ final class UsageCard extends JPanel {
 
     boolean guideShown() {
         return guide.isVisible();
+    }
+
+    String guideText() {
+        return guide.getText().replace("<br>", " ");
     }
 
     String basisText() {
