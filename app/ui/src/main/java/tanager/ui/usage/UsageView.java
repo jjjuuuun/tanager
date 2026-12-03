@@ -20,7 +20,7 @@ import tanager.ui.motion.Motion;
 import tanager.ui.status.LevelTone;
 
 /**
- * 레일 아래쪽 사용률 아이콘(FR-TK-11, #326): 두 한도 중 높은 쪽의 단계 색이고, 마우스를 올리면 막대가 뜬다. 값은 유스케이스가 주기마다 준다. EDT 에서만
+ * 레일 아래쪽 사용률 아이콘(FR-TK-11, #326): 두 한도 중 높은 쪽의 단계 색이고, 누르면 막대가 뜬다. 값은 유스케이스가 주기마다 준다. EDT 에서만
  * 만진다.
  */
 public final class UsageView {
@@ -33,7 +33,7 @@ public final class UsageView {
     private final Executor ui;
     private final Consumer<String> clipboard;
     private final UsageCard card;
-    private final HoverCard hover;
+    private final ClickCard popup;
     private UsageReport report = UsageReport.none();
 
     /**
@@ -68,7 +68,7 @@ public final class UsageView {
         this.ui = Objects.requireNonNull(ui, "ui");
         this.clipboard = Objects.requireNonNull(clipboard, "clipboard");
         this.card = new UsageCard(motion, new CardActions());
-        this.hover = new HoverCard(button, card, this::render);
+        this.popup = new ClickCard(button, card, this::render);
     }
 
     /** 읽기를 시작한다. 해제하면 멈춘다. */
@@ -88,7 +88,7 @@ public final class UsageView {
         button.setIcon(new ChromeIcon(
                 ChromeIcon.Shape.USAGE, ICON, report.level(clock.instant()).map(LevelTone::of)));
         card.show(text.of(report, clock.instant()));
-        hover.place();
+        popup.place();
     }
 
     private final class CardActions implements UsageCard.Actions {
@@ -99,7 +99,7 @@ public final class UsageView {
 
         @Override
         public void connect() {
-            hover.hide();
+            popup.hide();
             usage.setups()
                     .whenComplete((setups, failure) -> ui.execute(() -> UsageSetupPanel.open(
                             button, Optional.ofNullable(setups).orElse(List.<UsageSetup>of()), clipboard)));

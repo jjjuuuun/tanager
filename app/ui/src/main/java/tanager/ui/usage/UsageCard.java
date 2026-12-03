@@ -27,7 +27,7 @@ import tanager.ui.theme.Themed;
 import tanager.ui.toolkit.ToolkitIcon;
 
 /**
- * 사용률 아이콘에 마우스를 올리면 뜨는 막대(FR-TK-11, #326): 제목 · 연결 방법 · ↻ / 줄마다 이름 · 막대 · % · 초기화 / 어디 · 언제 기준. 값이 없으면 막대
+ * 사용률 아이콘을 누르면 뜨는 막대(FR-TK-11, #326): 제목 · 연결 방법 · ↻ / 줄마다 이름 · 막대 · % · 초기화 / 어디 · 언제 기준. 값이 없으면 막대
  * 대신 안내다. 포커스를 받지 않는다 — 키보드는 터미널에 남는다. EDT 에서만 만진다.
  */
 final class UsageCard extends JPanel {
