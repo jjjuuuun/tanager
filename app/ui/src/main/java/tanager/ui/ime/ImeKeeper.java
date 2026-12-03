@@ -24,6 +24,8 @@ import javax.swing.SwingUtilities;
  * 있다고 한글인 것도 아니라(영어여도 켜져 있을 수 있다) 친 글자로 가른다. 영어로 쳤거나 한/영 키만 눌러 알 수 없으면 건드리지 않는다. 나가기 직전에 IME 를
  * 읽지 않는 것은 그때 이미 꺼졌을 수 있어서다. 키보드 언어가 바뀌었거나 다른 Tanager 창(대화 상자)으로 돌아오면 그대로 둔다.
  *
+ * <p>한/영 키가 아닌 방법(Shift+Space 자판, 작업 표시줄의 가/A)으로 바꾸고 글자를 치지 않은 채 나가면 알지 못한다.
+ *
  * <p>IME 상태를 알 수 없는 OS 에서는 아무것도 하지 않는다. EDT 에서만 쓴다.
  */
 public final class ImeKeeper {
@@ -93,7 +95,8 @@ public final class ImeKeeper {
             if ((key.getModifiersEx() & SHORTCUT) == 0) {
                 letter(key.getKeyChar());
             }
-        } else if (togglesHangul(key.getKeyCode())) {
+        } else if (key.getKeyCode() == KeyEvent.VK_UNDEFINED) {
+            // 한/영 키다 — JDK 는 Windows 의 VK_HANGUL 을 모르는 키로 넘긴다. 다른 모르는 키여도 잊는 쪽이 안전하다
             hangul = Optional.empty();
         }
     }
@@ -115,15 +118,6 @@ public final class ImeKeeper {
             case LATIN -> hangul = Optional.empty();
             default -> {}
         }
-    }
-
-    // 자판에 따라 오른쪽 Alt 가 한/영이다
-    private static boolean togglesHangul(int keyCode) {
-        return switch (keyCode) {
-            case KeyEvent.VK_KANA, KeyEvent.VK_INPUT_METHOD_ON_OFF, KeyEvent.VK_MODECHANGE, KeyEvent.VK_ALT_GRAPH ->
-                true;
-            default -> false;
-        };
     }
 
     private void restore() {
@@ -151,7 +145,7 @@ public final class ImeKeeper {
         }
     }
 
-    private record AwtFocused(InputContext id, String locale, boolean open) implements Focused {
+    record AwtFocused(InputContext id, String locale, boolean open) implements Focused {
         // setCompositionEnabled 는 IME 를 켜기만 한다. 이것은 켠 뒤 변환 모드를 한글 · 반각으로 정한다(JDK WInputMethod).
         // 다시 null 로 풀지 않는다 — JDK 가 처음 만든 때의 모드로 되돌린다
         @Override

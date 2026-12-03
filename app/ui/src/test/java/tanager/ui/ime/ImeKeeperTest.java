@@ -7,8 +7,11 @@ import java.awt.event.FocusEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.awt.im.InputContext;
 import java.text.AttributedString;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
 import javax.swing.JPanel;
@@ -17,6 +20,12 @@ import org.junit.jupiter.api.Test;
 
 /** 다른 프로그램에 다녀와도 한글 입력을 지킨다(#323 · #365). 실제 IME 는 쓰지 않는다. */
 class ImeKeeperTest {
+    /** 한국어 자판의 한/영 키. JDK 는 Windows 의 VK_HANGUL(0x15)을 모르는 키로 넘긴다(awt_Component.cpp). */
+    private static final int HANGUL_KEY = KeyEvent.VK_UNDEFINED;
+
+    /** 한자 키. JDK 는 Windows 의 VK_HANJA(0x19)를 이 값으로 넘긴다. */
+    private static final int HANJA_KEY = KeyEvent.VK_INPUT_METHOD_ON_OFF;
+
     private final Component terminal = new JPanel();
     private final Queue<Runnable> later = new ArrayDeque<>();
     private final FakeIme main = new FakeIme("ko_KR", true);
@@ -141,7 +150,7 @@ class ImeKeeperTest {
     }
 
     @Test
-    @DisplayName("한글 뒤의 공백 · 숫자 · Enter · 단축키 · 조합이 비는 이벤트는 한글로 친 것을 잊게 하지 않는다")
+    @DisplayName("한글 뒤의 공백 · 숫자 · Enter · 한자 키 · 단축키 · 조합이 비는 이벤트는 한글로 친 것을 잊게 하지 않는다")
     void neutralKeysKeepHangul() {
         // given
         compose("가");
@@ -152,6 +161,7 @@ class ImeKeeperTest {
         typed('v', InputEvent.ALT_DOWN_MASK);
         typed('\u0003', InputEvent.CTRL_DOWN_MASK);
         press(KeyEvent.VK_ENTER);
+        press(HANJA_KEY);
 
         // when
         capture();
@@ -175,14 +185,15 @@ class ImeKeeperTest {
     }
 
     @Test
-    @DisplayName("영어로 치다 나갔으면 IME 를 건드리지 않는다 — 켜면 전각이 될 수 있다")
+    @DisplayName("영어로 치다 나갔으면 잇따라 캡처해도 IME 를 건드리지 않는다 — 켜면 전각이 될 수 있다")
     void leavesEnglishAlone() {
         // given
         compose("가");
-        press(KeyEvent.VK_KANA);
+        press(HANGUL_KEY);
         typed('a', 0);
 
         // when
+        capture();
         capture();
 
         // then
@@ -209,7 +220,7 @@ class ImeKeeperTest {
     void unknownAfterToggleKey() {
         // given
         compose("가");
-        press(KeyEvent.VK_KANA);
+        press(HANGUL_KEY);
 
         // when
         capture();
@@ -338,5 +349,33 @@ class ImeKeeperTest {
 
         // then
         assertThat(main.changes).isZero();
+    }
+
+    /** 받은 호출만 적는다. */
+    private static final class RecordingContext extends InputContext {
+        private final List<String> calls = new ArrayList<>();
+
+        @Override
+        public void setCharacterSubsets(Character.Subset[] subsets) {
+            calls.add("subsets " + List.of(subsets));
+        }
+
+        @Override
+        public void setCompositionEnabled(boolean enable) {
+            calls.add("composition " + enable);
+        }
+    }
+
+    @Test
+    @DisplayName("한글로 되돌릴 때 IME 를 켜기만 하지 않고 한글 · 반각 모드를 정한다 — 켜기만 하면 전각이 될 수 있다(#365)")
+    void setsHalfwidthHangul() {
+        // given
+        RecordingContext context = new RecordingContext();
+
+        // when
+        new ImeKeeper.AwtFocused(context, "ko_KR", false).hangul();
+
+        // then
+        assertThat(context.calls).containsExactly("subsets [HANGUL_SYLLABLES]");
     }
 }
