@@ -5,13 +5,13 @@
 **English** | [한국어](README.ko.md)
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/jjjuuuun/tanager/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.1-blue)](https://github.com/jjjuuuun/tanager/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1**, **cmd** and **Git Bash** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
 
 > [!NOTE]
-> **Latest release: v1.2.0.** Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
+> **Latest release: v1.2.1**, which keeps your Korean/English input state after a screen capture. New in 1.2.0: Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
 
 ## Why Tanager?
 
