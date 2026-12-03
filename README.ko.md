@@ -5,13 +5,13 @@
 [English](README.md) | **한국어**
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.2.0-blue)](https://github.com/jjjuuuun/tanager/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.1-blue)](https://github.com/jjjuuuun/tanager/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Windows 용 데스크톱 터미널 관리 프로그램입니다. **WSL**, **Windows PowerShell 5.1**, **cmd**, **Git Bash** 터미널을 tmux 처럼 한 창에서 나눠 쓰고, 지금까지 작업한 모든 경로를 **폴더 트리**로 남겨 둡니다. 컴퓨터를 다시 켜도 어디서 무엇을 하고 있었는지 바로 알 수 있습니다.
 
 > [!NOTE]
-> **최신 릴리스: v1.2.0.** Git Bash 를 쓸 수 있고 셸마다 실행 파일을 고를 수 있습니다. Claude Code 가 다른 터미널에서처럼 키를 받으며, **기본 키 일부가 <kbd>Ctrl</kbd>+<kbd>Alt</kbd> 조합으로 바뀌었습니다**([키 바인딩](#키-바인딩)). 대화가 폴더 바로 아래에 놓이고, Tanager 창에서 실행 중이면 초록 점이 붙습니다. 레일에 **산출물** · **Claude 데이터** 화면과 Claude Code 사용률 아이콘이 생겼습니다. [로드맵](#로드맵)을 보세요.
+> **최신 릴리스: v1.2.1.** 화면 캡처 뒤에도 한/영 상태를 지킵니다. 1.2.0 에서 바뀐 것: Git Bash 를 쓸 수 있고 셸마다 실행 파일을 고를 수 있습니다. Claude Code 가 다른 터미널에서처럼 키를 받으며, **기본 키 일부가 <kbd>Ctrl</kbd>+<kbd>Alt</kbd> 조합으로 바뀌었습니다**([키 바인딩](#키-바인딩)). 대화가 폴더 바로 아래에 놓이고, Tanager 창에서 실행 중이면 초록 점이 붙습니다. 레일에 **산출물** · **Claude 데이터** 화면과 Claude Code 사용률 아이콘이 생겼습니다. [로드맵](#로드맵)을 보세요.
 
 ## 왜 만들었나
 
