@@ -50,7 +50,7 @@ public final class UsageView {
             ZoneId zone,
             Executor ui,
             Consumer<String> clipboard) {
-        this(usage, button, motion, clock, new UsageText(Messages.of(locale), locale, zone), ui, clipboard);
+        this(usage, button, motion, clock, new UsageText(Messages.of(locale), zone), ui, clipboard);
     }
 
     UsageView(

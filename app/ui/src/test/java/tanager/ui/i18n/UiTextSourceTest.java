@@ -43,6 +43,20 @@ class UiTextSourceTest {
     }
 
     @Test
+    @DisplayName("요일 · 달 이름을 JDK 로케일 자료에서 얻지 않는다 — 설치본에는 jdk.localedata 가 없어 영어로 나온다(#366)")
+    void noJdkDateNames() throws IOException {
+        List<Path> offenders = new ArrayList<>();
+        try (Stream<Path> files = Files.walk(SOURCES)) {
+            for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
+                if (Files.readString(file, StandardCharsets.UTF_8).contains("java.time.format.TextStyle")) {
+                    offenders.add(SOURCES.relativize(file));
+                }
+            }
+        }
+        assertThat(offenders).isEmpty();
+    }
+
+    @Test
     @DisplayName("검사가 실제로 소스를 읽는다(경로가 틀려 0건으로 통과하지 않게)")
     void scansSources() throws IOException {
         try (Stream<Path> files = Files.walk(SOURCES)) {

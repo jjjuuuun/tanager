@@ -79,7 +79,7 @@ class UsageCardTest {
                 button,
                 () -> new Motion(java.time.Duration.ZERO, false),
                 () -> NOW,
-                new UsageText(Messages.of(Locale.KOREAN), Locale.KOREAN, ZoneId.of("UTC")),
+                new UsageText(Messages.of(Locale.KOREAN), ZoneId.of("UTC")),
                 edt::add,
                 text -> {});
     }

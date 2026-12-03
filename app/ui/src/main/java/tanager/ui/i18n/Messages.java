@@ -1,6 +1,7 @@
 package tanager.ui.i18n;
 
 import java.text.MessageFormat;
+import java.time.DayOfWeek;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Objects;
@@ -35,5 +36,19 @@ public final class Messages {
         Objects.requireNonNull(msg, "msg");
         Object[] strings = Arrays.stream(args).map(String::valueOf).toArray();
         return new MessageFormat(bundle.getString(msg.key()), Locale.ROOT).format(strings);
+    }
+
+    /** 짧은 요일("목" · "Thu"). JDK 의 이름을 쓰지 않는다 — 설치본 런타임에 jdk.localedata 가 없어 한국어가 영어로 나온다(#366). */
+    public String weekday(DayOfWeek day) {
+        return text(
+                switch (day) {
+                    case MONDAY -> Msg.WEEKDAY_MONDAY;
+                    case TUESDAY -> Msg.WEEKDAY_TUESDAY;
+                    case WEDNESDAY -> Msg.WEEKDAY_WEDNESDAY;
+                    case THURSDAY -> Msg.WEEKDAY_THURSDAY;
+                    case FRIDAY -> Msg.WEEKDAY_FRIDAY;
+                    case SATURDAY -> Msg.WEEKDAY_SATURDAY;
+                    case SUNDAY -> Msg.WEEKDAY_SUNDAY;
+                });
     }
 }

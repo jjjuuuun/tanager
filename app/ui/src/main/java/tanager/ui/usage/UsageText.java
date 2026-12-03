@@ -5,10 +5,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.in.UsageReport;
@@ -25,7 +23,6 @@ final class UsageText {
     private static final Duration DAY = Duration.ofDays(1);
 
     private final Messages messages;
-    private final Locale weekdays;
     private final ZoneId zone;
 
     /**
@@ -41,9 +38,8 @@ final class UsageText {
     /** 보일 줄들과 "어디 · 언제 기준". */
     record Shown(List<Row> rows, String basis) {}
 
-    UsageText(Messages messages, Locale locale, ZoneId zone) {
+    UsageText(Messages messages, ZoneId zone) {
         this.messages = Objects.requireNonNull(messages, "messages");
-        this.weekdays = "ko".equals(locale.getLanguage()) ? Locale.KOREAN : Locale.ENGLISH;
         this.zone = Objects.requireNonNull(zone, "zone");
     }
 
@@ -81,10 +77,7 @@ final class UsageText {
         Duration left = Duration.between(now, at);
         if (left.compareTo(DAY) >= 0) {
             ZonedDateTime local = at.atZone(zone);
-            return messages.text(
-                    Msg.USAGE_RESET_AT,
-                    local.getDayOfWeek().getDisplayName(TextStyle.SHORT, weekdays),
-                    local.format(TIME));
+            return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
         }
         long minutes = Math.max(1, left.toMinutes());
         return minutes < 60

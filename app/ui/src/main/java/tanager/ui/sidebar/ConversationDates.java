@@ -5,9 +5,9 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.TextStyle;
 import java.util.Locale;
 import java.util.Objects;
+import tanager.ui.i18n.Messages;
 
 /**
  * 대화 줄의 절대 날짜(시안 B, ADR-0006 개정 #203). 그 지역 날짜로 오늘은 {@code HH:mm}, 올해는 {@code MM.dd}, 다른 해는 {@code
@@ -34,14 +34,12 @@ final class ConversationDates {
         return local.format(local.getYear() == today.getYear() ? THIS_YEAR : OTHER_YEAR);
     }
 
-    /** 툴팁의 시각. 요일은 {@code locale} 이 한국어면 한국어, 그 밖은 영어 — 화면 번들과 같은 규칙이다. */
+    /** 툴팁의 시각. 요일은 {@code locale} 의 화면 번들에서 온다. */
     static String full(Instant at, ZoneId zone, Locale locale) {
         Objects.requireNonNull(at, "at");
         Objects.requireNonNull(zone, "zone");
         Objects.requireNonNull(locale, "locale");
         ZonedDateTime local = at.atZone(zone);
-        Locale weekday = "ko".equals(locale.getLanguage()) ? Locale.KOREAN : Locale.ENGLISH;
-        return local.format(DAY) + " (" + local.getDayOfWeek().getDisplayName(TextStyle.SHORT, weekday) + ") "
-                + local.format(TIME);
+        return local.format(DAY) + " (" + Messages.of(locale).weekday(local.getDayOfWeek()) + ") " + local.format(TIME);
     }
 }

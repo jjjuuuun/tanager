@@ -23,8 +23,8 @@ class UsageTextTest {
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     // 2026-12-02(수) 12:00 KST
     private static final Instant NOW = Instant.parse("2026-12-02T03:00:00Z");
-    private static final UsageText KO = new UsageText(Messages.of(Locale.KOREAN), Locale.KOREAN, SEOUL);
-    private static final UsageText EN = new UsageText(Messages.of(Locale.ENGLISH), Locale.ENGLISH, SEOUL);
+    private static final UsageText KO = new UsageText(Messages.of(Locale.KOREAN), SEOUL);
+    private static final UsageText EN = new UsageText(Messages.of(Locale.ENGLISH), SEOUL);
 
     private static UsageLimit limit(UsageLimit.Window window, double ratio, Duration reset) {
         return new UsageLimit(window, ratio, Optional.of(NOW.plus(reset)));
