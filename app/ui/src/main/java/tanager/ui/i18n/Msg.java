@@ -470,8 +470,6 @@ public enum Msg {
     USAGE_UNKNOWN("usage.unknown"),
     USAGE_RESET_PASSED("usage.resetPassed"),
     USAGE_RESET_AT("usage.resetAt"),
-    USAGE_RESET_HOURS("usage.resetHours"),
-    USAGE_RESET_MINUTES("usage.resetMinutes"),
     USAGE_AGE_NOW("usage.ageNow"),
     USAGE_AGE_MINUTES("usage.ageMinutes"),
     USAGE_AGE_HOURS("usage.ageHours"),

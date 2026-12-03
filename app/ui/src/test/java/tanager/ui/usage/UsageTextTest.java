@@ -36,7 +36,7 @@ class UsageTextTest {
     }
 
     @Test
-    @DisplayName("줄마다 이름 · % · 초기화(하루 안이면 남은 시간, 그 뒤는 요일 · 시각)와 단계, 아래에 환경 · 기준 시각")
+    @DisplayName("줄마다 이름 · % · 초기화(요일 · 시각)와 단계, 아래에 환경 · 기준 시각")
     void rows() {
         // given
         UsageReport report = report(
@@ -52,11 +52,31 @@ class UsageTextTest {
         // then
         assertThat(ko.rows())
                 .containsExactly(
-                        new UsageText.Row("5시간", 0.10, "10%", "3시간 5분 뒤 초기화", Optional.of(UsageLevel.LOW)),
+                        new UsageText.Row("5시간", 0.10, "10%", "수 15:05 초기화", Optional.of(UsageLevel.LOW)),
                         new UsageText.Row("주간", 0.76, "76%", "금 18:00 초기화", Optional.of(UsageLevel.HIGH)));
         assertThat(ko.basis()).isEqualTo("WSL · Ubuntu · 3분 전 기준");
+        assertThat(en.rows().getFirst().reset()).isEqualTo("resets Wed 15:05");
         assertThat(en.rows().getLast().reset()).isEqualTo("resets Fri 18:00");
         assertThat(en.basis()).isEqualTo("WSL · Ubuntu · as of 3 min ago");
+    }
+
+    @Test
+    @DisplayName("초기화까지 한 시간이 안 남아도 남은 시간이 아니라 같은 형식이다(#366)")
+    void resetWithinAnHour() {
+        // given
+        UsageReport report = report(
+                new ShellEnvironment.Windows(),
+                Duration.ZERO,
+                limit(UsageLimit.Window.FIVE_HOUR, 0.10, Duration.ofSeconds(30)),
+                limit(UsageLimit.Window.SEVEN_DAY, 0.10, Duration.ofMinutes(59)));
+
+        // when · then
+        assertThat(KO.of(report, NOW).orElseThrow().rows())
+                .extracting(UsageText.Row::reset)
+                .containsExactly("수 12:00 초기화", "수 12:59 초기화");
+        assertThat(EN.of(report, NOW).orElseThrow().rows())
+                .extracting(UsageText.Row::reset)
+                .containsExactly("resets Wed 12:00", "resets Wed 12:59");
     }
 
     @Test
