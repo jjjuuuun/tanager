@@ -22,6 +22,12 @@ class UiTextSourceTest {
     private static final Path SOURCES = Path.of("src/main/java");
     private static final Pattern LITERAL = Pattern.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"");
     private static final Pattern HANGUL = Pattern.compile("[\\uAC00-\\uD7A3\\u3131-\\u318E]");
+    private static final Pattern JDK_DATE_NAMES = Pattern.compile("java\\.time\\.format\\.(?:TextStyle|FormatStyle)"
+            + "|java\\.text\\.(?:SimpleDateFormat|DateFormat)|\\bofLocalized|\\bappendLocalized");
+    private static final Pattern DATE_PATTERN = Pattern.compile("\\b(?:ofPattern|appendPattern)\\(\\s*\"([^\"]*)\"");
+    /** 요일(E · eee · ccc) · 글자 달(MMM · LLL) · 오전오후(a · B). */
+    private static final Pattern NAME_LETTERS = Pattern.compile("E|eee|ccc|MMM|LLL|a|B");
+
     private static final List<String> ALLOWED = List.of("LOG.log(", "Exception(", "Result.err(", "HANGUL_SAMPLE");
 
     @Test
@@ -48,12 +54,47 @@ class UiTextSourceTest {
         List<Path> offenders = new ArrayList<>();
         try (Stream<Path> files = Files.walk(SOURCES)) {
             for (Path file : files.filter(p -> p.toString().endsWith(".java")).toList()) {
-                if (Files.readString(file, StandardCharsets.UTF_8).contains("java.time.format.TextStyle")) {
+                if (usesJdkDateNames(withoutComments(Files.readString(file, StandardCharsets.UTF_8)))) {
                     offenders.add(SOURCES.relativize(file));
                 }
             }
         }
         assertThat(offenders).isEmpty();
+    }
+
+    @Test
+    @DisplayName("글자 요일 · 달 · 오전오후와 현지화 형식을 잡고, 숫자 형식과 따옴표 안의 글자는 두고 본다")
+    void recognizesJdkDateNames() {
+        for (String code : List.of(
+                "import java.time.format.TextStyle;",
+                "import java.text.SimpleDateFormat;",
+                "java.text.DateFormat.getDateInstance()",
+                "DateTimeFormatter.ofLocalizedDate(style)",
+                "new DateTimeFormatterBuilder().appendLocalized(date, time)",
+                "ofPattern(\"MM.dd (E)\")",
+                "ofPattern(\n  \"EEEE\", locale)",
+                "ofPattern(\"d MMM\")",
+                "ofPattern(\"LLLL\")",
+                "ofPattern(\"ccc\")",
+                "appendPattern(\"a h:mm\")")) {
+            assertThat(usesJdkDateNames(code)).as(code).isTrue();
+        }
+        for (String code : List.of(
+                "import com.jediterm.terminal.TextStyle;",
+                "ofPattern(\"yyyy-MM-dd HH:mm:ss.SSS\")",
+                "ofPattern(\"yyyyMMdd'Ea'HHmmss'Z'\")",
+                "label(\"MMM a E\")")) {
+            assertThat(usesJdkDateNames(code)).as(code).isFalse();
+        }
+    }
+
+    private static boolean usesJdkDateNames(String code) {
+        return JDK_DATE_NAMES.matcher(code).find()
+                || DATE_PATTERN
+                        .matcher(code)
+                        .results()
+                        .map(found -> found.group(1).replaceAll("'[^']*'", ""))
+                        .anyMatch(pattern -> NAME_LETTERS.matcher(pattern).find());
     }
 
     @Test

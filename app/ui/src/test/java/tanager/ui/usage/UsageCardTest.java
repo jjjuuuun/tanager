@@ -12,6 +12,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Consumer;
 import javax.swing.JButton;
+import javax.swing.JPanel;
+import javax.swing.JRootPane;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
 import org.junit.jupiter.api.AfterEach;
@@ -178,6 +180,27 @@ class UsageCardTest {
         // then
         assertThat(usage.setupsAsked).isEqualTo(1);
         assertThat(edt).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("연결 방법을 누르면 열린 카드가 닫힌다 — 카드가 연결 방법 창 뒤에 남지 않게")
+    void connectClosesCard() {
+        // given 창 없이 화면에 있는 것으로 만든다
+        ChromeButton button = button();
+        UsageView view = view(button);
+        JRootPane root = new JRootPane();
+        root.getContentPane().add(button);
+        JPanel window = new JPanel();
+        window.add(root);
+        window.addNotify();
+        button.doClick();
+        assertThat(view.card().getParent()).isSameAs(root.getLayeredPane());
+
+        // when
+        view.card().connectButton().doClick();
+
+        // then
+        assertThat(view.card().getParent()).isNull();
     }
 
     @Test
