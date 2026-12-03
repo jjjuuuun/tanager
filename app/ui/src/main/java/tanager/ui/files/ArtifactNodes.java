@@ -34,7 +34,7 @@ final class ArtifactNodes {
         for (ArtifactPart part : report.parts()) {
             switch (part) {
                 case ArtifactPart.Files(ConversationFiles found) -> {
-                    conversations.add(conversation(report.folder(), found, titles, now, zone));
+                    conversations.add(conversation(report.scope().folder(), found, titles, now, zone));
                     files += found.files().size() + found.omitted();
                 }
                 case ArtifactPart.Temporary(ConversationId id, ArtifactPart.TemporaryKind kind, StoredItem item) ->

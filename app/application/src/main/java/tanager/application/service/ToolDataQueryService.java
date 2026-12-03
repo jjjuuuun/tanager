@@ -12,10 +12,9 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.Consumer;
 import tanager.application.port.in.QueryToolDataUseCase;
 import tanager.application.port.in.ToolDataReport;
-import tanager.application.port.in.ToolDataReport.Entry;
+import tanager.application.port.in.ToolDataReport.Progress;
 import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.ProviderQuery;
-import tanager.application.port.out.ScanSink;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolDataSource;
 import tanager.application.port.out.ToolkitConfig;
@@ -24,9 +23,10 @@ import tanager.application.state.AppState;
 import tanager.application.state.StateActor;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ToolDataPart;
 
-/** 환경마다 공급자를 불러 AI 도구 데이터의 크기를 모은다(FR-TK-13, #330). 결과는 저장하지 않는다. */
+/** 고른 폴더의 환경에서 공급자들을 차례로 불러 AI 도구 데이터의 크기를 모은다(FR-TK-13, #330 · #353). 결과는 저장하지 않는다. */
 public final class ToolDataQueryService implements QueryToolDataUseCase {
     private static final System.Logger LOG = System.getLogger(ToolDataQueryService.class.getName());
     private static final Duration REPORT_GAP = Duration.ofMillis(250);
@@ -55,12 +55,24 @@ public final class ToolDataQueryService implements QueryToolDataUseCase {
     }
 
     @Override
-    public Subscription query(Consumer<ToolDataReport> listener) {
+    public Subscription query(ConversationScope scope, Consumer<ToolDataReport> listener) {
+        Objects.requireNonNull(scope, "scope");
         Objects.requireNonNull(listener, "listener");
-        ScanRun<Entry> run = new ScanRun<>(
-                clock, REPORT_GAP, ui, (entries, complete) -> listener.accept(new ToolDataReport(entries, complete)));
+        AppState current = state.snapshot();
+        boolean readable = BackgroundChecks.readable(current, scope.folder().env());
+        Progress last = readable ? Progress.COMPLETE : Progress.ASLEEP;
+        ScanRun<ToolDataPart> run = new ScanRun<>(
+                clock,
+                REPORT_GAP,
+                ui,
+                (parts, complete) ->
+                        listener.accept(new ToolDataReport(scope, parts, complete ? last : Progress.READING)));
+        if (!readable) {
+            run.complete();
+            return run;
+        }
         try {
-            io.execute(() -> read(run));
+            io.execute(() -> read(current, scope, run));
         } catch (RejectedExecutionException e) {
             // 종료 중
             run.complete();
@@ -73,45 +85,30 @@ public final class ToolDataQueryService implements QueryToolDataUseCase {
         return hostFiles.hostPath(Objects.requireNonNull(path, "path"));
     }
 
-    private void read(ScanRun<Entry> run) {
-        AppState current = state.snapshot();
+    private void read(AppState current, ConversationScope scope, ScanRun<ToolDataPart> run) {
         ToolkitConfig toolkit =
                 current.settings().map(settings -> settings.toolkit()).orElse(ToolkitConfig.defaults());
-        for (ShellEnvironment env : BackgroundChecks.readable(current)) {
-            for (ToolDataSource source : sources) {
-                if (run.cancelled()) {
-                    return;
-                }
-                if (ProviderQueries.chosen(toolkit, source.id()) && source.supports(env)) {
-                    read(source, env, toolkit, run);
-                }
+        ShellEnvironment env = scope.folder().env();
+        for (ToolDataSource source : sources) {
+            if (run.cancelled()) {
+                return;
+            }
+            if (!ProviderQueries.chosen(toolkit, source.id()) || !source.supports(env)) {
+                continue;
+            }
+            try {
+                Optional<ProviderQuery> query =
+                        ProviderQueries.of(hostFiles, toolkit, source.id(), env, source.variables());
+                query.ifPresent(q -> source.scan(q, scope, run));
+            } catch (RuntimeException e) {
+                // 예외 메시지는 남기지 않는다 — 읽던 내용이 들어 있을 수 있다
+                LOG.log(
+                        Level.ERROR,
+                        "데이터 공급자 {0} 가 예외를 던졌다(SPI 위반): {1}",
+                        source.id().value(),
+                        e.getClass().getName());
             }
         }
         run.complete();
-    }
-
-    private void read(ToolDataSource source, ShellEnvironment env, ToolkitConfig toolkit, ScanRun<Entry> run) {
-        try {
-            Optional<ProviderQuery> query =
-                    ProviderQueries.of(hostFiles, toolkit, source.id(), env, source.variables());
-            query.ifPresent(q -> source.scan(q, new ScanSink<>() {
-                @Override
-                public void found(ToolDataPart part) {
-                    run.found(new Entry(env, part));
-                }
-
-                @Override
-                public boolean cancelled() {
-                    return run.cancelled();
-                }
-            }));
-        } catch (RuntimeException e) {
-            // 예외 메시지는 남기지 않는다 — 읽던 내용이 들어 있을 수 있다
-            LOG.log(
-                    Level.ERROR,
-                    "데이터 공급자 {0} 가 예외를 던졌다(SPI 위반): {1}",
-                    source.id().value(),
-                    e.getClass().getName());
-        }
     }
 }

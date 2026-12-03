@@ -14,6 +14,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ConversationFiles;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.TouchedFile;
@@ -31,7 +32,11 @@ class ArtifactNodesTest {
     }
 
     private static List<FileNode> nodes(ArtifactPart... parts) {
-        return ArtifactNodes.of(new ArtifactReport(WORK, List.of(parts), true), ConversationTitles.NONE, NOW, UTC);
+        return ArtifactNodes.of(
+                new ArtifactReport(ConversationScope.of(WORK), List.of(parts), true),
+                ConversationTitles.NONE,
+                NOW,
+                UTC);
     }
 
     @Test
@@ -106,7 +111,8 @@ class ArtifactNodesTest {
                         new StoredItem(path("/tmp/t"), 1, 1, false, Optional.empty())));
 
         // when
-        List<FileNode> groups = ArtifactNodes.of(new ArtifactReport(WORK, parts, true), titles, NOW, UTC);
+        List<FileNode> groups =
+                ArtifactNodes.of(new ArtifactReport(ConversationScope.of(WORK), parts, true), titles, NOW, UTC);
 
         // then
         FileNode conversation = groups.getFirst().children().getFirst();

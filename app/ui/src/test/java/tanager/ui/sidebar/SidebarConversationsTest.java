@@ -41,6 +41,7 @@ import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.i18n.Msg;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
@@ -436,13 +437,13 @@ class SidebarConversationsTest {
     }
 
     @Test
-    @DisplayName("대화를 고르면 도구함 대상은 그 대화의 폴더다")
-    void selectingConversationTargetsFolder() {
+    @DisplayName("대화를 고르면 그 폴더와 대화 ID 를 알린다(#353)")
+    void selectingConversationTellsFolderAndId() {
         // given
         history.set(claudeHistory());
         talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기"))));
         SidebarPanel panel = panel();
-        List<WorkspacePath> targets = new ArrayList<>();
+        List<ConversationScope> targets = new ArrayList<>();
 
         // when
         onEdt(() -> {
@@ -453,7 +454,7 @@ class SidebarConversationsTest {
         });
 
         // then
-        assertThat(targets).containsExactly(A);
+        assertThat(targets).containsExactly(new ConversationScope(A, Optional.of(new ConversationId("c1"))));
     }
 
     @Test

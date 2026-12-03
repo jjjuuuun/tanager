@@ -2,33 +2,37 @@ package tanager.adapter.toolkit.claude;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.BooleanSupplier;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.ScanSink;
 import tanager.application.port.out.ToolDataSource;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
 import tanager.domain.toolkit.ToolDataPart.Kind;
 
 /**
- * Claude Code 사용자 폴더({@code ~/.claude})에 쌓인 데이터의 크기(FR-TK-13, #330): 대화 기록 · 되감기 스냅샷({@code file-history/}) · 내부 파일.
- * 파일을 여는 것은 프로젝트 폴더를 알려는 대화 기록의 앞부분(cwd)뿐이다 — {@code sessions/} 의 {@code .key} 를 비롯해 나머지는 이름과 크기만 본다.
+ * 한 폴더에서 시작한 대화(또는 그중 하나)가 Claude Code 사용자 폴더({@code ~/.claude})에 남긴 데이터의 크기(FR-TK-13, #330 · #353): 대화 기록 · 되감기
+ * 스냅샷({@code file-history/<대화 ID>}) · 세션 환경({@code session-env/<대화 ID>}). 어느 폴더와도 이을 수 없는 것({@link ToolDataPart.Internal} · {@link ToolDataPart.Orphan})은 대상과 상관없이 준다. 파일을 여는 것은 대화를 시작한
+ * 폴더를 확인하려는 그 폴더 기록의 앞부분뿐이고 나머지는 이름과 크기만 본다 — {@code sessions/} 의 {@code .key} 도 열지 않는다.
  */
 public final class ClaudeDataSource implements ToolDataSource {
-    /** 내부 파일 폴더(2026-12-02 실제 폴더로 확인). 없으면 건너뛴다. */
-    private static final List<String> INTERNAL = List.of("shell-snapshots", "session-env", "paste-cache", "sessions");
-    // cwd 를 찾으려고 열 기록 수 — 앞부분에 cwd 가 없는 기록이 있을 수 있다
-    private static final int CWD_TRIES = 3;
+    /** 대화와 이을 수 없는 내부 폴더(2026-12-02 실제 폴더로 확인). 없으면 건너뛴다. */
+    private static final List<String> INTERNAL = List.of("shell-snapshots", "paste-cache", "sessions");
+    /** 대화 ID 폴더가 모이는 곳(2026-12-03 실제 폴더의 이름으로 확인). */
+    private static final Map<Kind, String> BY_CONVERSATION = Collections.unmodifiableMap(
+            new EnumMap<>(Map.of(Kind.REWIND, "file-history", Kind.SESSION_ENV, "session-env")));
 
     private final FileOpener opener;
 
@@ -58,50 +62,59 @@ public final class ClaudeDataSource implements ToolDataSource {
     }
 
     @Override
-    public void scan(ProviderQuery query, ScanSink<ToolDataPart> sink) {
+    public void scan(ProviderQuery query, ConversationScope scope, ScanSink<ToolDataPart> sink) {
         ClaudeLocations locations = ClaudeFiles.locations(query);
-        Map<ConversationId, Optional<WorkspacePath>> projects = new HashMap<>();
-        if (locations.projectsDir().isPresent()) {
-            for (Location project : ClaudeFiles.children(locations.projectsDir().get(), Files::isDirectory)) {
+        List<ConversationId> conversations = new ArrayList<>();
+        for (Location project : ClaudeFiles.projects(locations, scope.folder())) {
+            for (ClaudeFiles.Transcript transcript : ClaudeFiles.transcripts(project)) {
                 if (sink.cancelled()) {
                     return;
                 }
-                project(query.env(), project, projects, sink);
+                if (scope.covers(transcript.id()) && startedIn(scope.folder(), transcript)) {
+                    conversations.add(transcript.id());
+                    conversation(project, transcript, sink);
+                }
             }
         }
         if (locations.userDir().isEmpty()) {
             return;
         }
         Location userDir = locations.userDir().get();
-        rewind(userDir, projects, sink);
+        BY_CONVERSATION.forEach((kind, name) -> {
+            for (ConversationId id : conversations) {
+                size(userDir.child(name).flatMap(dir -> dir.child(id.value())), sink)
+                        .ifPresent(item -> sink.found(new ToolDataPart.OfConversation(kind, id, item)));
+            }
+        });
+        shared(locations, userDir, sink);
+    }
+
+    private static void shared(ClaudeLocations locations, Location userDir, ScanSink<ToolDataPart> sink) {
+        ClaudeFiles.conversations(locations)
+                .ifPresent(known -> BY_CONVERSATION.forEach((kind, name) -> {
+                    List<Location> folders = userDir.child(name)
+                            .map(dir -> ClaudeFiles.children(dir, Files::isDirectory))
+                            .orElse(List.of());
+                    for (Location folder : folders) {
+                        if (!known.contains(folder.name())) {
+                            size(Optional.of(folder), sink)
+                                    .ifPresent(item -> sink.found(new ToolDataPart.Orphan(kind, folder.name(), item)));
+                        }
+                    }
+                }));
         for (String name : INTERNAL) {
-            userDir.child(name)
-                    .flatMap(dir -> size(dir, sink::cancelled))
-                    .ifPresent(item -> sink.found(
-                            new ToolDataPart(Kind.INTERNAL, name, Optional.empty(), Optional.empty(), item)));
+            size(userDir.child(name), sink).ifPresent(item -> sink.found(new ToolDataPart.Internal(name, item)));
         }
     }
 
-    private void project(
-            ShellEnvironment env,
-            Location project,
-            Map<ConversationId, Optional<WorkspacePath>> projects,
-            ScanSink<ToolDataPart> sink) {
-        List<ClaudeFiles.Transcript> transcripts = ClaudeFiles.transcripts(project);
-        Optional<WorkspacePath> folder = folder(env, transcripts);
-        for (ClaudeFiles.Transcript transcript : transcripts) {
-            if (sink.cancelled()) {
-                return;
-            }
-            projects.put(transcript.id(), folder);
-            size(transcript.file(), sink::cancelled)
-                    .map(file -> project.child(transcript.id().value())
-                            .flatMap(dir -> size(dir, sink::cancelled))
-                            .map(extra -> plus(file, extra))
-                            .orElse(file))
-                    .ifPresent(item -> sink.found(new ToolDataPart(
-                            Kind.CONVERSATION, project.name(), folder, Optional.of(transcript.id()), item)));
-        }
+    private static void conversation(Location project, ClaudeFiles.Transcript transcript, ScanSink<ToolDataPart> sink) {
+        FolderSize.of(transcript.file(), sink::cancelled)
+                .map(file -> project.child(transcript.id().value())
+                        .flatMap(dir -> FolderSize.of(dir, sink::cancelled))
+                        .map(extra -> plus(file, extra))
+                        .orElse(file))
+                .ifPresent(
+                        item -> sink.found(new ToolDataPart.OfConversation(Kind.CONVERSATION, transcript.id(), item)));
     }
 
     // 기록 파일의 시각 · 경로에 딸린 폴더(서브에이전트 기록 · 긴 도구 결과)의 크기를 더한다
@@ -114,46 +127,18 @@ public final class ClaudeDataSource implements ToolDataSource {
                 file.modified());
     }
 
-    // 대화를 시작한 폴더 — 폴더 이름은 되돌릴 수 없어 기록 앞부분의 cwd 로 안다(ADR-0020). 제목은 버린다
-    private Optional<WorkspacePath> folder(ShellEnvironment env, List<ClaudeFiles.Transcript> transcripts) {
-        for (ClaudeFiles.Transcript transcript : transcripts.subList(0, Math.min(CWD_TRIES, transcripts.size()))) {
-            try {
-                Optional<WorkspacePath> cwd = TranscriptHead.read(
-                                opener.open(transcript.file().host()))
-                        .cwd()
-                        .flatMap(raw -> WorkspacePath.of(env, raw).value());
-                if (cwd.isPresent()) {
-                    return cwd;
-                }
-            } catch (IOException e) {
-                // 못 읽는 기록 — 다음 것으로
-            }
-        }
-        return Optional.empty();
-    }
-
-    private static void rewind(
-            Location userDir, Map<ConversationId, Optional<WorkspacePath>> projects, ScanSink<ToolDataPart> sink) {
-        Optional<Location> history = userDir.child("file-history");
-        if (history.isEmpty()) {
-            return;
-        }
-        for (Location session : ClaudeFiles.children(history.get(), Files::isDirectory)) {
-            if (sink.cancelled()) {
-                return;
-            }
-            Optional<ConversationId> id = ConversationId.parse(session.name());
-            size(session, sink::cancelled)
-                    .ifPresent(item -> sink.found(new ToolDataPart(
-                            Kind.REWIND,
-                            session.name(),
-                            id.flatMap(known -> projects.getOrDefault(known, Optional.empty())),
-                            id,
-                            item)));
+    // 폴더 이름은 되돌릴 수 없어 기록 앞부분의 cwd 로 확인한다(ADR-0020). 제목은 버린다
+    private boolean startedIn(WorkspacePath folder, ClaudeFiles.Transcript transcript) {
+        try {
+            return ClaudeFiles.startedIn(
+                    folder,
+                    TranscriptHead.read(opener.open(transcript.file().host())).cwd());
+        } catch (IOException e) {
+            return false;
         }
     }
 
-    private static Optional<StoredItem> size(Location location, BooleanSupplier cancelled) {
-        return FolderSize.of(location, cancelled);
+    private static Optional<StoredItem> size(Optional<Location> location, ScanSink<ToolDataPart> sink) {
+        return sink.cancelled() ? Optional.empty() : location.flatMap(found -> FolderSize.of(found, sink::cancelled));
     }
 }

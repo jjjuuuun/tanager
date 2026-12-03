@@ -18,10 +18,12 @@ import tanager.application.state.FakeClock;
 import tanager.application.state.ManualExecutor;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
+import tanager.domain.history.ConversationId;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
@@ -30,6 +32,9 @@ import tanager.domain.toolkit.ToolDataPart;
 class ToolDataQueryServiceTest {
     private static final ShellEnvironment WIN = new ShellEnvironment.Windows();
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
+
+    private static final ConversationScope WIN_WORK = ConversationScope.of(path(WIN, "C:\\work"));
+    private static final ConversationScope UBUNTU_WORK = ConversationScope.of(path(UBUNTU, "/home/user/work"));
 
     private final ManualExecutor actorExecutor = new ManualExecutor();
     private final ManualExecutor io = new ManualExecutor();
@@ -64,7 +69,7 @@ class ToolDataQueryServiceTest {
         }
 
         @Override
-        public void scan(ProviderQuery query, ScanSink<ToolDataPart> sink) {
+        public void scan(ProviderQuery query, ConversationScope scope, ScanSink<ToolDataPart> sink) {
             if (broken) {
                 throw new IllegalStateException("synthetic");
             }
@@ -73,11 +78,9 @@ class ToolDataQueryServiceTest {
     }
 
     private static ToolDataPart part(WorkspacePath home) {
-        return new ToolDataPart(
-                ToolDataPart.Kind.INTERNAL,
-                "sessions",
-                Optional.empty(),
-                Optional.empty(),
+        return new ToolDataPart.OfConversation(
+                ToolDataPart.Kind.REWIND,
+                new ConversationId("c1"),
                 new StoredItem(home, 1, 1, false, Optional.empty()));
     }
 
@@ -89,10 +92,10 @@ class ToolDataQueryServiceTest {
     }
 
     @Test
-    @DisplayName("Windows 홈은 늘 재고 실행 중 세션이 없는 WSL 은 깨우지 않는다. 공급자 하나가 예외를 던져도 나머지를 재고 끝났다고 알린다")
-    void readsAwakeEnvironments() {
+    @DisplayName("고른 폴더의 환경만 잰다. 공급자 하나가 예외를 던져도 나머지를 재고 끝났다고 알린다")
+    void readsOnlyTheEnvironmentOfTheFolder() {
         // when
-        service().query(reports::add);
+        service().query(WIN_WORK, reports::add);
         io.runAll();
         ui.runAll();
 
@@ -100,14 +103,27 @@ class ToolDataQueryServiceTest {
         assertThat(hostFiles.homeRequests()).containsOnly(WIN);
         assertThat(reports.getLast())
                 .isEqualTo(new ToolDataReport(
-                        List.of(new ToolDataReport.Entry(WIN, part(path(WIN, "C:\\Users\\user")))), true));
+                        WIN_WORK, List.of(part(path(WIN, "C:\\Users\\user"))), ToolDataReport.Progress.COMPLETE));
+    }
+
+    @Test
+    @DisplayName("고른 폴더가 실행 중 세션이 없는 WSL 에 있으면 깨우지 않고, 재지 않았다고 알린다(#353)")
+    void leavesSleepingDistroAlone() {
+        // when
+        service().query(UBUNTU_WORK, reports::add);
+        io.runAll();
+        ui.runAll();
+
+        // then
+        assertThat(hostFiles.homeRequests()).isEmpty();
+        assertThat(reports).containsExactly(new ToolDataReport(UBUNTU_WORK, List.of(), ToolDataReport.Progress.ASLEEP));
     }
 
     @Test
     @DisplayName("구독을 끊으면 재지도 보고하지도 않는다")
     void cancelled() {
         // when
-        service().query(reports::add).cancel();
+        service().query(WIN_WORK, reports::add).cancel();
         io.runAll();
         ui.runAll();
 

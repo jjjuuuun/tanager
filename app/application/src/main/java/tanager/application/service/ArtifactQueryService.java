@@ -19,10 +19,12 @@ import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.application.port.out.UiDispatcher;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ConversationScope;
 
-/** 공급자들을 차례로 불러 한 폴더의 산출물을 모은다(FR-TK-12, #330). 결과는 저장하지 않는다 — 기록을 다시 읽지 않는 캐시는 공급자가 가진다. */
+/** 공급자들을 차례로 불러 한 폴더 또는 대화 하나의 산출물을 모은다(FR-TK-12, #330). 결과는 저장하지 않는다 — 기록을 다시 읽지 않는 캐시는 공급자가 가진다. */
 public final class ArtifactQueryService implements QueryArtifactsUseCase {
     /** 부분 보고 사이의 최소 간격. */
     static final Duration REPORT_GAP = Duration.ofMillis(250);
@@ -53,16 +55,16 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
     }
 
     @Override
-    public Subscription query(WorkspacePath folder, Consumer<ArtifactReport> listener) {
-        Objects.requireNonNull(folder, "folder");
+    public Subscription query(ConversationScope scope, Consumer<ArtifactReport> listener) {
+        Objects.requireNonNull(scope, "scope");
         Objects.requireNonNull(listener, "listener");
         ScanRun<ArtifactPart> run = new ScanRun<>(
                 clock,
                 REPORT_GAP,
                 ui,
-                (parts, complete) -> listener.accept(new ArtifactReport(folder, parts, complete)));
+                (parts, complete) -> listener.accept(new ArtifactReport(scope, parts, complete)));
         try {
-            io.execute(() -> read(folder, run));
+            io.execute(() -> read(scope, run));
         } catch (RejectedExecutionException e) {
             // 종료 중
             run.complete();
@@ -75,19 +77,20 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
         return hostFiles.hostPath(Objects.requireNonNull(path, "path"));
     }
 
-    private void read(WorkspacePath folder, ScanRun<ArtifactPart> run) {
+    private void read(ConversationScope scope, ScanRun<ArtifactPart> run) {
         ToolkitConfig toolkit = config.get();
+        ShellEnvironment env = scope.folder().env();
         for (ArtifactSource source : sources) {
             if (run.cancelled()) {
                 return;
             }
-            if (!ProviderQueries.chosen(toolkit, source.id()) || !source.supports(folder.env())) {
+            if (!ProviderQueries.chosen(toolkit, source.id()) || !source.supports(env)) {
                 continue;
             }
             try {
                 Optional<ProviderQuery> query =
-                        ProviderQueries.of(hostFiles, toolkit, source.id(), folder.env(), source.variables());
-                query.ifPresent(q -> source.scan(q, folder, run));
+                        ProviderQueries.of(hostFiles, toolkit, source.id(), env, source.variables());
+                query.ifPresent(q -> source.scan(q, scope, run));
             } catch (RuntimeException e) {
                 // 예외 메시지는 남기지 않는다 — 읽던 내용이 들어 있을 수 있다
                 LOG.log(

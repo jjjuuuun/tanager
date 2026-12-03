@@ -22,14 +22,21 @@ import tanager.application.port.out.ToolDataSource;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ToolDataPart;
-import tanager.domain.toolkit.ToolDataPart.Kind;
+import tanager.domain.toolkit.ToolDataPart.Internal;
+import tanager.domain.toolkit.ToolDataPart.OfConversation;
+import tanager.domain.toolkit.ToolDataPart.Orphan;
 
 /** Claude 데이터의 크기(FR-TK-13, #330). 홈은 합성이다. */
 class ClaudeDataSourceTest {
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final String ID = "00000000-0000-4000-8000-000000000001";
+    private static final String SECOND = "00000000-0000-4000-8000-000000000002";
+    private static final String OTHER = "00000000-0000-4000-8000-000000000003";
+    private static final String TWIN = "00000000-0000-4000-8000-000000000004";
     private static final String LOST = "00000000-0000-4000-8000-000000000009";
+    private static final ConversationScope APP = ConversationScope.of(path("/w/app"));
     private static final Instant T0 = Instant.parse("2026-12-01T00:00:00Z");
 
     @TempDir
@@ -51,7 +58,18 @@ class ClaudeDataSourceTest {
         write("projects/-w-app/" + ID + "/subagents/agent-1.jsonl", "12345");
         write("projects/-w-app/" + ID + "/tool-results/r.txt", "123");
         write("file-history/" + ID + "/abc@v1", "12");
-        write("file-history/" + LOST + "/abc@v1", "1234");
+        write("projects/-w-app/" + SECOND + ".jsonl", Transcripts.call("/w/app", "t1", "Write", "/w/app/b") + "\n");
+        Files.setLastModifiedTime(
+                claude.resolve("projects/-w-app/" + SECOND + ".jsonl"), FileTime.from(T0.plusSeconds(60)));
+        write("projects/-w-other/" + OTHER + ".jsonl", Transcripts.call("/w/other", "t1", "Write", "/w/a") + "\n");
+        write("file-history/" + OTHER + "/abc@v1", "1234");
+        write("file-history/" + LOST + "/abc@v1", "12345");
+        write("file-history/old name/abc@v1", "1");
+        write("shell-snapshots/a.sh", "1");
+        Files.createDirectories(claude.resolve("session-env/" + ID));
+        Files.createDirectories(claude.resolve("session-env/" + SECOND));
+        Files.createDirectories(claude.resolve("session-env/" + OTHER));
+        Files.createDirectories(claude.resolve("session-env/" + LOST));
         write("sessions/1.json", "{}");
         write("sessions/1.key", "secret");
         write("paste-cache/a.txt", "1");
@@ -65,7 +83,7 @@ class ClaudeDataSourceTest {
         Files.setLastModifiedTime(file, FileTime.from(T0));
     }
 
-    private List<ToolDataPart> scan() {
+    private List<ToolDataPart> scan(ConversationScope scope) {
         new ClaudeDataSource(file -> {
                     opened.add(file);
                     return Files.newInputStream(file);
@@ -77,6 +95,7 @@ class ClaudeDataSourceTest {
                                 Map.of(),
                                 Map.of(),
                                 p -> Optional.of(root.resolve(String.join("/", p.segments())))),
+                        scope,
                         new ScanSink<>() {
                             @Override
                             public void found(ToolDataPart part) {
@@ -91,51 +110,107 @@ class ClaudeDataSourceTest {
         return parts;
     }
 
-    private List<ToolDataPart> of(Kind kind) {
-        return parts.stream().filter(part -> part.kind() == kind).toList();
+    private List<OfConversation> conversations() {
+        return of(OfConversation.class);
+    }
+
+    private <T extends ToolDataPart> List<T> of(Class<T> type) {
+        return parts.stream().filter(type::isInstance).map(type::cast).toList();
     }
 
     @Test
-    @DisplayName("대화 기록은 딸린 서브에이전트 기록 · 도구 결과까지 더한 크기이고 프로젝트 폴더를 안다")
-    void conversationsByProject() throws IOException {
+    @DisplayName("폴더를 고르면 거기서 시작한 대화의 기록(딸린 서브에이전트 기록 · 도구 결과 포함) · 되감기 스냅샷 · session-env 크기만 준다")
+    void folderScope() throws IOException {
         // when
-        scan();
+        scan(APP);
 
         // then
-        assertThat(of(Kind.CONVERSATION)).hasSize(1);
-        ToolDataPart conversation = of(Kind.CONVERSATION).getFirst();
-        assertThat(conversation.folder()).isEqualTo("-w-app");
-        assertThat(conversation.project()).contains(path("/w/app"));
-        assertThat(conversation.conversation()).contains(new ConversationId(ID));
+        assertThat(conversations())
+                .extracting(part -> part.kind() + " " + part.id().value())
+                .containsExactly(
+                        "CONVERSATION " + SECOND,
+                        "CONVERSATION " + ID,
+                        "REWIND " + ID,
+                        "SESSION_ENV " + SECOND,
+                        "SESSION_ENV " + ID);
+        OfConversation conversation = conversations().get(1);
         assertThat(conversation.item().files()).isEqualTo(3);
         assertThat(conversation.item().bytes())
                 .isEqualTo(Files.size(claude.resolve("projects/-w-app/" + ID + ".jsonl")) + 8);
         assertThat(conversation.item().modified()).contains(T0);
+        assertThat(conversations().get(2).item().bytes()).isEqualTo(2);
     }
 
     @Test
-    @DisplayName("되감기 스냅샷은 세션별 크기이고, 대화 기록이 남아 있으면 그 프로젝트에 잇는다")
-    void rewindBySession() {
+    @DisplayName("다른 폴더의 기록 파일은 열지 않는다. 폴더 이름이 겹치면 기록 앞부분의 cwd 로 거른다 — 여는 것은 그 기록들뿐이다(#353)")
+    void otherFoldersAreNotOpened() throws IOException {
+        // given
+        write("projects/-w-app/" + TWIN + ".jsonl", Transcripts.call("/w-app", "t1", "Write", "/w-app/a") + "\n");
+
         // when
-        scan();
+        scan(APP);
 
         // then
-        assertThat(of(Kind.REWIND))
-                .extracting(part ->
-                        part.folder() + " " + part.project() + " " + part.item().bytes())
-                .containsExactly(ID + " " + Optional.of(path("/w/app")) + " 2", LOST + " " + Optional.empty() + " 4");
-    }
-
-    @Test
-    @DisplayName("내부 파일은 폴더별 크기만 — 파일을 여는 것은 대화 기록의 앞부분뿐이다(.key · 로그인 정보는 열지 않는다)")
-    void internalsAreNeverOpened() {
-        // when
-        scan();
-
-        // then
-        assertThat(of(Kind.INTERNAL)).extracting(ToolDataPart::folder).containsExactly("paste-cache", "sessions");
-        assertThat(opened).containsExactly(claude.resolve("projects/-w-app/" + ID + ".jsonl"));
+        assertThat(conversations()).extracting(OfConversation::id).doesNotContain(new ConversationId(TWIN));
+        assertThat(opened)
+                .containsExactlyInAnyOrder(
+                        claude.resolve("projects/-w-app/" + ID + ".jsonl"),
+                        claude.resolve("projects/-w-app/" + SECOND + ".jsonl"),
+                        claude.resolve("projects/-w-app/" + TWIN + ".jsonl"));
         assertThat(parts.toString()).doesNotContain(Transcripts.SECRET);
+    }
+
+    @Test
+    @DisplayName("대화를 고르면 그 대화 것만 주고 다른 대화의 기록은 열지 않는다(#353)")
+    void conversationScope() throws IOException {
+        // when
+        scan(new ConversationScope(path("/w/app"), Optional.of(new ConversationId(ID))));
+
+        // then
+        assertThat(conversations())
+                .extracting(part -> part.kind() + " " + part.id().value())
+                .containsExactly("CONVERSATION " + ID, "REWIND " + ID, "SESSION_ENV " + ID);
+        assertThat(opened).containsExactly(claude.resolve("projects/-w-app/" + ID + ".jsonl"));
+    }
+
+    @Test
+    @DisplayName("폴더와 이을 수 없는 것은 폴더를 골라도 대화를 골라도 준다 — 내부 폴더와, 기록이 없는 대화의 스냅샷 · session-env. 다른 폴더 대화의 것은 아니다(#353)")
+    void sharedIsAlwaysGiven() {
+        // when
+        scan(APP);
+        List<Internal> internals = of(Internal.class);
+        List<Orphan> orphans = of(Orphan.class);
+        parts.clear();
+        opened.clear();
+        scan(new ConversationScope(path("/w/app"), Optional.of(new ConversationId(ID))));
+
+        // then
+        assertThat(internals)
+                .extracting(Internal::folder)
+                .containsExactly("shell-snapshots", "paste-cache", "sessions");
+        assertThat(orphans)
+                .extracting(part ->
+                        part.kind() + " " + part.folder() + " " + part.item().files())
+                .containsExactly("REWIND " + LOST + " 1", "REWIND old name 1", "SESSION_ENV " + LOST + " 0");
+        assertThat(of(Internal.class)).isEqualTo(internals);
+        assertThat(of(Orphan.class)).isEqualTo(orphans);
+        assertThat(opened).containsExactly(claude.resolve("projects/-w-app/" + ID + ".jsonl"));
+    }
+
+    @Test
+    @DisplayName("대화 기록 폴더의 이름을 읽지 못하면 기록이 없다고 단정하지 않는다 — 다른 폴더의 것이 섞이지 않게")
+    void unreadableProjectsMakeNoOrphans() throws IOException {
+        // given: 폴더여야 할 곳이 파일이다
+        Path elsewhere = claude.resolveSibling("moved");
+        Files.move(claude.resolve("projects"), elsewhere);
+        Files.writeString(claude.resolve("projects"), "");
+
+        // when
+        scan(APP);
+
+        // then
+        assertThat(of(Orphan.class)).isEmpty();
+        assertThat(of(Internal.class)).hasSize(3);
     }
 
     @Test
@@ -145,7 +220,7 @@ class ClaudeDataSourceTest {
         cancelled = true;
 
         // when · then
-        assertThat(scan()).isEmpty();
+        assertThat(scan(APP)).isEmpty();
         assertThat(opened).isEmpty();
     }
 

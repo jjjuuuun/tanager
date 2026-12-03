@@ -42,6 +42,15 @@ final class BackgroundChecks {
         return envs;
     }
 
+    /** 사용자가 고른 폴더의 환경 {@code env} 를 읽어도 되는가: Windows 는 늘, WSL 배포판은 실행 중 세션이 있을 때만. */
+    static boolean readable(AppState current, ShellEnvironment env) {
+        return switch (env) {
+            case ShellEnvironment.Windows _ -> true;
+            case ShellEnvironment.Wsl _ ->
+                awakeDistros(current.sessions().leaves()).contains(env);
+        };
+    }
+
     /** 한 적 없으면 늘, {@code staleAfter} 가 있으면 마지막으로 한 뒤 그만큼 지났을 때도. */
     static boolean due(Optional<Instant> last, Optional<Duration> staleAfter, Instant now) {
         return last.isEmpty()

@@ -55,6 +55,7 @@ import javax.swing.event.ChangeListener;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import tanager.application.platform.OsInfo;
+import tanager.application.port.in.ArtifactReport;
 import tanager.application.port.in.CheckMissingPathsUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -69,6 +70,7 @@ import tanager.application.port.in.Reopened;
 import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
+import tanager.application.port.in.ToolDataReport;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
@@ -103,11 +105,10 @@ import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.chrome.ShellTips;
 import tanager.ui.chrome.SidebarView;
-import tanager.ui.files.ArtifactController;
 import tanager.ui.files.ConversationTitles;
-import tanager.ui.files.DataController;
 import tanager.ui.files.FileNode;
 import tanager.ui.files.FileOpening;
+import tanager.ui.files.FileTreeController;
 import tanager.ui.files.FileTreePanel;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Messages;
@@ -226,8 +227,8 @@ final class MainWindow {
     private final SidebarSplit sidebarSplit;
     private final ToolkitPanel toolkitPanel;
     private final ToolkitController toolkit;
-    private final ArtifactController artifacts;
-    private final DataController toolData;
+    private final FileTreeController<ArtifactReport> artifacts;
+    private final FileTreeController<ToolDataReport> toolData;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
     private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
     private final WindowTracker windowTracker;
@@ -370,20 +371,19 @@ final class MainWindow {
                 background,
                 ui,
                 this::notify));
-        sidebar.onSelect(path -> target(new ToolkitTarget.Signal.Selected(path)));
-        // 산출물(FR-TK-12, #330): 도구함과 같은 대상을 따라가고, 보이는 동안에만 읽는다
+        sidebar.onSelect(scope -> target(new ToolkitTarget.Signal.Selected(scope)));
+        // 산출물 · Claude 데이터(FR-TK-12 · 13, #330 · #353): 도구함과 같은 폴더(고른 대화가 있으면 그 대화)를 따라가고, 보이는 동안에만 읽는다
         Objects.requireNonNull(artifacts, "artifacts");
         FileTreePanel artifactPanel =
                 new FileTreePanel(Msg.ARTIFACTS_TITLE.text(), true, motion, new FileActions(artifacts::hostPath));
         artifactPanel.onCollapse(this::collapseSidebar);
         this.artifacts =
-                new ArtifactController(artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault());
-        // Claude 데이터(FR-TK-13, #330): 화면을 처음 보일 때 재고 그 뒤는 ↻ 로만
+                FileTreeController.artifacts(artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault());
         Objects.requireNonNull(toolData, "toolData");
         FileTreePanel dataPanel =
                 new FileTreePanel(Msg.DATA_TITLE.text(), true, motion, new FileActions(toolData::hostPath));
         dataPanel.onCollapse(this::collapseSidebar);
-        this.toolData = new DataController(toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault());
+        this.toolData = FileTreeController.data(toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault());
         // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
         // 바뀐다(#180)
         this.sidebarSlot = SidebarSlot.restored(
@@ -461,10 +461,11 @@ final class MainWindow {
         target(new ToolkitTarget.Signal.Focused(cwdOf(workspace.tab().focused())));
     }
 
-    // 도구함 · 산출물이 같은 대상을 본다
+    // 도구함 · 산출물 · Claude 데이터가 같은 폴더를 본다
     private void target(ToolkitTarget.Signal signal) {
         toolkit.signal(signal);
         artifacts.signal(signal);
+        toolData.signal(signal);
     }
 
     private Optional<WorkspacePath> cwdOf(PaneId id) {
@@ -493,6 +494,8 @@ final class MainWindow {
     /** 이력 · 세션 · 환경 순서가 바뀌었다 — 사이드바를 다음 틱에 한 번 다시 그린다(#84). EDT 에서 부른다. */
     void historyChanged() {
         sidebar.requestRefresh();
+        // 잠들어 있던 WSL 에 세션이 떴을 수 있다(#353)
+        toolData.retry();
     }
 
     /**

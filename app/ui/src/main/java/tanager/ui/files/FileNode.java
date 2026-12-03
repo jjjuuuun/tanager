@@ -15,6 +15,7 @@ import tanager.domain.history.WorkspacePath;
  * @param dim 흐리게 — 지금 없는 파일
  * @param target 열고 복사할 것. 묶음 머리면 empty
  * @param children 아래 줄
+ * @param look 묶음 머리의 모양
  */
 public record FileNode(
         String id,
@@ -23,7 +24,18 @@ public record FileNode(
         String tooltip,
         boolean dim,
         Optional<Target> target,
-        List<FileNode> children) {
+        List<FileNode> children,
+        Look look) {
+
+    /** 묶음 머리의 모양. */
+    public enum Look {
+        /** 보통. */
+        PLAIN,
+        /** 맨 위가 아니어도 처음에 펼쳐 보인다. */
+        OPEN,
+        /** 도구함의 Local · Global 처럼 굵은 그룹 머리. */
+        STRONG
+    }
 
     /**
      * 줄이 가리키는 것.
@@ -55,10 +67,28 @@ public record FileNode(
         Objects.requireNonNull(tooltip, "tooltip");
         Objects.requireNonNull(target, "target");
         children = List.copyOf(children);
+        Objects.requireNonNull(look, "look");
+    }
+
+    /** 보통 줄. */
+    FileNode(
+            String id,
+            String label,
+            String detail,
+            String tooltip,
+            boolean dim,
+            Optional<Target> target,
+            List<FileNode> children) {
+        this(id, label, detail, tooltip, dim, target, children, Look.PLAIN);
     }
 
     /** 묶음 머리. */
     static FileNode group(String id, String label, String detail, String tooltip, List<FileNode> children) {
         return new FileNode(id, label, detail, tooltip, false, Optional.empty(), children);
+    }
+
+    /** 모양만 바꾼 줄. */
+    FileNode look(Look next) {
+        return new FileNode(id, label, detail, tooltip, dim, target, children, next);
     }
 }

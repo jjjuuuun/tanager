@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.toolkit.ToolkitTarget.Signal;
 
 /** 도구함이 무엇을 보일지(#217). 바뀌면 새 대상, 그대로면 empty(다시 묻지 않는다). */
@@ -30,6 +32,17 @@ class ToolkitTargetTest {
         // then
         assertThat(first).contains(A);
         assertThat(second).contains(B);
+    }
+
+    @Test
+    @DisplayName("대화를 골라도 도구함 대상은 그 폴더다 — 같은 폴더의 대화 사이를 오가면 다시 묻지 않는다(#353)")
+    void conversationIsItsFolder() {
+        // given
+        Signal talk = new Signal.Selected(new ConversationScope(A, Optional.of(new ConversationId("c1"))));
+
+        // when · then
+        assertThat(ToolkitTarget.next(Optional.of(B), talk)).contains(A);
+        assertThat(ToolkitTarget.next(Optional.of(A), talk)).isEmpty();
     }
 
     @Test

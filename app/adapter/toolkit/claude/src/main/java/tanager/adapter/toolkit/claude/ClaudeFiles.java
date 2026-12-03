@@ -4,17 +4,21 @@ import java.io.IOException;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import tanager.application.port.out.ProviderQuery;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.WorkspacePath;
 
 /** Claude Code 폴더를 훑는 공통 도우미(#330). 못 읽는 폴더는 빈 것으로 본다. */
 final class ClaudeFiles {
@@ -62,6 +66,34 @@ final class ClaudeFiles {
         return found;
     }
 
+    /**
+     * 기록이 남아 있는 모든 대화의 ID({@code projects/<폴더>/<ID>.jsonl} 의 이름만 본다 — 파일을 열지도 속성을 묻지도 않는다). 어느 폴더라도 읽지 못하면 empty
+     * — 빠진 이름을 "기록이 없다"로 잘못 알지 않게.
+     */
+    static Optional<Set<String>> conversations(ClaudeLocations locations) {
+        Set<String> ids = new HashSet<>();
+        if (locations.projectsDir().isEmpty()) {
+            return Optional.of(ids);
+        }
+        try (DirectoryStream<Path> projects =
+                Files.newDirectoryStream(locations.projectsDir().get().host(), Files::isDirectory)) {
+            for (Path project : projects) {
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(project, "*" + JSONL)) {
+                    for (Path file : files) {
+                        String name = file.getFileName().toString();
+                        ids.add(name.substring(0, name.length() - JSONL.length()));
+                    }
+                }
+            }
+        } catch (NoSuchFileException e) {
+            // 대화한 적이 없다 — 또는 보는 사이 지워졌다
+            return Files.exists(locations.projectsDir().get().host()) ? Optional.empty() : Optional.of(Set.of());
+        } catch (IOException | DirectoryIteratorException e) {
+            return Optional.empty();
+        }
+        return Optional.of(ids);
+    }
+
     private static Optional<Instant> modified(Path file) {
         try {
             BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
@@ -71,6 +103,19 @@ final class ClaudeFiles {
         } catch (IOException e) {
             return Optional.empty();
         }
+    }
+
+    /** {@code folder} 의 프로젝트 폴더 후보들. 이름이 겹치는 다른 폴더의 것일 수 있어 기록마다 {@link #startedIn} 으로 확인한다. */
+    static List<Location> projects(ClaudeLocations locations, WorkspacePath folder) {
+        return locations
+                .projectsDir()
+                .map(dir -> children(dir, path -> names(path.getFileName().toString(), folder.path())))
+                .orElse(List.of());
+    }
+
+    /** 기록의 첫 {@code cwd} 가 {@code folder} 인가 — 대화를 거기서 시작했다. */
+    static boolean startedIn(WorkspacePath folder, Optional<String> cwd) {
+        return cwd.flatMap(raw -> WorkspacePath.of(folder.env(), raw).value()).equals(Optional.of(folder));
     }
 
     /**
