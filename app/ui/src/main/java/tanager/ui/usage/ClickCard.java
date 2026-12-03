@@ -46,9 +46,10 @@ final class ClickCard {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.card = Objects.requireNonNull(card, "card");
         this.beforeShow = Objects.requireNonNull(beforeShow, "beforeShow");
+        // AWT 가 JLayeredPane 의 자식을 돌며 알리는 중이다 — 그 안에서 카드를 빼면 창을 닫을 때 IndexOutOfBoundsException 이 난다
         this.disappearing = e -> {
             if (!owner.isShowing()) {
-                hide();
+                SwingUtilities.invokeLater(this::hideIfIconGone);
             }
         };
         this.resizing = new ComponentAdapter() {
@@ -121,6 +122,12 @@ final class ClickCard {
         Rectangle covered = card.getBounds();
         layers.remove(card);
         layers.repaint(covered);
+    }
+
+    private void hideIfIconGone() {
+        if (!owner.isShowing()) {
+            hide();
+        }
     }
 
     // 좌표가 아니라 누른 컴포넌트로 가른다 — 카드 위에 겹친 대화 상자를 누른 것은 카드 밖이다. 아이콘은 여기서 닫지 않는다: 누를 때 닫으면

@@ -18,9 +18,11 @@ import java.util.ArrayList;
 import java.util.List;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JMenuBar;
 import javax.swing.JPanel;
 import javax.swing.JRootPane;
 import javax.swing.JToolTip;
+import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -179,7 +181,7 @@ class ClickCardTest {
     }
 
     @Test
-    @DisplayName("창의 다른 나무(대화 상자)를 누르는 것도 카드 밖이다")
+    @DisplayName("다른 창(대화 상자)을 누르는 것도 카드 밖이다")
     void otherWindowIsOutside() {
         // given
         click(icon);
@@ -195,13 +197,15 @@ class ClickCardTest {
     }
 
     @Test
-    @DisplayName("카드 단추의 툴팁(따로 뜬 창이어도)은 카드 안이고, 다른 곳의 툴팁은 밖이다")
+    @DisplayName("카드 단추 · 아이콘의 툴팁(따로 뜬 창이어도)은 누르면 닫히지 않고, 다른 곳의 툴팁은 밖이다")
     void tooltipBelongsToItsComponent() {
         // given
         click(icon);
 
         // when · then
         press(tooltipWindow(inCard));
+        assertThat(popup.shown()).isTrue();
+        press(tooltipWindow(icon));
         assertThat(popup.shown()).isTrue();
         press(tooltipWindow(terminal));
         assertThat(popup.shown()).isFalse();
@@ -255,7 +259,7 @@ class ClickCardTest {
 
     @Test
     @DisplayName("아이콘이 화면에서 사라지면 닫힌다")
-    void closesWhenIconDisappears() {
+    void closesWhenIconDisappears() throws Exception {
         // given
         click(icon);
 
@@ -263,9 +267,59 @@ class ClickCardTest {
         icon.showing = false;
         icon.dispatchEvent(new HierarchyEvent(
                 icon, HierarchyEvent.HIERARCHY_CHANGED, icon, icon.getParent(), HierarchyEvent.SHOWING_CHANGED));
+        flush();
 
         // then
         assertThat(popup.shown()).isFalse();
+    }
+
+    // AWT 는 창을 닫을 때 JLayeredPane 의 자식을 순서대로 돌며 알린다 — 그 안에서 카드를 빼면 뒤의 메뉴 막대 차례가 어긋난다
+    @Test
+    @DisplayName("카드를 연 채 창을 닫아도 예외가 없고, 카드가 닫히며 듣던 것을 모두 푼다")
+    void windowDisposedWhileShown() throws Exception {
+        // given
+        List<Integer> before = listeners();
+        JMenuBar menu = new JMenuBar();
+        root.setJMenuBar(menu);
+        List<Long> told = new ArrayList<>();
+        menu.addHierarchyListener(e -> told.add(e.getChangeFlags()));
+        JPanel window = new JPanel();
+        window.add(root);
+        told.clear();
+        click(icon);
+
+        // when
+        icon.showing = false;
+        window.remove(root);
+
+        // then
+        assertThat(told).hasSize(1);
+        flush();
+        assertThat(popup.shown()).isFalse();
+        assertThat(listeners()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("아이콘이 잠깐 사라졌다 바로 돌아오면(다시 배치) 열린 채다")
+    void staysWhenIconReturns() throws Exception {
+        // given
+        click(icon);
+
+        // when
+        SwingUtilities.invokeAndWait(() -> {
+            icon.showing = false;
+            icon.dispatchEvent(new HierarchyEvent(
+                    icon, HierarchyEvent.HIERARCHY_CHANGED, icon, icon.getParent(), HierarchyEvent.SHOWING_CHANGED));
+            icon.showing = true;
+        });
+        flush();
+
+        // then
+        assertThat(popup.shown()).isTrue();
+    }
+
+    private static void flush() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {});
     }
 
     @Test
@@ -276,7 +330,8 @@ class ClickCardTest {
 
         // when · then
         click(icon);
-        assertThat(listeners()).isNotEqualTo(before);
+        assertThat(listeners())
+                .isEqualTo(before.stream().map(count -> count + 1).toList());
         press(terminal);
         assertThat(listeners()).isEqualTo(before);
         click(icon);
