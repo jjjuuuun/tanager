@@ -93,6 +93,10 @@ class RunningConversationWatcherTest {
     }
 
     private void sessionStarted() {
+        sessionStarted(P1);
+    }
+
+    private void sessionStarted(PaneId pane) {
         ShellProfile bash = new ShellProfile(
                 new ProfileId("wsl:Ubuntu"),
                 "Ubuntu",
@@ -106,7 +110,7 @@ class RunningConversationWatcherTest {
                 .launched(10)
                 .value()
                 .orElseThrow();
-        changeSessions(actor.snapshot().sessions().launched(P1, running));
+        changeSessions(actor.snapshot().sessions().launched(pane, running));
     }
 
     private void changeSessions(LiveSessions next) {
@@ -203,6 +207,30 @@ class RunningConversationWatcherTest {
     }
 
     @Test
+    @DisplayName("같은 배포판의 창 하나가 끝나면 바로 읽지 않고 다음 주기에 확인한다 — 닫히는 WSL 을 깨우지 않는다(#360)")
+    void doesNotReadAtOnceWhenOneOfTwoEnds() {
+        // given
+        PaneId p2 = new PaneId("p2");
+        imported();
+        sessionStarted(P1);
+        sessionStarted(p2);
+        int before = source.processQueries().size();
+
+        // when
+        changeSessions(actor.snapshot().sessions().removed(P1));
+
+        // then
+        assertThat(source.processQueries()).hasSize(before);
+
+        // when
+        scheduler.advance(RunningConversationWatcher.INTERVAL);
+        settle();
+
+        // then
+        assertThat(source.processQueries()).hasSize(before + 1);
+    }
+
+    @Test
     @DisplayName("확인하는 동안 온 계기는 겹치지 않고 끝난 뒤 한 번 더 확인한다")
     void coalescesWhileChecking() {
         // given
@@ -213,10 +241,10 @@ class RunningConversationWatcherTest {
         assertThat(io.pending()).isEqualTo(1);
 
         // when
-        actor.submit(
-                current -> new Transition<>(current, List.of(new AppEvent.SessionsChanged(current.sessions())), true));
-        actor.submit(
-                current -> new Transition<>(current, List.of(new AppEvent.SessionsChanged(current.sessions())), true));
+        actor.submit(current ->
+                new Transition<>(current, List.of(new AppEvent.ConversationsChanged(current.conversations())), true));
+        actor.submit(current ->
+                new Transition<>(current, List.of(new AppEvent.ConversationsChanged(current.conversations())), true));
         actorExecutor.runAll();
 
         // then

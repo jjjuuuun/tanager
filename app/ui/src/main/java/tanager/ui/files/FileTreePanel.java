@@ -287,6 +287,10 @@ public final class FileTreePanel {
                 tree.setSelectionPath(path);
             }
             restore(path, ids, selected);
+            if (!open && !node.children().isEmpty()) {
+                // 자식을 펼치면 접어 둔 부모까지 열린다 — 자식의 상태는 남기고 다시 접는다(#360)
+                tree.collapsePath(path);
+            }
         }
     }
 
@@ -359,6 +363,8 @@ public final class FileTreePanel {
         Row() {
             super(new BorderLayout(8, 0));
             setOpaque(false);
+            // 대화 제목 · 파일 이름은 남이 쓴 글이다 — <html> 로 시작해도 글자 그대로
+            name.putClientProperty("html.disable", Boolean.TRUE);
             add(name, BorderLayout.CENTER);
             add(detail, BorderLayout.EAST);
         }
