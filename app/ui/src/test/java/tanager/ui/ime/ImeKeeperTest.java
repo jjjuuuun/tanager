@@ -4,7 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Component;
 import java.awt.event.FocusEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.text.AttributedString;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.Queue;
@@ -12,7 +15,7 @@ import javax.swing.JPanel;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** 다른 프로그램에 다녀와도 한/영 상태를 지킨다(#323). 실제 IME 는 쓰지 않는다. */
+/** 다른 프로그램에 다녀와도 한글 입력을 지킨다(#323 · #365). 실제 IME 는 쓰지 않는다. */
 class ImeKeeperTest {
     private final Component terminal = new JPanel();
     private final Queue<Runnable> later = new ArrayDeque<>();
@@ -46,14 +49,29 @@ class ImeKeeperTest {
         }
 
         @Override
-        public void open(boolean next) {
-            open = next;
+        public void hangul() {
+            open = true;
             changes++;
         }
     }
 
-    private void type() {
-        keeper.event(new KeyEvent(terminal, KeyEvent.KEY_RELEASED, 0, 0, KeyEvent.VK_S, 's'));
+    private void compose(String text) {
+        keeper.event(new InputMethodEvent(
+                terminal,
+                InputMethodEvent.INPUT_METHOD_TEXT_CHANGED,
+                new AttributedString(text).getIterator(),
+                0,
+                null,
+                null));
+    }
+
+    private void typed(char c, int modifiers) {
+        keeper.event(new KeyEvent(terminal, KeyEvent.KEY_TYPED, 0, modifiers, KeyEvent.VK_UNDEFINED, c));
+    }
+
+    private void press(int keyCode) {
+        keeper.event(new KeyEvent(terminal, KeyEvent.KEY_PRESSED, 0, 0, keyCode, KeyEvent.CHAR_UNDEFINED));
+        keeper.event(new KeyEvent(terminal, KeyEvent.KEY_RELEASED, 0, 0, keyCode, KeyEvent.CHAR_UNDEFINED));
     }
 
     private void leave() {
@@ -72,17 +90,22 @@ class ImeKeeperTest {
         }
     }
 
-    @Test
-    @DisplayName("한글로 치다 캡처로 나간 동안 영어로 바뀌면 돌아왔을 때 한글로 되돌린다")
-    void restoresHangul() {
-        // given
-        type();
+    /** 캡처로 나갔다 온다 — 그사이 IME 가 꺼진다. */
+    private void capture() {
         leave();
         main.open = false;
-
-        // when
         comeBack(main);
         runLater();
+    }
+
+    @Test
+    @DisplayName("한글로 치다 캡처로 나간 동안 IME 가 꺼지면 돌아왔을 때 한글로 되돌린다")
+    void restoresHangul() {
+        // given
+        compose("가");
+
+        // when
+        capture();
 
         // then
         assertThat(main.open).isTrue();
@@ -90,43 +113,126 @@ class ImeKeeperTest {
     }
 
     @Test
-    @DisplayName("나가기 직전에 이미 꺼져 있어도 마지막으로 친 때의 상태로 되돌린다")
-    void remembersLastTypedState() {
+    @DisplayName("캡처를 잇따라 해도 매번 한글로 되돌린다")
+    void restoresEveryTime() {
         // given
-        type();
-        main.open = false;
-        leave();
+        compose("가");
 
         // when
-        comeBack(main);
-        runLater();
+        capture();
+        capture();
+
+        // then
+        assertThat(main.open).isTrue();
+        assertThat(main.changes).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("한글 글자가 키 이벤트로 와도 한글로 친 것이다")
+    void hangulAsTypedKey() {
+        // given
+        typed('가', 0);
+
+        // when
+        capture();
+
+        // then
+        assertThat(main.changes).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("한글 뒤의 공백 · 숫자 · Enter · 단축키 · 조합이 비는 이벤트는 한글로 친 것을 잊게 하지 않는다")
+    void neutralKeysKeepHangul() {
+        // given
+        compose("가");
+        compose("");
+        typed(' ', 0);
+        typed('1', 0);
+        typed('\n', 0);
+        typed('v', InputEvent.ALT_DOWN_MASK);
+        typed('\u0003', InputEvent.CTRL_DOWN_MASK);
+        press(KeyEvent.VK_ENTER);
+
+        // when
+        capture();
+
+        // then
+        assertThat(main.changes).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("나가기 직전에 이미 꺼져 있어도 마지막에 한글로 쳤으면 되돌린다")
+    void remembersLastTyped() {
+        // given
+        compose("가");
+        main.open = false;
+
+        // when
+        capture();
 
         // then
         assertThat(main.open).isTrue();
     }
 
     @Test
-    @DisplayName("영어로 치다 나갔으면 영어로 되돌린다")
-    void restoresEnglish() {
+    @DisplayName("영어로 치다 나갔으면 IME 를 건드리지 않는다 — 켜면 전각이 될 수 있다")
+    void leavesEnglishAlone() {
         // given
-        main.open = false;
-        type();
-        leave();
-        main.open = true;
+        compose("가");
+        press(KeyEvent.VK_KANA);
+        typed('a', 0);
 
         // when
-        comeBack(main);
-        runLater();
+        capture();
 
         // then
         assertThat(main.open).isFalse();
+        assertThat(main.changes).isZero();
     }
 
     @Test
-    @DisplayName("상태가 그대로면 IME 를 건드리지 않는다")
-    void leavesSameStateAlone() {
+    @DisplayName("전각 영문자도 영어로 친 것이다")
+    void fullwidthLatinIsEnglish() {
         // given
-        type();
+        compose("가");
+        typed('ａ', 0);
+
+        // when
+        capture();
+
+        // then
+        assertThat(main.changes).isZero();
+    }
+
+    @Test
+    @DisplayName("한/영 키만 누르고 아직 치지 않았으면 IME 를 건드리지 않는다")
+    void unknownAfterToggleKey() {
+        // given
+        compose("가");
+        press(KeyEvent.VK_KANA);
+
+        // when
+        capture();
+
+        // then
+        assertThat(main.changes).isZero();
+    }
+
+    @Test
+    @DisplayName("아무것도 치지 않았으면 IME 를 건드리지 않는다")
+    void nothingTyped() {
+        // when
+        capture();
+
+        // then
+        assertThat(main.changes).isZero();
+    }
+
+    @Test
+    @DisplayName("IME 가 켜진 채로 돌아왔으면 건드리지 않는다")
+    void leavesOpenAlone() {
+        // given
+        compose("가");
         leave();
 
         // when
@@ -141,7 +247,7 @@ class ImeKeeperTest {
     @DisplayName("Java 가 IME 를 활성화한 뒤에 되돌린다 — 포커스 이벤트 안에서는 바꾸지 않는다")
     void restoresAfterActivation() {
         // given
-        type();
+        compose("가");
         leave();
         main.open = false;
 
@@ -154,16 +260,16 @@ class ImeKeeperTest {
     }
 
     @Test
-    @DisplayName("되돌리기 전에 온 키 이벤트(캡처 키를 떼는 것)가 기억을 덮지 않는다")
+    @DisplayName("되돌리기 전에 온 키 이벤트가 기억을 덮지 않는다")
     void keyBeforeRestoreIsIgnored() {
         // given
-        type();
+        compose("가");
         leave();
         main.open = false;
         comeBack(main);
 
         // when
-        type();
+        typed('s', 0);
         runLater();
 
         // then
@@ -171,28 +277,24 @@ class ImeKeeperTest {
     }
 
     @Test
-    @DisplayName("Tanager 안에서 직접 바꾼 것은 되돌리지 않는다 — 다음에 나갔다 와도 바꾼 상태다")
-    void keepsUserToggle() {
+    @DisplayName("한국어가 아닌 입력기는 건드리지 않는다")
+    void ignoresOtherLanguages() {
         // given
-        type();
-        main.open = false;
-        type();
+        main.locale = "ja_JP";
+        compose("가");
 
         // when
-        leave();
-        comeBack(main);
-        runLater();
+        capture();
 
         // then
-        assertThat(main.open).isFalse();
         assertThat(main.changes).isZero();
     }
 
     @Test
-    @DisplayName("키보드 언어를 바꿨거나 다른 창으로 돌아왔으면 그대로 둔다")
-    void ignoresOtherLayoutOrWindow() {
+    @DisplayName("나간 동안 키보드 언어를 바꿨으면 그대로 둔다")
+    void ignoresChangedLayout() {
         // given
-        type();
+        compose("가");
         leave();
         main.open = false;
         main.locale = "en_US";
@@ -203,11 +305,13 @@ class ImeKeeperTest {
 
         // then
         assertThat(main.changes).isZero();
+    }
 
+    @Test
+    @DisplayName("다른 Tanager 창으로 돌아왔으면 그대로 둔다")
+    void ignoresOtherWindow() {
         // given
-        main.locale = "ko_KR";
-        main.open = true;
-        type();
+        compose("가");
         leave();
         FakeIme dialog = new FakeIme("ko_KR", false);
 
@@ -223,7 +327,7 @@ class ImeKeeperTest {
     @DisplayName("Tanager 안에서 창 · 패널 사이를 옮긴 것은 나갔다 온 것이 아니다")
     void innerFocusMoveDoesNothing() {
         // given
-        type();
+        compose("가");
         Component other = new JPanel();
 
         // when
