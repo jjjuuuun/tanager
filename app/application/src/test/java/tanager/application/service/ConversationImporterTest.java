@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.AppEvent;
+import tanager.application.port.in.ConversationReads;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConversationError;
 import tanager.application.port.out.ConversationQuery;
@@ -540,6 +541,122 @@ class ConversationImporterTest {
 
         // then
         assertThat(scanned()).containsExactly(WIN);
+    }
+
+    // ---- 처음 읽는 중 표시(#387) ----
+
+    private final List<ConversationReads> reads = Collections.synchronizedList(new ArrayList<>());
+
+    private ConversationReads lastReads() {
+        return reads.getLast();
+    }
+
+    @Test
+    @DisplayName("구독하면 지금 상태를 바로 받고, 첫 읽기가 시작되면 그 origin 과 시작 시각이, 이력에 반영되면 빈 상태가 온다(#387)")
+    void firstReadIsReportedUntilApplied() {
+        // given
+        start();
+        importer.watchReads(reads::add);
+        loadHistory();
+        settings(AppConfig.defaults());
+        assertThat(reads).containsExactly(ConversationReads.NONE);
+
+        // when — 읽기를 맡겼지만 아직 돌지 않았다
+        actor.submit(current -> new Transition<>(
+                current.withEnvironments(List.of(WIN, UBUNTU)),
+                List.of(new AppEvent.EnvironmentsChanged(List.of(WIN, UBUNTU))),
+                true));
+        actorExecutor.runAll();
+
+        // then
+        assertThat(lastReads().loading()).isEqualTo(Map.of(WIN_CLAUDE, T0));
+
+        // when — 읽었지만 상태에 아직 반영하지 않았다
+        io.runAll();
+
+        // then
+        assertThat(lastReads().loading()).containsKey(WIN_CLAUDE);
+
+        // when
+        settle();
+
+        // then — 대화 목록이 먼저 나가고 그다음 읽기가 끝난다
+        assertThat(lastReads()).isEqualTo(ConversationReads.NONE);
+        assertThat(actor.snapshot().conversations()).containsKey(WIN_CLAUDE);
+    }
+
+    @Test
+    @DisplayName("다시 읽기(60초 뒤 창 활성화)는 처음 읽기가 아니라 알리지 않는다(#387)")
+    void rereadIsNotReported() {
+        // given
+        readyWithWindowsRead();
+        importer.watchReads(reads::add);
+        reads.clear();
+
+        // when
+        clock.advance(Duration.ofSeconds(61));
+        importer.refresh();
+        settle();
+
+        // then
+        assertThat(scanned()).containsExactly(WIN, WIN);
+        assertThat(reads).isEmpty();
+    }
+
+    @Test
+    @DisplayName("홈을 몰라 읽지 못하면 표시가 사라지고, 다시 해 볼 때 처음 읽기로 다시 알린다(#387)")
+    void unknownHomeEndsAndRetriesFirstRead() {
+        // given
+        hostFiles.withHomeError(new HomeError.TimedOut(WIN));
+        start();
+        importer.watchReads(reads::add);
+        loadHistory();
+        settings(AppConfig.defaults());
+        environmentsDetected();
+        assertThat(lastReads()).isEqualTo(ConversationReads.NONE);
+        assertThat(reads).anyMatch(r -> r.loading().containsKey(WIN_CLAUDE));
+        hostFiles.withHome(WIN, WIN_HOME);
+        reads.clear();
+
+        // when
+        clock.advance(Duration.ofSeconds(61));
+        importer.refresh();
+
+        // then
+        assertThat(lastReads().loading()).isEqualTo(Map.of(WIN_CLAUDE, T0.plusSeconds(61)));
+
+        // when
+        settle();
+
+        // then
+        assertThat(lastReads()).isEqualTo(ConversationReads.NONE);
+    }
+
+    @Test
+    @DisplayName("읽을 수 없으면 알림이 나간 뒤 표시가 사라지고, 구독을 끊으면 더 받지 않는다(#387)")
+    void failureEndsReadAndCancelStops() {
+        // given
+        source.answer(WIN, Result.err(new ConversationError.Unreadable()));
+        start();
+        tanager.application.port.out.Subscription subscription = importer.watchReads(reads::add);
+        loadHistory();
+        settings(AppConfig.defaults());
+
+        // when
+        environmentsDetected();
+
+        // then
+        assertThat(lastReads()).isEqualTo(ConversationReads.NONE);
+        assertThat(events).contains(new AppEvent.ImportNotice(new AppEvent.ImportProblem.Unreadable(WIN_CLAUDE)));
+
+        // when
+        subscription.cancel();
+        int before = reads.size();
+        ubuntuSessionStarted();
+
+        // then
+        assertThat(scanned()).contains(UBUNTU);
+        assertThat(reads).hasSize(before);
     }
 
     private static final class ThrowingSource implements ConversationSource {
