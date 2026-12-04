@@ -133,9 +133,9 @@ final class NoticeCard extends JPanel {
         resized.run();
     }
 
-    // 요약 · 펼친 문장이 들어갈 폭: 카드 안쪽에서 아이콘 · 복사 단추 · 사이 간격을 뺀다
+    // 펼친 문장이 들어갈 폭: 카드 안쪽에서 아이콘 · 복사 단추 · 사이 간격 · 줄이 많을 때 생기는 세로 스크롤바를 뺀다
     private static int textWidth() {
-        return WIDTH - 2 * Spacing.ROW_X.px() - ICON - COPY_SLOT - 2 * GAP;
+        return WIDTH - ICON - COPY_SLOT - 2 * GAP - Math.max(0, UIManager.getInt("ScrollBar.width"));
     }
 
     /** 알림 한 줄. */

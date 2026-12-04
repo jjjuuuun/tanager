@@ -17,7 +17,7 @@ import tanager.ui.theme.ThemeColors;
  * 레일 알림 아이콘(#391): {@link ChromeIcon} 의 종 · ⚠ 에 안 읽은 수 배지를 오른쪽 위에 얹는다. 배지는 주의 색(warn) 바탕에 header 색 글자 —
  * 두 색의 대비는 {@code SoftThemeTokensTest} 가 지킨다(단계 색 대 header).
  */
-public final class NoticeIcon implements Icon {
+final class NoticeIcon implements Icon {
     private static final int BADGE = 11;
     private static final float BADGE_FONT = 8.5f;
 
@@ -58,17 +58,17 @@ public final class NoticeIcon implements Icon {
     }
 
     /** 그리는 모양. */
-    public ChromeIcon.Shape shape() {
+    ChromeIcon.Shape shape() {
         return icon.shape();
     }
 
     /** 늘 쓰는 색 — 안 읽은 알림이 있으면 warn. 비면 흐린 기본 색(마우스를 올리면 text). */
-    public Optional<ColorToken> tint() {
+    Optional<ColorToken> tint() {
         return icon.tint();
     }
 
     /** 안 읽은 수 배지 글자. */
-    public Optional<String> badge() {
+    Optional<String> badge() {
         return badge;
     }
 

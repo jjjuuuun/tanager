@@ -36,9 +36,9 @@ import tanager.ui.usage.ClickCard;
  */
 public final class NoticeView {
     /** 테마 파일의 깜빡임 반 박자 키(ms). */
-    public static final String BLINK_KEY = "Tanager.motion.blink";
+    static final String BLINK_KEY = "Tanager.motion.blink";
     /** 테마 파일의 확인 문구 시간 키(ms). */
-    public static final String TOAST_KEY = "Tanager.motion.toast";
+    static final String TOAST_KEY = "Tanager.motion.toast";
 
     private static final int ICON = 16;
 
@@ -124,16 +124,17 @@ public final class NoticeView {
     /** 알림 하나 — 경로를 아는 쪽은 직접 넘긴다(가운데 줄임 · 복사). 같은 문장이 안 읽은 채 있으면 아무 일도 없다. */
     public void post(NoticeLevel level, String text, Optional<String> path) {
         NoticeBoard next = board.post(level, text, path, clock.instant());
-        if (next.equals(board)) {
+        if (next == board) {
             return;
         }
+        boolean fresh = next.unread() > board.unread();
         board = next;
         if (popup.shown()) {
             // 보고 있는 중이다 — 목록에 바로 넣고 읽은 것으로 친다
             card.show(board.entries(), clock.instant());
             board = board.read();
             popup.place();
-        } else {
+        } else if (fresh) {
             startBlink();
         }
         renderIcon();
@@ -148,6 +149,7 @@ public final class NoticeView {
         cancelToast.run();
         JLayeredPane layers = root.getLayeredPane();
         toast.setFont(UIManager.getFont("Label.font"));
+        toast.setForeground(ThemeColors.get(ColorToken.TEXT));
         toast.setText(text);
         if (toast.getParent() != layers) {
             layers.add(toast, JLayeredPane.POPUP_LAYER);
@@ -246,7 +248,7 @@ public final class NoticeView {
         }
     }
 
-    /** 아이콘 옆 확인 문구: header 바탕 · border 테두리 · text 글자. 테마를 바꿔도 남지 않게 그릴 때 토큰에서 읽는다. */
+    /** 아이콘 옆 확인 문구: header 바탕 · border 테두리 · text 글자. 바탕은 그릴 때, 글자색은 띄울 때 토큰에서 읽는다(테마를 바꿔도 남지 않게). */
     private static final class ToastLabel extends JLabel {
         ToastLabel() {
             setOpaque(false);
@@ -260,7 +262,6 @@ public final class NoticeView {
         protected void paintComponent(Graphics g) {
             g.setColor(ThemeColors.get(ColorToken.HEADER));
             g.fillRect(0, 0, getWidth(), getHeight());
-            setForeground(ThemeColors.get(ColorToken.TEXT));
             super.paintComponent(g);
         }
     }
