@@ -265,7 +265,9 @@ public final class TanagerTermWidget extends JediTermWidget {
                     }
                 }
                 case MouseEvent.MOUSE_CLICKED -> {
-                    if (e.getButton() == MouseEvent.BUTTON1 && e.getClickCount() >= 2 && isLocalMouseAction(e)) {
+                    // JediTerm 은 두 번(단어) · 세 번(줄)째 클릭에서만 고른다 — 네 번째부터는 지난 선택이 그대로라 다시 넣지 않는다
+                    int count = e.getClickCount();
+                    if (e.getButton() == MouseEvent.BUTTON1 && (count == 2 || count == 3) && isLocalMouseAction(e)) {
                         copyOnSelect();
                     }
                 }
@@ -289,6 +291,8 @@ public final class TanagerTermWidget extends JediTermWidget {
                 return;
             }
             TerminalTextBuffer buffer = getTerminalTextBuffer();
+            // JediTerm 의 복사는 private myTermSize.getColumns() 를 쓴다. 버퍼 폭은 같은 크기로 resize 된 값이라 같고(크기를 바꾸는 사이
+            // 에뮬레이터 스레드가 버퍼를 바꾸기 전 잠깐만 다르다), 폭은 선택 끝 칸을 자르는 데만 쓴다
             var points = selection.pointsForRun(buffer.getWidth());
             String text = SelectionUtil.getSelectionText(points.getFirst(), points.getSecond(), buffer);
             if (text.isEmpty()) {
@@ -298,7 +302,7 @@ public final class TanagerTermWidget extends JediTermWidget {
                 clipboard.get().setContents(new StringSelection(text), null);
             } catch (IllegalStateException | HeadlessException e) {
                 // Windows 는 다른 프로그램이 클립보드를 잡고 있으면 거절한다 — 선택은 남으니 키로 다시 복사할 수 있다
-                LOG.log(System.Logger.Level.DEBUG, "선택한 글자를 클립보드에 넣지 못했다", e);
+                LOG.log(System.Logger.Level.WARNING, "선택한 글자를 클립보드에 넣지 못했다", e);
             }
         }
 

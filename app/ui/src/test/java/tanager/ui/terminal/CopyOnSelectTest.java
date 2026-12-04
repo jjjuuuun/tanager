@@ -112,6 +112,22 @@ class CopyOnSelectTest {
     }
 
     @Test
+    @DisplayName("네 번째 클릭은 JediTerm 이 고르지 않으므로 줄을 다시 넣지 않는다")
+    void fourthClickDoesNotCopyAgain() throws Exception {
+        // given
+        open(true);
+
+        // when
+        click(WORLD_COLUMN, 1);
+        click(WORLD_COLUMN, 2);
+        click(WORLD_COLUMN, 3);
+        click(WORLD_COLUMN, 4);
+
+        // then
+        assertThat(copied()).hasSize(2);
+    }
+
+    @Test
     @DisplayName("클립보드가 거절해도(다른 프로그램이 잡고 있음) 끌기 · 놓기는 예외 없이 끝나고 선택은 남는다")
     void refusedClipboardKeepsSelection() throws Exception {
         // given
