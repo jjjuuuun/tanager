@@ -111,6 +111,16 @@ final class WindowsAppProcesses implements AppProcesses {
         return Optional.empty();
     }
 
+    /** 살아 있고 기록한 시각에 시작한 바로 그 프로세스인가(#386) — 어느 앱에서 띄웠든. Windows 는 프로세스 표, WSL 은 {@code /proc/<pid>/stat}. */
+    @Override
+    public boolean isAlive(ShellEnvironment env, long pid, String started) {
+        Objects.requireNonNull(started, "started");
+        return switch (env) {
+            case ShellEnvironment.Windows _ -> sameProcess(pid, started).isPresent();
+            case ShellEnvironment.Wsl(String distro) -> sameLinuxProcess(procOf(distro, pid), started);
+        };
+    }
+
     @Override
     public boolean runsInPane(ShellEnvironment env, long pid, String started) {
         Objects.requireNonNull(started, "started");

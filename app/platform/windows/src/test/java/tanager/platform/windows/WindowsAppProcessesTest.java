@@ -194,4 +194,20 @@ class WindowsAppProcessesTest {
         // when / then
         assertThat(processes.paneOf(UBUNTU, 1497, "33394", Map.of(P1, 100L))).isEmpty();
     }
+
+    @Test
+    @DisplayName("살아 있는지: 시작 시각이 같은 그 프로세스면 어느 앱에서 띄웠든 살아 있다 — 끝났거나 pid 가 다시 쓰였으면 아니다(#386)")
+    void aliveAnywhere() {
+        // given: 다른 앱(99) 밑의 claude(30), WSL 의 1497
+        process(30, 99);
+        files.text(PROC + "\\stat", Optional.of(STAT));
+
+        // when / then
+        assertThat(processes.isAlive(WINDOWS, 30, fileTime(STARTED))).isTrue();
+        assertThat(processes.isAlive(WINDOWS, 30, fileTime(STARTED.plusSeconds(60))))
+                .isFalse();
+        assertThat(processes.isAlive(WINDOWS, 31, fileTime(STARTED))).isFalse();
+        assertThat(processes.isAlive(UBUNTU, 1497, "33394")).isTrue();
+        assertThat(processes.isAlive(UBUNTU, 1497, "99999")).isFalse();
+    }
 }
