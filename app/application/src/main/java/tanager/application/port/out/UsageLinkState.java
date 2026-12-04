@@ -23,6 +23,19 @@ public enum UsageLinkState {
     SCRIPT_MISSING,
     /** 고칠 파일이 링크 등 보통 파일이 아니다(dotfile 관리 도구) — 쓰지 않고 안내만 한다. */
     LINKED_FILE,
+    /**
+     * 상태줄이 실행 권한으로 바로 부르는 스크립트인데, 권한을 지키며 바꿀 방법이 없다(#390 리뷰 B1) — 고치지 않고 안내만 한다. 권한을 잃으면 상태줄이 멈춘다.
+     */
+    EXECUTABLE_SCRIPT,
+    /** 상태줄 스크립트가 홈 · 도구의 사용자 폴더 밖에 있다({@code /usr/local/bin} 등 — 다른 사용자도 쓸 수 있다) — 고치지 않고 안내만 한다. */
+    SCRIPT_OUTSIDE,
+    /**
+     * PowerShell 스크립트가 BOM 없는 UTF-8 인데 ASCII 밖 글자가 있다 — ASCII 밖 경로가 든 줄을 넣으면 Windows PowerShell 5.1 이 잘못 읽는다. 고치지 않고
+     * 안내만 한다.
+     */
+    SCRIPT_ENCODING,
+    /** 사용자 폴더 경로에 명령에 안전하게 넣을 수 없는 글자(작은따옴표)가 있다 — 새 상태줄을 만들지 않고 안내만 한다. */
+    UNQUOTABLE_PATH,
     /** 고치는 사이 다른 프로그램이 파일을 바꿨다 — 쓰지 않았고 다음에 다시 한다. */
     BUSY,
     /** 파일을 쓰지 못했다(권한 · 디스크 등). */
