@@ -108,6 +108,21 @@ class SidebarRendererAwaitingTest {
     }
 
     @Test
+    @DisplayName("실행 중이 아닌 대화 줄(복원 대기 · 잠시 남은 옛 대화)에는 기다림 점을 그리지 않는다")
+    void notRunningConversationHasNoWarnDot() {
+        // given
+        SidebarRenderer renderer = new SidebarRenderer();
+        renderer.awaiting(Set.of(TALK));
+
+        // when
+        ConversationLine line = render(renderer, conversation(false));
+
+        // then
+        assertThat(pixel(line, line.awaitingDot())).isNotEqualTo(rgb(ColorToken.WARN));
+        assertThat(pixel(line, line.runningDot())).isNotEqualTo(rgb(ColorToken.WARN));
+    }
+
+    @Test
     @DisplayName("기다림이 풀리면 다음 그리기부터 점이 없다")
     void clearingRemovesDot() {
         // given
