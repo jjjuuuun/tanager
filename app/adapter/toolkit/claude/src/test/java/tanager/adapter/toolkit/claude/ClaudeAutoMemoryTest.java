@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -576,6 +577,24 @@ class ClaudeAutoMemoryTest {
     }
 
     @Test
+    @DisplayName("큰 항목 파일은 앞부분만 읽고 줄 수를 >N 으로 보인다")
+    void largeTopicIsReadPartially() throws IOException {
+        // given
+        Path big = write(memoryDir(ENCODED).resolve("big.md"), "line\n".repeat(40_000));
+        AtomicLong read = new AtomicLong();
+        ClaudeToolkitProvider provider = new ClaudeToolkitProvider(file ->
+                file.equals(big) ? new CountingStream(Files.newInputStream(file), read) : Files.newInputStream(file));
+
+        // when
+        ToolkitScan scan = ok(provider.scan(query(PROJECT)));
+
+        // then
+        ToolkitItem item = item(scan, ToolkitKind.AUTO_MEMORY, ToolkitScope.LOCAL, "big.md");
+        assertThat(item.attributes()).contains(plain("lines", ">" + (AutoMemoryReader.MAX_FILE_BYTES / 5 + 1)));
+        assertThat(read.get()).isLessThanOrEqualTo(AutoMemoryReader.MAX_FILE_BYTES + 1L);
+    }
+
+    @Test
     @DisplayName("WSL 창의 폴더는 그 배포판 홈의 자동 메모리를, CLAUDE_CONFIG_DIR 이 있으면 그 폴더의 것을 읽는다")
     void claudeConfigDir() throws IOException {
         // given
@@ -668,6 +687,11 @@ class ClaudeAutoMemoryTest {
         // then
         assertThat(autoMemory(scan)).hasSize(AutoMemoryReader.MAX_TOPICS + 1);
         assertThat(names(scan, ToolkitKind.AUTO_MEMORY, ToolkitScope.LOCAL)).contains("MEMORY.md", "t000.md");
+        assertThat(scan.warnings())
+                .containsExactly(new ToolkitWarning.Truncated(
+                        new SourceRef(path(WSL, "/home/dev/.claude/projects/" + ENCODED + "/memory")),
+                        AutoMemoryReader.MAX_TOPICS,
+                        AutoMemoryReader.MAX_TOPICS + 5));
     }
 
     @Test

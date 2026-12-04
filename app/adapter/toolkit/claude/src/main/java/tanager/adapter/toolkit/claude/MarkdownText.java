@@ -43,15 +43,25 @@ record MarkdownText(String lines, Optional<String> heading, int imports) {
 
     /** 스트림의 앞 {@link #MAX_BYTES} + 1 바이트(넘는지 알기 위한 1). 스트림을 닫는다. */
     static byte[] head(InputStream raw) throws IOException {
-        try (InputStream in = new BoundedInputStream(raw, MAX_BYTES + 1L)) {
+        return head(raw, MAX_BYTES);
+    }
+
+    /** 스트림의 앞 {@code max} + 1 바이트. 스트림을 닫는다. */
+    static byte[] head(InputStream raw, int max) throws IOException {
+        try (InputStream in = new BoundedInputStream(raw, max + 1L)) {
             return in.readAllBytes();
         }
     }
 
     /** {@link #head} 가 읽은 바이트에서. */
     static MarkdownText of(byte[] head) {
-        boolean truncated = head.length > MAX_BYTES;
-        String text = new String(head, 0, Math.min(head.length, MAX_BYTES), StandardCharsets.UTF_8);
+        return of(head, MAX_BYTES);
+    }
+
+    /** {@link #head(InputStream, int)} 가 {@code max} 로 읽은 바이트에서. 넘었으면 줄 수 앞에 {@code >}. */
+    static MarkdownText of(byte[] head, int max) {
+        boolean truncated = head.length > max;
+        String text = new String(head, 0, Math.min(head.length, max), StandardCharsets.UTF_8);
         if (!text.isEmpty() && text.charAt(0) == BOM) {
             text = text.substring(1);
         }

@@ -341,6 +341,7 @@ public enum Msg {
     TOOLKIT_BADGE_PARENT("toolkit.badge.parent"),
     TOOLKIT_BADGE_MANAGED("toolkit.badge.managed"),
     TOOLKIT_BADGE_AUTO("toolkit.badge.auto"),
+    TOOLKIT_WARNING_TRUNCATED("toolkit.warning.truncated"),
     TOOLKIT_BADGE_SHADOWED("toolkit.badge.shadowed"),
     TOOLKIT_SCOPE_PROJECT("toolkit.scope.project"),
     TOOLKIT_SCOPE_USER("toolkit.scope.user"),

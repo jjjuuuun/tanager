@@ -11,9 +11,11 @@ import java.util.Optional;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.Attribute;
 import tanager.domain.toolkit.AttributeValue;
+import tanager.domain.toolkit.SourceRef;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
+import tanager.domain.toolkit.ToolkitWarning;
 
 /**
  * 자동 메모리(#379) — Claude Code 가 스스로 쌓는 {@code <사용자 폴더>/projects/<프로젝트>/memory/} 의 {@code MEMORY.md}(목록, 세션 시작 때
@@ -33,6 +35,12 @@ final class AutoMemoryReader implements ClaudeReader {
     /** 항목 파일을 읽는 최대 수(이름순). {@code MEMORY.md} 는 따로 센다 — 문서가 목록을 200줄까지만 읽으므로 그 넘게 쓰일 일은 드물다. */
     static final int MAX_TOPICS = 200;
 
+    /**
+     * 파일마다 읽는 최대 바이트 — 앞머리({@link Frontmatter#MAX_BYTES})와 같다. 넘으면 줄 수를 {@code >N} 으로 보인다. 최악 {@code (1 +
+     * MAX_TOPICS) × 64 KiB} 다. Claude Code 도 목록은 앞 25KB 만 읽는다.
+     */
+    static final int MAX_FILE_BYTES = 64 * 1024;
+
     /** {@code load} 속성 값 — 목록은 세션 시작 때, 항목 파일은 필요할 때 읽힌다. */
     static final String LOAD_INDEX = "index";
 
@@ -51,17 +59,24 @@ final class AutoMemoryReader implements ClaudeReader {
         }
         List<Location> topics = new ArrayList<>();
         Optional<Location> index = Optional.empty();
+        int total = 0;
         for (Location file : out.list(memory.get())) {
             String name = file.name();
             if (name.equals(INDEX)) {
                 index = Optional.of(file);
-            } else if (name.endsWith(EXTENSION) && !name.startsWith(".") && topics.size() < MAX_TOPICS) {
-                topics.add(file);
+            } else if (name.endsWith(EXTENSION) && !name.startsWith(".")) {
+                total++;
+                if (topics.size() < MAX_TOPICS) {
+                    topics.add(file);
+                }
             }
         }
         index.ifPresent(file -> note(out, file, true));
         for (Location file : topics) {
             note(out, file, false);
+        }
+        if (total > topics.size()) {
+            out.warning(new ToolkitWarning.Truncated(new SourceRef(memory.get().env()), topics.size(), total));
         }
     }
 
@@ -114,8 +129,8 @@ final class AutoMemoryReader implements ClaudeReader {
     /** 한 번 열어 읽은 앞머리와 본문 요약. */
     private record Note(Result<Frontmatter, FormatError> frontmatter, MarkdownText text) {
         static Note read(InputStream in) throws IOException {
-            byte[] head = MarkdownText.head(in);
-            return new Note(Frontmatter.read(new ByteArrayInputStream(head)), MarkdownText.of(head));
+            byte[] head = MarkdownText.head(in, MAX_FILE_BYTES);
+            return new Note(Frontmatter.read(new ByteArrayInputStream(head)), MarkdownText.of(head, MAX_FILE_BYTES));
         }
     }
 }

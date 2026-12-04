@@ -17,6 +17,9 @@ final class ToolkitWarnings {
                         ? Msg.TOOLKIT_WARNING_MALFORMED_LINE.text(
                                 source.file().path(), Integer.toString(line.getAsInt()), problem(problem))
                         : Msg.TOOLKIT_WARNING_MALFORMED.text(source.file().path(), problem(problem));
+            case ToolkitWarning.Truncated(var source, var shown, var total) ->
+                Msg.TOOLKIT_WARNING_TRUNCATED.text(
+                        source.file().path(), Integer.toString(shown), Integer.toString(total));
             case ToolkitWarning.ProviderFailed(var provider) ->
                 Msg.TOOLKIT_WARNING_PROVIDER_FAILED.text(provider.value());
             case ToolkitWarning.HomeUnknown(var env) -> Msg.TOOLKIT_WARNING_HOME_UNKNOWN.text(environment(env));
