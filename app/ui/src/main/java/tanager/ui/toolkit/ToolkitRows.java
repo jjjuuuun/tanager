@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import tanager.domain.toolkit.Attribute;
+import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
@@ -32,10 +34,13 @@ import tanager.domain.toolkit.ToolkitView;
 public final class ToolkitRows {
     private static final Comparator<ToolkitItem> BY_NAME =
             Comparator.comparing(ToolkitItem::name, String.CASE_INSENSITIVE_ORDER);
-    // 자동 메모리는 수십 개일 수 있어 사람이 쓴 메모리 · 규칙 사이에 섞지 않고 섹션 끝에 모은다(#379)
+    // 자동 메모리는 수십 개일 수 있어 사람이 쓴 메모리 · 규칙 사이에 섞지 않고 섹션 끝에 모은다. 그 안에서는 세션 시작 때 읽히는
+    // 목록 파일(load=index)이 맨 앞이다(#379)
     private static final Comparator<ToolkitItem> IN_SECTION = Comparator.comparing(
                     (ToolkitItem item) -> item.kind() == ToolkitKind.AUTO_MEMORY)
+            .thenComparing(item -> !isIndex(item))
             .thenComparing(BY_NAME);
+    private static final Attribute INDEX = new Attribute("load", new AttributeValue.Plain("index"));
 
     private ToolkitRows() {}
 
@@ -209,6 +214,10 @@ public final class ToolkitRows {
                 || item.description()
                         .map(text -> text.toLowerCase(Locale.ROOT).contains(needle))
                         .orElse(false);
+    }
+
+    private static boolean isIndex(ToolkitItem item) {
+        return item.attributes().contains(INDEX);
     }
 
     // 이름순(자동 메모리는 끝에), 그다음 가려진 항목을 가린 항목 바로 아래로 옮긴다(가린 항목이 이 목록에 있을 때만)
