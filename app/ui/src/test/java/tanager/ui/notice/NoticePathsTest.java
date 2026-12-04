@@ -21,7 +21,9 @@ class NoticePathsTest {
                 "Opened the folder: /home/me/a.txt.|/home/me/a.txt",
                 "\"/tmp/ab\" 를 열지 못했다|/tmp/ab",
                 "D:/work/x 폴더가 없다|D:/work/x",
-                "/tmp 폴더가 없다|/tmp",
+                "/tmp/x 폴더가 없다|/tmp/x",
+                "폴더:/tmp/x 를 열었다|/tmp/x",
+                "\u201C/tmp/x\u201D 를 열었다|/tmp/x",
             })
     @DisplayName("문장 속 첫 절대 경로를 찾고 뒤에 붙은 문장 부호는 뺀다")
     void findsFirstAbsolutePath(String text, String path) {
@@ -35,9 +37,13 @@ class NoticePathsTest {
                 "https://example.com/x 에 연결하지 못했다",
                 "1/2 단계",
                 "경로 없음 / 그냥 문장",
+                "/review is a Claude Code command in another environment",
+                "start with /, a drive letter or **",
+                "no /, \\, . or ..",
+                "/tmp 하나뿐인 폴더",
                 "",
             })
-    @DisplayName("절대 경로가 없으면 비어 있다 — 상대 경로 · 주소 · 분수 · 홀로 선 / 는 경로가 아니다")
+    @DisplayName("절대 경로가 없으면 비어 있다 — 상대 경로 · 주소 · 분수 · 홀로 선 / · 슬래시 명령 · 폴더 하나는 경로가 아니다")
     void noPath(String text) {
         assertThat(NoticePaths.find(text)).isEmpty();
     }

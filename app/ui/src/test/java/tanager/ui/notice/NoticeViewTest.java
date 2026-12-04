@@ -228,6 +228,23 @@ class NoticeViewTest {
         assertThat(shown().badge()).isEmpty();
         assertThat(shown().tint()).isEmpty();
         assertThat(shown().shape()).isEqualTo(ChromeIcon.Shape.BELL);
+        assertThat(icon.getToolTipText()).isEqualTo("알림");
+    }
+
+    @Test
+    @DisplayName("읽은 주의 알림이 같은 문장으로 다시 와도 깜빡이지 않는다")
+    void repeatedWarningDoesNotAlert() {
+        // given
+        view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
+        click(icon);
+        mouse(terminal, MouseEvent.MOUSE_PRESSED);
+
+        // when
+        view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
+
+        // then
+        assertThat(view.blinking()).isFalse();
+        assertThat(shown().badge()).isEmpty();
     }
 
     @Test

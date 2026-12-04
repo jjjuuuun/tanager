@@ -350,7 +350,7 @@ final class MainWindow {
         this.noticeView = new NoticeView(
                 rail.noticeButton(), motion, InstantSource.system(), ZoneId.systemDefault(), MainWindow::copy);
         sidebar.opener(opener);
-        // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
+        // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 알림 아이콘으로(#391)
         sidebar.conversations(
                 new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
         // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 접기로 띄우기 전에 놓는다
@@ -557,7 +557,7 @@ final class MainWindow {
     }
 
     /**
-     * 설정을 (다시) 읽었다(FR-CFG-03). 키 표를 새 재정의로 바꾸고 툴팁 · 키 도움말을 다시 쓰며, 키 설정 문제는 상태줄에 알린다(#183). EDT 에서
+     * 설정을 (다시) 읽었다(FR-CFG-03). 키 표를 새 재정의로 바꾸고 툴팁 · 키 도움말을 다시 쓰며, 키 설정 문제는 알림 아이콘에 알린다(#183, #391). EDT 에서
      * 부른다.
      */
     void settingsChanged(AppConfig config) {
@@ -1316,6 +1316,7 @@ final class MainWindow {
         windowTracker.flush();
         resourceFeed.ifPresent(Subscription::cancel);
         usageFeed.ifPresent(Subscription::cancel);
+        noticeView.close();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().removeChangeListener(menuWatcher);
         List<CompletableFuture<?>> exits = new ArrayList<>();
