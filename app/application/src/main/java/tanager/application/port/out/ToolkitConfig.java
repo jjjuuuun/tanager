@@ -17,22 +17,34 @@ import tanager.domain.toolkit.ProviderId;
  * @param importClaudeProjects Claude Code 작업 이력 · 대화 목록을 가져오는가(FR-TK-09)
  * @param paths 공급자별 위치 지정({@code toolkit.paths}, #251). 없는 공급자는 기본 위치를 쓴다
  * @param resumeOnRestore 앱을 다시 켜면 창에서 돌던 대화를 이어 여는가({@code toolkit.resumeOnRestore}, #386)
+ * @param autoConnectUsage 도구의 사용률을 자동으로 연결하는가({@code toolkit.autoConnectUsage}, FR-TK-11 개정, #390 — 도구의 상태줄 설정 ·
+ *     스크립트를 고친다, ADR-0025)
  */
 public record ToolkitConfig(
         List<String> providers,
         boolean importClaudeProjects,
         Map<ProviderId, ProviderPaths> paths,
-        boolean resumeOnRestore) {
+        boolean resumeOnRestore,
+        boolean autoConnectUsage) {
     private static final ToolkitConfig DEFAULTS = new ToolkitConfig(List.of(), true);
 
-    /** 위치 지정이 없고 이어 열기가 켜진 설정. */
+    /** 위치 지정이 없고 이어 열기 · 사용률 자동 연결이 켜진 설정. */
     public ToolkitConfig(List<String> providers, boolean importClaudeProjects) {
         this(providers, importClaudeProjects, Map.of());
     }
 
-    /** 이어 열기가 켜진 설정. */
+    /** 이어 열기 · 사용률 자동 연결이 켜진 설정. */
     public ToolkitConfig(List<String> providers, boolean importClaudeProjects, Map<ProviderId, ProviderPaths> paths) {
         this(providers, importClaudeProjects, paths, true);
+    }
+
+    /** 사용률 자동 연결이 켜진 설정. */
+    public ToolkitConfig(
+            List<String> providers,
+            boolean importClaudeProjects,
+            Map<ProviderId, ProviderPaths> paths,
+            boolean resumeOnRestore) {
+        this(providers, importClaudeProjects, paths, resumeOnRestore, true);
     }
 
     public ToolkitConfig {
@@ -78,7 +90,7 @@ public record ToolkitConfig(
         return Map.of();
     }
 
-    /** SDD §9.3 의 기본값: 등록된 공급자 모두, 대화 가져오기 켬, 위치 지정 없음, 이어 열기 켬. */
+    /** SDD §9.3 의 기본값: 등록된 공급자 모두, 대화 가져오기 켬, 위치 지정 없음, 이어 열기 켬, 사용률 자동 연결 켬. */
     public static ToolkitConfig defaults() {
         return DEFAULTS;
     }

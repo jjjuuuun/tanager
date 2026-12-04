@@ -50,4 +50,9 @@ public interface HostFiles {
      * @param variables 읽을 환경 변수 이름(공급자가 정한다 — 예 {@code CLAUDE_CONFIG_DIR})
      */
     Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables);
+
+    /** 그 환경 안에서 권한을 지키며 파일을 바꾸는 방법(#390). 기본은 아무 파일도 다루지 않는다. */
+    default ModeKeepingReplace modeKeepingReplace() {
+        return ModeKeepingReplace.none();
+    }
 }

@@ -30,7 +30,13 @@ final class ProviderQueries {
         return home.map(h -> {
             Map<String, String> wanted = new HashMap<>(h.variables());
             wanted.keySet().retainAll(variables);
-            return new ProviderQuery(env, h.home(), wanted, toolkit.pathsFor(id, env), hostFiles::hostPath);
+            return new ProviderQuery(
+                    env,
+                    h.home(),
+                    wanted,
+                    toolkit.pathsFor(id, env),
+                    hostFiles::hostPath,
+                    hostFiles.modeKeepingReplace());
         });
     }
 }

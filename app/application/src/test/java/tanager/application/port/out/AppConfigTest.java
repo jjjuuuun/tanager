@@ -88,7 +88,7 @@ class AppConfigTest {
     }
 
     @Test
-    @DisplayName("도구함 기본값은 공급자 목록이 비어(등록된 공급자 모두) 있고 대화 가져오기가 켜져 있다")
+    @DisplayName("도구함 기본값은 공급자 목록이 비어(등록된 공급자 모두) 있고 대화 가져오기 · 사용률 자동 연결이 켜져 있다")
     void toolkitDefaultsAllProvidersAndImport() {
         // when
         ToolkitConfig defaults = ToolkitConfig.defaults();
@@ -96,6 +96,7 @@ class AppConfigTest {
         // then
         assertThat(defaults.providers()).isEmpty();
         assertThat(defaults.importClaudeProjects()).isTrue();
+        assertThat(defaults.autoConnectUsage()).isTrue();
     }
 
     @Test

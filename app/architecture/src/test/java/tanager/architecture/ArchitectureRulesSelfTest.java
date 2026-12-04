@@ -315,6 +315,20 @@ class ArchitectureRulesSelfTest {
     }
 
     @Test
+    @DisplayName("도구함 쓰기 금지의 예외는 claude 어댑터의 UsageLinkWriter 하나뿐이다(#390, ADR-0025)")
+    void toolkitWriteRuleAllowsOnlyUsageLinkWriter() {
+        // when
+        List<String> details = ArchitectureRules.toolkitAdaptersDoNotWriteFiles(FIXTURE)
+                .evaluate(fixtures)
+                .getFailureReport()
+                .getDetails();
+
+        // then
+        assertThat(details).noneMatch(d -> d.contains("claude.UsageLinkWriter"));
+        assertThat(details).anyMatch(d -> d.contains("claude.OtherClaudeWriter"));
+    }
+
+    @Test
     @DisplayName("도구함 쓰기 금지 규칙은 삭제 · 이동 · 디렉터리 생성 · 쓰기 스트림 · 파일 채널 · Jackson 쓰기를 잡는다")
     void toolkitWriteRuleCatchesOtherWritePaths() {
         // when

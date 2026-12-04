@@ -161,7 +161,14 @@ public final class CoreSettings implements SettingsContributor {
                                 "claude",
                                 "resume",
                                 "restore",
-                                "startup")),
+                                "startup"),
+                        // 사용률을 자동으로 연결한다(#390)
+                        field(
+                                ConfigPath.of("toolkit", "autoConnectUsage"),
+                                new FieldType.Bool(),
+                                "usage",
+                                "claude",
+                                "statusline")),
                 section(
                         "history",
                         70,

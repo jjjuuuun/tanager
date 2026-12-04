@@ -17,6 +17,7 @@ import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.FakeScheduler;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.LoadedConfig;
+import tanager.application.port.out.ModeKeepingReplace;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.ProviderQuery;
@@ -25,7 +26,10 @@ import tanager.application.port.out.ScriptedUsageSource;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.application.port.out.UsageError;
+import tanager.application.port.out.UsageLink;
+import tanager.application.port.out.UsageLinkState;
 import tanager.application.port.out.UsageSetup;
+import tanager.application.port.out.UsageSource;
 import tanager.application.state.AppState;
 import tanager.application.state.FakeClock;
 import tanager.application.state.ManualExecutor;
@@ -310,5 +314,295 @@ class UsageWatcherTest {
 
         // then
         assertThat(setups.join()).extracting(UsageSetup::env).containsExactly(WIN, UBUNTU);
+    }
+
+    // ---- 자동 연결(#390) ----
+
+    private static ToolkitConfig autoConnect(boolean on) {
+        return new ToolkitConfig(List.of(), true, Map.of(), true, on);
+    }
+
+    @Test
+    @DisplayName("자동 연결이 켜져 있으면 읽기 전에 환경마다 한 번 연결하고, 방금 연결한 것을 그 보고에서 한 번 알린다")
+    void connectsOncePerEnvironment() {
+        // given · when
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN);
+        assertThat(last().linked()).containsExactly(new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+
+        // when — 주기 · 다시 읽기 · 창 활성화
+        advance(UsageWatcher.INTERVAL);
+        watcher.refresh();
+        settle();
+
+        // then — 다시 연결하지 않고 다시 알리지 않는다
+        assertThat(source.connected()).containsExactly(WIN);
+        assertThat(last().linked()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이미 연결된 환경은 알리지 않는다 — 파일을 바꾸지 않은 연결됨")
+    void alreadyConnectedIsQuiet() {
+        // given
+        source.linkState(WIN, UsageLinkState.CONNECTED);
+
+        // when
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN);
+        assertThat(reports).allSatisfy(report -> assertThat(report.linked()).isEmpty());
+    }
+
+    @Test
+    @DisplayName("자동 연결을 끄면 연결하지 않는다. 다시 켜면 그때 연결한다")
+    void offDoesNotConnect() {
+        // given · when
+        settings(autoConnect(false));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+        advance(UsageWatcher.INTERVAL);
+
+        // then
+        assertThat(source.connected()).isEmpty();
+        assertThat(source.queries()).isNotEmpty();
+
+        // when
+        settings(autoConnect(true));
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN);
+    }
+
+    @Test
+    @DisplayName("WSL 배포판은 그 배포판의 창이 처음 열릴 때 연결한다 — 그 전에는 건드리지 않는다(VM 을 깨우지 않는다)")
+    void connectsWslWhenItsFirstPaneOpens() {
+        // given
+        ready();
+        assertThat(source.connected()).containsExactly(WIN);
+
+        // when
+        ubuntuSession();
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN, UBUNTU);
+        assertThat(last().linked()).containsExactly(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("설정 파일이 깨졌으면 한 번만 알린다 — 느린 주기로 다시 판정해도 같은 상태면 다시 알리지 않는다. 안내만 할 경우는 알리지 않는다")
+    void announcesProblemsOnce() {
+        // given
+        source.linkState(WIN, UsageLinkState.BROKEN_SETTINGS);
+        source.linkState(UBUNTU, UsageLinkState.INLINE_COMMAND);
+
+        // when
+        ready();
+        ubuntuSession();
+        advance(UsageWatcher.INTERVAL);
+        advance(UsageWatcher.LINK_RETRY);
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN, UBUNTU, WIN, UBUNTU);
+        assertThat(reports)
+                .flatExtracting(UsageReport::linked)
+                .containsExactly(UsageLink.of(WIN, UsageLinkState.BROKEN_SETTINGS));
+    }
+
+    @Test
+    @DisplayName("안내 상태는 느린 주기(LINK_RETRY)마다 다시 판정한다 — 사용자가 고치면 그때 연결하고 알린다. 그 사이 주기에는 다시 하지 않는다")
+    void reconnectsAfterFix() {
+        // given
+        source.linkState(WIN, UsageLinkState.BROKEN_SETTINGS);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // when
+        source.linkState(WIN, UsageLinkState.NOT_CONNECTED);
+        advance(UsageWatcher.INTERVAL);
+        int beforeRetry = source.connected().size();
+        advance(UsageWatcher.LINK_RETRY);
+
+        // then
+        assertThat(beforeRetry).isEqualTo(1);
+        assertThat(reports)
+                .flatExtracting(UsageReport::linked)
+                .containsExactly(
+                        UsageLink.of(WIN, UsageLinkState.BROKEN_SETTINGS),
+                        new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("연결 방법 창을 열면 안내 상태를 지금 다시 본다 — 고쳤으면 '아직'으로 보이고 다음 주기에 연결한다")
+    void setupsRecheckGuides() {
+        // given
+        source.linkState(WIN, UsageLinkState.INLINE_COMMAND);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+        source.linkState(WIN, UsageLinkState.NOT_CONNECTED);
+
+        // when
+        var setups = watcher.setups().toCompletableFuture();
+        settle();
+        advance(UsageWatcher.INTERVAL);
+
+        // then
+        assertThat(setups.join()).extracting(UsageSetup::link).containsExactly(UsageLinkState.NOT_CONNECTED);
+        assertThat(source.connected()).containsExactly(WIN, WIN);
+        assertThat(last().linked()).containsExactly(new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("쓰기에 실패한 환경은 앱 실행 동안 다시 쓰지 않는다 — 실패를 되풀이하지 않게")
+    void failureIsNotRetried() {
+        // given
+        source.connectAnswer(WIN, UsageLinkState.FAILED);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // when
+        advance(UsageWatcher.LINK_RETRY);
+        advance(UsageWatcher.LINK_RETRY);
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN);
+        assertThat(reports)
+                .flatExtracting(UsageReport::linked)
+                .containsExactly(UsageLink.of(WIN, UsageLinkState.FAILED));
+    }
+
+    @Test
+    @DisplayName("고치는 사이 다른 프로그램이 파일을 바꿨으면(BUSY) 다음 주기에 다시 한다")
+    void retriesWhenBusy() {
+        // given
+        source.connectAnswer(WIN, UsageLinkState.BUSY);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+        assertThat(reports).flatExtracting(UsageReport::linked).isEmpty();
+
+        // when
+        source.connectAnswer(WIN, UsageLinkState.CONNECTED);
+        advance(UsageWatcher.INTERVAL);
+        advance(UsageWatcher.INTERVAL);
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN, WIN);
+    }
+
+    @Test
+    @DisplayName("공급자가 연결하다 예외를 던지면 쓰기 실패로 알리고 읽기는 계속한다")
+    void connectExceptionIsFailure() {
+        // given
+        source.answer(WIN, Result.ok(usage(WIN, T0, 0.4)));
+        UsageSource throwing = new UsageSource() {
+            @Override
+            public ProviderId id() {
+                return CLAUDE;
+            }
+
+            @Override
+            public boolean supports(ShellEnvironment env) {
+                return true;
+            }
+
+            @Override
+            public Result<ToolUsage, UsageError> read(ProviderQuery query) {
+                return source.read(query);
+            }
+
+            @Override
+            public List<UsageSetup> setup(ProviderQuery query) {
+                return List.of();
+            }
+
+            @Override
+            public UsageLink connect(ProviderQuery query) {
+                throw new IllegalStateException("버그");
+            }
+        };
+        UsageWatcher other = new UsageWatcher(actor, List.of(throwing), hostFiles, scheduler, io, clock, ui);
+        settings(autoConnect(true));
+        detected(WIN);
+
+        // when
+        other.subscribe(reports::add);
+        settle();
+
+        // then
+        assertThat(last().linked()).containsExactly(UsageLink.of(WIN, UsageLinkState.FAILED));
+        assertThat(last().shown()).contains(usage(WIN, T0, 0.4));
+    }
+
+    @Test
+    @DisplayName("연결 방법 창은 환경마다 지금 연결 상태를 같이 받는다 — 꺼져 있으면 OFF, 앞서 쓰지 못했으면 그 이유")
+    void setupsCarryLinkState() {
+        // given
+        source.linkState(UBUNTU, UsageLinkState.INLINE_COMMAND);
+        source.connectAnswer(WIN, UsageLinkState.FAILED);
+        ready();
+        ubuntuSession();
+
+        // when
+        var setups = watcher.setups().toCompletableFuture();
+        settle();
+
+        // then
+        assertThat(setups.join())
+                .extracting(UsageSetup::env, UsageSetup::link)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(WIN, UsageLinkState.FAILED),
+                        org.assertj.core.groups.Tuple.tuple(UBUNTU, UsageLinkState.INLINE_COMMAND));
+
+        // when
+        settings(autoConnect(false));
+        source.linkState(WIN, UsageLinkState.NOT_CONNECTED);
+        var off = watcher.setups().toCompletableFuture();
+        settle();
+
+        // then
+        assertThat(off.join()).extracting(UsageSetup::link).first().isEqualTo(UsageLinkState.OFF);
+    }
+
+    @Test
+    @DisplayName("공급자가 받는 쿼리에는 플랫폼의 '그 환경 안에서 권한을 지키며 바꾸기'가 들어 있다(#390)")
+    void queryCarriesModeKeepingReplace() {
+        // given
+        ModeKeepingReplace inside = new ModeKeepingReplace() {
+            @Override
+            public boolean handles(WorkspacePath target) {
+                return true;
+            }
+
+            @Override
+            public boolean replace(WorkspacePath target, WorkspacePath temp) {
+                return true;
+            }
+        };
+        hostFiles.withModeKeepingReplace(inside);
+
+        // when
+        ready();
+
+        // then
+        assertThat(source.queries())
+                .isNotEmpty()
+                .allSatisfy(query -> assertThat(query.replace()).isSameAs(inside));
     }
 }

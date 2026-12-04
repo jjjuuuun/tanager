@@ -102,6 +102,70 @@ class UsageScriptsTest {
     }
 
     @Test
+    @DisplayName("bash 한 줄: 쓰지 못해도(없는 폴더) set -euo pipefail 스크립트를 끝내지 않고 오류 글도 내지 않는다(#390)")
+    void bashLineWriteFailureIsQuiet() throws Exception {
+        // given
+        Path usage = dir.resolve("missing").resolve("usage.json");
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(
+                script,
+                "#!/usr/bin/env bash\nset -euo pipefail\ninput=$(cat)\n"
+                        + UsageScripts.bashLine(slashed(usage))
+                        + "\necho mine\n");
+
+        // when
+        Run run = run(List.of(bash(), slashed(script)), ClaudeUsageSourceTest.DOCUMENTED);
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        assertThat(usage).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("bash 한 줄: set -C(noclobber)인 스크립트에서도 있던 사용률 파일을 덮어쓴다(#390)")
+    void bashLineOverwritesUnderNoclobber() throws Exception {
+        // given
+        Path usage = dir.resolve("usage.json");
+        Files.writeString(usage, "{}");
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(
+                script,
+                "#!/usr/bin/env bash\nset -Ceuo pipefail\ninput=$(cat)\n"
+                        + UsageScripts.bashLine(slashed(usage))
+                        + "\necho mine\n");
+
+        // when
+        Run run = run(List.of(bash(), slashed(script)), ClaudeUsageSourceTest.DOCUMENTED);
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        assertSaved(usage);
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 한 줄: StrictMode · ErrorActionPreference Stop 인 스크립트에서 사용률이 없거나 쓰지 못해도 스크립트를 끝내지 않는다(#390)")
+    void powerShellLineInStrictScript() throws Exception {
+        // given
+        Path usage = dir.resolve("missing").resolve("usage.json");
+        Path script = dir.resolve("mine.ps1");
+        Files.writeString(
+                script,
+                "Set-StrictMode -Version Latest\n$ErrorActionPreference = 'Stop'\n"
+                        + "$input_json = $input | Out-String | ConvertFrom-Json\n"
+                        + UsageScripts.powerShellLine(slashed(usage))
+                        + "\nWrite-Output mine\n");
+        List<String> command =
+                List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", slashed(script));
+
+        // when · then
+        assertThat(run(command, NO_LIMITS)).isEqualTo(new Run(0, "mine"));
+        assertThat(run(command, ClaudeUsageSourceTest.DOCUMENTED)).isEqualTo(new Run(0, "mine"));
+        assertThat(usage).doesNotExist();
+    }
+
+    @Test
     @Tag("windows")
     @EnabledOnOs(OS.WINDOWS)
     @DisplayName("PowerShell 5.1 스크립트: 사용률만 파일로 남기고 모델 이름을 보인다. 사용률이 없는 입력은 앞 값을 지우지 않는다")
@@ -110,7 +174,9 @@ class UsageScriptsTest {
         Path usage = dir.resolve("it's usage.json");
         Path script = dir.resolve("statusline.ps1");
         Files.writeString(script, UsageScripts.powerShellScript(slashed(usage)));
-        List<String> command = new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass"));
+        // 자동 연결이 쓰는 실행 정책 — 이 컴퓨터에서 만든 파일이라 RemoteSigned 로 돈다(#390)
+        List<String> command =
+                new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned"));
         command.addAll(List.of("-File", slashed(script)));
 
         // when
@@ -135,6 +201,9 @@ class UsageScriptsTest {
         assertThat(bash.at("/statusLine/type").stringValue()).isEqualTo("command");
         assertThat(bash.at("/statusLine/command").stringValue()).isEqualTo("bash '/home/o'\\''me/a b.sh'");
         assertThat(powerShell.at("/statusLine/command").stringValue())
-                .isEqualTo("powershell -NoProfile -ExecutionPolicy Bypass -File \"C:/A B/s.ps1\"");
+                .isEqualTo("powershell -NoProfile -ExecutionPolicy RemoteSigned -File 'C:/A B/s.ps1'");
+        assertThat(UsageScripts.powerShellCommandFor("C:/A B/s.ps1"))
+                .contains("powershell -NoProfile -ExecutionPolicy RemoteSigned -File 'C:/A B/s.ps1'");
+        assertThat(UsageScripts.powerShellCommandFor("C:/o'me/s.ps1")).isEmpty();
     }
 }

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.out.UsageLinkState;
 import tanager.application.port.out.UsageSetup;
 import tanager.domain.history.ShellEnvironment;
 import tanager.ui.i18n.Messages;
@@ -26,7 +27,8 @@ class UsageSetupPanelTest {
             "{settings}",
             "C:/Users/user/.claude/s.ps1",
             "script",
-            "line");
+            "line",
+            UsageLinkState.CONNECTED);
     private static final UsageSetup UBUNTU = new UsageSetup(
             new ShellEnvironment.Wsl("Ubuntu"),
             UsageSetup.Shell.BASH,
@@ -34,7 +36,8 @@ class UsageSetupPanelTest {
             "{bash}",
             "/home/user/.claude/s.sh",
             "bash script",
-            "bash line");
+            "bash line",
+            UsageLinkState.INLINE_COMMAND);
 
     private LookAndFeel previous;
 
@@ -109,5 +112,33 @@ class UsageSetupPanelTest {
         // then
         assertThat(panel.choices()).isEmpty();
         assertThat(panel.copyButtons()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("환경마다 맨 위에 연결 상태를 보인다 — 연결됨 / 연결 안 됨(이유)(#390)")
+    void showsLinkState() {
+        // given
+        UsageSetupPanel panel = new UsageSetupPanel(List.of(WINDOWS, UBUNTU), text -> {});
+
+        // then
+        assertThat(panel.shownText()).contains("연결됨 — Claude Code 가 답할 때마다 사용률을 남긴다");
+
+        // when
+        panel.choose(1);
+
+        // then
+        assertThat(panel.shownText()).contains("연결 안 됨 — statusLine 의 command 가 스크립트 파일 하나를 부르는 모양이 아니다");
+    }
+
+    @Test
+    @DisplayName("모든 연결 상태에 영어 · 한국어 문장이 있다")
+    void everyStateHasText() {
+        for (Locale locale : List.of(Locale.ENGLISH, Locale.KOREAN)) {
+            for (UsageLinkState state : UsageLinkState.values()) {
+                assertThat(UsageSetupPanel.linkText(Messages.of(locale), state))
+                        .as(locale + " " + state)
+                        .isNotBlank();
+            }
+        }
     }
 }

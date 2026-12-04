@@ -32,6 +32,7 @@ public final class UsageView {
     private final UsageText text;
     private final Executor ui;
     private final Consumer<String> clipboard;
+    private final Consumer<List<String>> notices;
     private final UsageCard card;
     private final ClickCard popup;
     private UsageReport report = UsageReport.none();
@@ -40,6 +41,7 @@ public final class UsageView {
      * @param button 레일의 사용률 버튼
      * @param ui EDT 로 넘기는 실행기
      * @param clipboard 글자를 클립보드에 넣는다
+     * @param notices 상태줄 알림에 문장을 더한다(자동 연결 결과, #390)
      */
     public UsageView(
             WatchUsageUseCase usage,
@@ -49,8 +51,9 @@ public final class UsageView {
             Locale locale,
             ZoneId zone,
             Executor ui,
-            Consumer<String> clipboard) {
-        this(usage, button, motion, clock, new UsageText(Messages.of(locale), zone), ui, clipboard);
+            Consumer<String> clipboard,
+            Consumer<List<String>> notices) {
+        this(usage, button, motion, clock, new UsageText(Messages.of(locale), zone), ui, clipboard, notices);
     }
 
     UsageView(
@@ -60,13 +63,15 @@ public final class UsageView {
             InstantSource clock,
             UsageText text,
             Executor ui,
-            Consumer<String> clipboard) {
+            Consumer<String> clipboard,
+            Consumer<List<String>> notices) {
         this.usage = Objects.requireNonNull(usage, "usage");
         this.button = Objects.requireNonNull(button, "button");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.text = Objects.requireNonNull(text, "text");
         this.ui = Objects.requireNonNull(ui, "ui");
         this.clipboard = Objects.requireNonNull(clipboard, "clipboard");
+        this.notices = Objects.requireNonNull(notices, "notices");
         this.card = new UsageCard(motion, new CardActions());
         this.popup = new ClickCard(button, card, this::render);
     }
@@ -76,6 +81,10 @@ public final class UsageView {
         return usage.subscribe(next -> {
             report = next;
             render();
+            List<String> said = text.notices(next);
+            if (!said.isEmpty()) {
+                notices.accept(said);
+            }
         });
     }
 
