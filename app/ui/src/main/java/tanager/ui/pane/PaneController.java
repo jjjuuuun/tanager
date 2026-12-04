@@ -21,7 +21,6 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.beans.PropertyChangeListener;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -312,7 +311,7 @@ public final class PaneController {
      */
     public void pasteFiles(List<Path> files) {
         if (state instanceof PaneState.Running) {
-            filesText(files).ifPresent(text -> send(widget.pasted(text).getBytes(StandardCharsets.UTF_8)));
+            filesText(files).ifPresent(widget::paste);
         }
     }
 

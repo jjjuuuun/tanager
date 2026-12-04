@@ -161,8 +161,11 @@ class PaneControllerTest {
         });
         drain();
 
-        // then
+        // then: 붙여넣기와 같은 길(JediTerm 의 입력 실행기)로 간다 — 키 입력과 순서가 같다
         assertThat(host.filesAsked).containsExactly(new FilesAsked(files, PaneFixtures.CMD));
+        org.awaitility.Awaitility.await()
+                .atMost(Duration.ofSeconds(2))
+                .until(() -> !sessions.streams.getFirst().written().isEmpty());
         assertThat(sessions.streams.getFirst().written())
                 .extracting(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
                 .containsExactly("\"C:\\my docs\\b.txt\"");

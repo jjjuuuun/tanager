@@ -12,6 +12,7 @@ import com.jediterm.terminal.model.StyleState;
 import com.jediterm.terminal.model.TerminalSelection;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.terminal.ui.JediTermWidget;
+import com.jediterm.terminal.ui.TerminalAction;
 import com.jediterm.terminal.ui.TerminalPanel;
 import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
@@ -193,12 +194,31 @@ public final class TanagerTermWidget extends JediTermWidget {
     }
 
     /**
-     * {@code text} 를 붙여넣기로 보낼 글자(#384 — 끌어 놓은 경로). 안쪽 프로그램이 bracketed paste 를 켰으면 JediTerm 의 붙여넣기처럼 시작 ·
-     * 끝 표시로 감싼다 — 그래야 Claude Code 같은 프로그램이 친 글자가 아니라 붙여넣은 글자로 받는다.
+     * {@code text} 를 붙여넣기로 셸에 보낸다(#384 — 끌어 놓은 경로). JediTerm 의 붙여넣기 동작이 클립보드 대신 이 글자를 한 번 받아 보낸다 —
+     * 안쪽 프로그램이 켠 bracketed paste · 키 입력과의 순서 · 맨 아래로 스크롤이 붙여넣기와 같다. Enter 는 붙이지 않는다. EDT 에서 부른다.
      */
-    public String pasted(String text) {
-        Objects.requireNonNull(text, "text");
-        return ((BundledBoldPanel) getTerminalPanel()).bracketedPaste ? "\u001b[200~" + text + "\u001b[201~" : text;
+    public void paste(String text) {
+        FilePasteHandler handler = ((BundledBoldPanel) getTerminalPanel()).paste;
+        handler.pasteOnce(Objects.requireNonNull(text, "text"));
+        try {
+            String name = settings.getPasteActionPresentation().getName();
+            KeyEvent none = new KeyEvent(
+                    getTerminalPanel(),
+                    KeyEvent.KEY_PRESSED,
+                    System.currentTimeMillis(),
+                    0,
+                    KeyEvent.VK_UNDEFINED,
+                    KeyEvent.CHAR_UNDEFINED);
+            for (TerminalAction action : getTerminalPanel().getActions()) {
+                if (action.getName().equals(name)) {
+                    action.actionPerformed(none);
+                    return;
+                }
+            }
+        } finally {
+            // 동작을 못 찾았거나 셸이 없어 읽지 않았으면 다음 붙여넣기로 새지 않게
+            handler.clearOnce();
+        }
     }
 
     /** JediTerm 의 찾기 결과 표시용 스크롤바 대신 테마(FlatLaf)가 그리는 기본 스크롤바. */
@@ -234,8 +254,6 @@ public final class TanagerTermWidget extends JediTermWidget {
         private boolean dragSelecting;
         // 상위 생성자 안(createCopyPasteHandler)에서 넣는다 — 초기값을 두면 상위 생성자 뒤에 덮인다
         private FilePasteHandler paste;
-        // 안쪽 프로그램이 켠 bracketed paste(에뮬레이터 스레드가 바꾼다). JediTerm 의 값은 private 이다
-        private volatile boolean bracketedPaste;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
@@ -246,15 +264,9 @@ public final class TanagerTermWidget extends JediTermWidget {
         // 상위 생성자 안에서 불린다 — 글자가 없을 때 탐색기에서 복사한 파일을 경로로 붙여넣는다(#384)
         @Override
         protected TerminalCopyPasteHandler createCopyPasteHandler() {
-            paste = new FilePasteHandler(Toolkit.getDefaultToolkit()::getSystemClipboard);
+            // 클립보드 필드는 상위 생성자 뒤에 들어온다 — 붙여넣을 때 읽는다(선택하면 복사와 같은 클립보드)
+            paste = new FilePasteHandler(() -> clipboard.get());
             return paste;
-        }
-
-        // 에뮬레이터 스레드가 부른다
-        @Override
-        public void setBracketedPasteMode(boolean enabled) {
-            super.setBracketedPasteMode(enabled);
-            bracketedPaste = enabled;
         }
 
         /** 바뀐 글꼴 · 줄 높이로 칸 크기를 다시 잰다. 열 · 행이 달라졌으면 JediTerm 이 셸에 resize 를 한 번 보낸다. */

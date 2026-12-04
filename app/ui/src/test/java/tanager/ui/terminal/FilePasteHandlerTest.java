@@ -115,4 +115,72 @@ class FilePasteHandlerTest {
         assertThat(handler.getContents(false)).isNull();
         assertThat(asked).isEmpty();
     }
+
+    /** 가운데 클릭(선택 영역)과 복사를 받는 JediTerm 기본 처리기 대역. */
+    private static final class RecordingText implements com.jediterm.terminal.TerminalCopyPasteHandler {
+        final List<String> calls = new ArrayList<>();
+
+        @Override
+        public void setContents(String content, boolean useSystemSelection) {
+            calls.add("set " + content + " " + useSystemSelection);
+        }
+
+        @Override
+        public String getContents(boolean useSystemSelection) {
+            calls.add("get " + useSystemSelection);
+            return "selected";
+        }
+    }
+
+    @Test
+    @DisplayName("가운데 클릭(선택 영역) 붙여넣기와 복사는 JediTerm 기본 처리기에 맡긴다 — 파일 목록을 경로로 바꾸지 않는다")
+    void selectionAndCopyAreDelegated() {
+        // given
+        RecordingText text = new RecordingText();
+        FilePasteHandler delegating = new FilePasteHandler(() -> clipboard, text);
+        delegating.filesAs(files -> {
+            asked.add(files);
+            return Optional.of("PATHS");
+        });
+        clipboard.setContents(new Copied(List.of(new File("C:\\a.txt")), Optional.empty()), null);
+
+        // when
+        String selected = delegating.getContents(true);
+        delegating.setContents("copied", false);
+
+        // then
+        assertThat(selected).isEqualTo("selected");
+        assertThat(text.calls).containsExactly("get true", "set copied false");
+        assertThat(asked).isEmpty();
+    }
+
+    @Test
+    @DisplayName("한 번 넣을 글자(끌어 놓은 경로)가 있으면 클립보드 대신 그것을 한 번만 준다")
+    void onceTextIsUsedOnce() {
+        // given
+        clipboard.setContents(new StringSelection("echo hi"), null);
+        handler.pasteOnce("/mnt/c/a.txt");
+
+        // when
+        String first = handler.getContents(false);
+        String second = handler.getContents(false);
+
+        // then
+        assertThat(first).isEqualTo("/mnt/c/a.txt");
+        assertThat(second).isEqualTo("echo hi");
+    }
+
+    @Test
+    @DisplayName("한 번 넣을 글자는 지울 수 있다(붙여넣기 동작을 못 찾았을 때 다음 붙여넣기로 새지 않게)")
+    void onceTextCanBeCleared() {
+        // given
+        clipboard.setContents(new StringSelection("echo hi"), null);
+        handler.pasteOnce("/mnt/c/a.txt");
+
+        // when
+        handler.clearOnce();
+
+        // then
+        assertThat(handler.getContents(false)).isEqualTo("echo hi");
+    }
 }
