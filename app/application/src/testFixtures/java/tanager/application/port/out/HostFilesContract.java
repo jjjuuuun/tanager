@@ -51,7 +51,7 @@ public abstract class HostFilesContract {
     }
 
     @Test
-    @DisplayName("홈 · 호스트 경로는 어느 환경에서도 예외를 던지지 않는다")
+    @DisplayName("홈 · 호스트 경로 · 호스트 경로의 작업 경로는 어느 환경에서도 예외를 던지지 않는다")
     void neverThrows() {
         // given
         HostFiles files = hostFiles();
@@ -63,6 +63,8 @@ public abstract class HostFilesContract {
         assertThatCode(() -> {
                     files.hostPath(wsl);
                     files.home(new ShellEnvironment.Windows());
+                    files.workspacePath(Path.of("C:\\Users\\me\\a.txt"));
+                    files.workspacePath(Path.of("relative.txt"));
                 })
                 .doesNotThrowAnyException();
     }

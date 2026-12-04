@@ -76,6 +76,13 @@ public final class FakeHostFiles implements HostFiles {
         };
     }
 
+    /** Windows 와 같은 규칙이다: 호스트 경로 글자를 Windows 환경의 작업 경로로 읽는다. 절대 경로가 아니면 empty. */
+    @Override
+    public Optional<WorkspacePath> workspacePath(Path host) {
+        return WorkspacePath.of(WINDOWS, Objects.requireNonNull(host, "host").toString())
+                .value();
+    }
+
     @Override
     public synchronized Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> names) {
         Objects.requireNonNull(env, "env");

@@ -90,6 +90,13 @@ final class WindowsHostFiles implements HostFiles {
         return WindowsHostPaths.hostPath(path, mounts.snapshot()).flatMap(WindowsHostFiles::toPath);
     }
 
+    // 탐색기가 주는 경로는 모두 Windows 경로다 — WSL 안의 파일도 \\wsl.localhost\<배포판>\… 로 온다
+    @Override
+    public Optional<WorkspacePath> workspacePath(Path host) {
+        return WorkspacePath.of(WINDOWS, Objects.requireNonNull(host, "host").toString())
+                .value();
+    }
+
     // Windows 경로 규칙은 Windows JVM 의 Path 가 마지막으로 판정한다(Windows 쪽 예약 글자 등)
     private static Optional<Path> toPath(String windowsPath) {
         try {

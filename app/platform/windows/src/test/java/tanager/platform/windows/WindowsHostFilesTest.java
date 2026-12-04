@@ -281,4 +281,27 @@ class WindowsHostFilesTest extends HostFilesContract {
         assertThat(home.value().map(ShellHome::variables)).contains(Map.of("CLAUDE_CONFIG_DIR", "D:\\cfg\\claude"));
         assertThat(runner.commands()).isEmpty();
     }
+
+    static Stream<Arguments> hostPathsBack() {
+        return Stream.of(
+                Arguments.of("C:\\Users\\me\\작업 폴더\\a.txt", Optional.of("C:\\Users\\me\\작업 폴더\\a.txt")),
+                // WSL 안의 파일도 Windows 가 준 UNC 그대로 — 셸 환경으로 바꾸는 일은 PathTranslation 의 몫이다
+                Arguments.of(
+                        "\\\\wsl.localhost\\Ubuntu\\home\\me\\x.txt",
+                        Optional.of("\\\\wsl.localhost\\Ubuntu\\home\\me\\x.txt")),
+                Arguments.of("relative.txt", Optional.empty()));
+    }
+
+    @ParameterizedTest(name = "{0} → {1}")
+    @MethodSource("hostPathsBack")
+    @DisplayName("탐색기가 준 호스트 경로는 Windows 환경의 작업 경로다(#384) — 절대 경로가 아니면 비어 있다")
+    void workspacePathOfHostPath(String host, Optional<String> expected) {
+        // when
+        Optional<WorkspacePath> path = hostFiles().workspacePath(Path.of(host));
+
+        // then
+        assertThat(path)
+                .isEqualTo(expected.map(
+                        raw -> WorkspacePath.of(WINDOWS, raw).value().orElseThrow()));
+    }
 }
