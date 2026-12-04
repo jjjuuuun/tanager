@@ -124,6 +124,13 @@ public final class RunningConversationWatcher {
         }
     }
 
+    /** {@link #stop} 을 불렀는가. */
+    public boolean isStopped() {
+        synchronized (monitor) {
+            return stopped;
+        }
+    }
+
     private void request() {
         synchronized (monitor) {
             if (stopped) {

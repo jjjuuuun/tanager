@@ -3,9 +3,12 @@ package tanager.bootstrap;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -175,5 +178,39 @@ class AssemblyResumeTest {
         await().during(Duration.ofSeconds(3))
                 .atMost(Duration.ofSeconds(5))
                 .until(() -> stream.written().isEmpty());
+    }
+
+    @Test
+    @DisplayName("다른 인스턴스가 저장소를 쥐고 있으면(읽기 전용) 같은 대화를 또 이어 열지 않는다 — 셸만(#386)")
+    void lockedStoreDoesNotResume() throws Exception {
+        // given: 다른 인스턴스가 state.lock 을 쥐고 있다
+        storedWithConversation("{ \"schemaVersion\": 1 }");
+        try (FileChannel other = FileChannel.open(
+                        appData.resolve("state.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
+                FileLock held = other.lock()) {
+
+            // when
+            ScriptedTerminalStream stream = startRestored(assemble());
+
+            // then: 추적하지 않는 셸에 쓰는 지연(1.5초)이 지나도 쓰지 않는다
+            await().during(Duration.ofSeconds(3))
+                    .atMost(Duration.ofSeconds(5))
+                    .until(() -> stream.written().isEmpty());
+            assertThat(held.isValid()).isTrue();
+        }
+    }
+
+    @Test
+    @DisplayName("종료 훅은 실행 중 대화 감시를 멈춘다 — 셸이 끝나는 중의 확인이 저장할 창별 대화를 바꾸지 않게(#386)")
+    void shutdownStopsConversationWatcher() {
+        // given
+        Assembly assembly = assemble();
+        assertThat(assembly.watchingConversations()).isTrue();
+
+        // when
+        assembly.shutdown();
+
+        // then
+        assertThat(assembly.watchingConversations()).isFalse();
     }
 }
