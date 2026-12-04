@@ -6,9 +6,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * 레일 알림 아이콘에 쌓인 알림(#391, 순수 값). 최근 것이 맨 앞이고 {@value #LIMIT}개까지 둔다. 같은 문장이 안 읽은 채 있으면 다시 쌓지 않는다 —
- * 창을 열 때마다 설정을 다시 읽어 같은 경고가 또 온다. 읽은 주의 알림이 같은 문장으로 다시 오면 시각만 새로 해 맨 위로 올리고 읽은 채 둔다(같은
- * 까닭이 그대로다). 읽은 정보 알림이 다시 오면 사용자가 같은 일을 또 한 것이라 새 알림이다. 같은 문장의 예전 줄은 뺀다.
+ * 레일 알림 아이콘에 쌓인 알림(#391, 순수 값). 최근 것이 맨 앞이고 {@value #LIMIT}개까지 둔다. 같은 문장이 다시 오면 출처로 가른다({@link
+ * Notice.Repeat}): 사용자 동작의 결과는 늘 새 알림(안 읽은 채여도 새 줄로 바꾼다), 자동으로 반복되는 알림은 안 읽은 같은 문장이 있으면 무시하고
+ * 읽은 뒤 오면 시각만 새로 해 읽은 채 둔다 — 창을 열 때마다 설정을 다시 읽어 같은 경고가 또 온다. 같은 문장의 예전 줄은 뺀다.
  *
  * @param entries 최근 것부터
  * @param nextId 다음 알림의 번호
@@ -27,18 +27,23 @@ record NoticeBoard(List<NoticeEntry> entries, long nextId) {
         return new NoticeBoard(List.of(), 1);
     }
 
-    /** 알림 하나를 맨 앞에 더한다. 같은 문장이 안 읽은 채 있으면 그대로({@code this})다. */
+    /** 사용자 동작의 결과 알림 하나를 맨 앞에 더한다({@link Notice.Repeat#ALERT}). */
     NoticeBoard post(NoticeLevel level, String text, Optional<String> path, Instant at) {
-        boolean seen = false;
+        return post(level, text, path, Notice.Repeat.ALERT, at);
+    }
+
+    /** 알림 하나를 맨 앞에 더한다. 자동 반복 알림이 안 읽은 같은 문장과 겹치면 그대로({@code this})다. */
+    NoticeBoard post(NoticeLevel level, String text, Optional<String> path, Notice.Repeat repeat, Instant at) {
+        boolean seenRead = false;
         for (NoticeEntry entry : entries) {
             if (entry.text().equals(text)) {
-                if (entry.unread()) {
+                if (entry.unread() && repeat == Notice.Repeat.QUIET) {
                     return this;
                 }
-                seen = true;
+                seenRead |= !entry.unread();
             }
         }
-        boolean unread = !(seen && level == NoticeLevel.WARNING);
+        boolean unread = !(seenRead && repeat == Notice.Repeat.QUIET);
         List<NoticeEntry> next = new ArrayList<>();
         next.add(new NoticeEntry(nextId, at, level, text, path, unread));
         for (NoticeEntry entry : entries) {

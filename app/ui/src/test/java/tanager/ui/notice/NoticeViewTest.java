@@ -232,19 +232,53 @@ class NoticeViewTest {
     }
 
     @Test
-    @DisplayName("읽은 주의 알림이 같은 문장으로 다시 와도 깜빡이지 않는다")
-    void repeatedWarningDoesNotAlert() {
+    @DisplayName("자동으로 반복되는 경고(창마다 설정 경고)는 읽은 뒤 다시 와도 깜빡이지 않는다")
+    void repeatedQuietWarningDoesNotAlert() {
         // given
-        view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
+        view.post(Notice.warning("키 설정을 읽지 못했다").quiet());
         click(icon);
         mouse(terminal, MouseEvent.MOUSE_PRESSED);
 
         // when
-        view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
+        view.post(Notice.warning("키 설정을 읽지 못했다").quiet());
 
         // then
         assertThat(view.blinking()).isFalse();
         assertThat(shown().badge()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사용자 동작으로 같은 경고가 다시 오면 깜빡이고 배지 1 이다")
+    void repeatedUserWarningAlertsAgain() {
+        // given — 산출물을 열지 못했고, 카드를 열어 읽었다
+        view.post(Notice.warning("열지 못했다 — 이 경로를 복사해 직접 여세요: /tmp/a/b.txt"));
+        click(icon);
+        mouse(terminal, MouseEvent.MOUSE_PRESSED);
+
+        // when — 같은 파일을 또 열었다
+        view.post(Notice.warning("열지 못했다 — 이 경로를 복사해 직접 여세요: /tmp/a/b.txt"));
+
+        // then
+        assertThat(view.blinking()).isTrue();
+        assertThat(shown().badge()).contains("1");
+        assertThat(shown().tint()).contains(ColorToken.WARN);
+    }
+
+    @Test
+    @DisplayName("사용자 동작으로 같은 경고가 읽기 전에 또 와도 다시 깜빡인다 — 배지는 1 그대로")
+    void repeatedUnreadUserWarningBlinksAgain() {
+        // given
+        view.post(Notice.warning("저장하지 못했다"));
+        while (view.blinking()) {
+            view.blinkStep();
+        }
+
+        // when
+        view.post(Notice.warning("저장하지 못했다"));
+
+        // then
+        assertThat(view.blinking()).isTrue();
+        assertThat(shown().badge()).contains("1");
     }
 
     @Test

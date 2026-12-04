@@ -136,6 +136,7 @@ import tanager.ui.layout.ShellMenu;
 import tanager.ui.measure.Measurement;
 import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.notice.NoticeLevel;
 import tanager.ui.notice.NoticeView;
 import tanager.ui.palette.CommandPalette;
@@ -469,7 +470,7 @@ final class MainWindow {
         usageFeed = Optional.of(usageView.start());
         sidebar.requestRefresh();
         if (!warnings.isEmpty()) {
-            notify(warnings);
+            notifyRecurring(warnings);
         }
         layout.show(workspace.tab().root(), workspace.tab().zoomed(), components());
         // 창마다 명세(저장된 프로파일 · 마지막 cwd)대로 띄운다. 기동은 창마다 백그라운드라 병렬이다(NFR-02)
@@ -652,10 +653,10 @@ final class MainWindow {
             loadEmptyShells(false);
         }
         if (!problems.isEmpty()) {
-            notify(problems.stream().map(KeyProblemText::of).toList());
+            notifyRecurring(problems.stream().map(KeyProblemText::of).toList());
         }
         // 글꼴 · 크기 · 줄 높이 · 스크롤백은 모든 창에 바로 쓴다(FR-CFG-02, #185). 터미널 설정이 그대로면 아무 일도 없다
-        settings.apply(config.terminal()).ifPresent(fallback -> notify(List.of(fallback.message())));
+        settings.apply(config.terminal()).ifPresent(fallback -> notifyRecurring(List.of(fallback.message())));
         resourceStatus.settingsChanged();
     }
 
@@ -1298,12 +1299,24 @@ final class MainWindow {
         }
     }
 
-    // 상태줄에 문장을 쓰지 않고 레일 알림 아이콘에 주의 단계로 쌓는다(#391). 경로는 문장에서 찾는다
+    // 상태줄에 문장을 쓰지 않고 레일 알림 아이콘에 쌓는다(#391). 경로는 문장에서 찾는다. 사용자 동작(창 열기 · 대화 잇기 · 테마 · 설정
+    // 파일 열기)의 실패라 같은 문장이어도 늘 다시 알린다
     void notify(List<String> messages) {
         for (String message : messages) {
-            LOG.log(System.Logger.Level.WARNING, "알림: {0}", message);
-            noticeView.post(NoticeLevel.WARNING, message);
+            notice(Notice.warning(message));
         }
+    }
+
+    // 자동으로 반복되는 경고(설정을 다시 읽을 때마다 · 창 시작마다 · 저장소 이벤트) — 같은 문장은 한 번만 알린다(#391)
+    void notifyRecurring(List<String> messages) {
+        for (String message : messages) {
+            notice(Notice.warning(message).quiet());
+        }
+    }
+
+    private void notice(Notice notice) {
+        LOG.log(System.Logger.Level.WARNING, "알림: {0}", notice.text());
+        noticeView.post(notice);
     }
 
     private PaneController newPane(PaneId id) {
@@ -1454,7 +1467,8 @@ final class MainWindow {
 
         @Override
         public void notify(List<String> messages) {
-            MainWindow.this.notify(messages);
+            // 창 시작 알림 — 창마다 설정을 다시 읽어 같은 경고가 또 온다
+            MainWindow.this.notifyRecurring(messages);
         }
 
         // 끝난 창의 Esc: 작업 공간에서 닫는다. 마지막 창이면 LastPaneClosed 가 와서 빈 화면이 된다(#291)

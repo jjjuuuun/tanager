@@ -116,18 +116,25 @@ public final class NoticeView {
         renderIcon();
     }
 
-    /** 알림 하나. 경로는 문장에서 찾는다({@link NoticePaths}). */
+    /** 사용자 동작의 결과 알림 하나. 경로는 문장에서 찾는다({@link NoticePaths}). */
     public void post(NoticeLevel level, String text) {
-        post(level, text, NoticePaths.find(text));
+        post(new Notice(level, text, Optional.empty(), Notice.Repeat.ALERT));
     }
 
-    /** 알림 하나 — 경로를 아는 쪽은 직접 넘긴다(가운데 줄임 · 복사). 같은 문장이 안 읽은 채 있으면 아무 일도 없다. */
+    /** 사용자 동작의 결과 알림 하나 — 경로를 아는 쪽은 직접 넘긴다(가운데 줄임 · 복사). */
     public void post(NoticeLevel level, String text, Optional<String> path) {
-        NoticeBoard next = board.post(level, text, path, clock.instant());
+        post(new Notice(level, text, path, Notice.Repeat.ALERT));
+    }
+
+    /** 알림 하나. 경로를 주지 않았으면 문장에서 찾는다. 같은 문장이 다시 올 때는 {@link Notice#repeat()} 를 따른다. */
+    public void post(Notice notice) {
+        Optional<String> path = notice.path().or(() -> NoticePaths.find(notice.text()));
+        NoticeBoard next = board.post(notice.level(), notice.text(), path, notice.repeat(), clock.instant());
         if (next == board) {
             return;
         }
-        boolean fresh = next.unread() > board.unread();
+        // 새 줄이 안 읽은 채 들어왔을 때만 알린다 — 읽은 자동 반복 알림은 시각만 바뀐다
+        boolean fresh = next.entries().getFirst().unread();
         board = next;
         if (popup.shown()) {
             // 보고 있는 중이다 — 목록에 바로 넣고 읽은 것으로 친다

@@ -78,49 +78,70 @@ class NoticeBoardTest {
                 .isNotEqualTo(board.entries().get(1).id());
     }
 
-    @Test
-    @DisplayName("같은 문장이 안 읽은 채 있으면 다시 쌓지 않는다 — 창마다 설정을 다시 읽어 같은 경고가 또 온다")
-    void sameUnreadTextIsIgnored() {
-        // given
-        NoticeBoard board = post(NoticeBoard.empty(), NoticeLevel.WARNING, "w");
-
-        // when
-        NoticeBoard again = post(board, NoticeLevel.WARNING, "w");
-
-        // then
-        assertThat(again).isEqualTo(board);
+    private static NoticeBoard quiet(NoticeBoard board, NoticeLevel level, String text, Instant at) {
+        return board.post(level, text, Optional.empty(), Notice.Repeat.QUIET, at);
     }
 
     @Test
-    @DisplayName("읽은 정보 알림이 같은 문장으로 다시 오면(사용자가 같은 일을 또 했다) 새 알림으로 맨 위에 오고 예전 줄은 빠진다")
-    void sameTextAfterReadIsNew() {
+    @DisplayName("자동으로 반복되는 알림(창마다 설정을 다시 읽음)은 같은 문장이 안 읽은 채 있으면 다시 쌓지 않는다")
+    void quietSameUnreadIsIgnored() {
         // given
-        NoticeBoard board = post(post(NoticeBoard.empty(), NoticeLevel.INFO, "a"), NoticeLevel.INFO, "b")
-                .read();
+        NoticeBoard board = quiet(NoticeBoard.empty(), NoticeLevel.WARNING, "w", AT);
 
         // when
-        NoticeBoard again = post(board, NoticeLevel.INFO, "a");
+        NoticeBoard again = quiet(board, NoticeLevel.WARNING, "w", AT.plusSeconds(1));
 
         // then
-        assertThat(again.entries()).extracting(NoticeEntry::text).containsExactly("a", "b");
-        assertThat(again.unread()).isEqualTo(1);
+        assertThat(again).isSameAs(board);
     }
 
     @Test
-    @DisplayName("읽은 주의 단계 알림이 같은 문장으로 다시 오면 시각만 새로 해 맨 위로 — 다시 알리지 않는다(창마다 설정 경고가 또 온다)")
-    void sameWarningAfterReadStaysRead() {
+    @DisplayName("자동으로 반복되는 알림을 읽은 뒤 같은 문장이 다시 오면 시각만 새로 해 맨 위로 — 읽은 채 둔다")
+    void quietSameAfterReadStaysRead() {
         // given
-        NoticeBoard board = post(post(NoticeBoard.empty(), NoticeLevel.WARNING, "w"), NoticeLevel.INFO, "b")
+        NoticeBoard board = post(quiet(NoticeBoard.empty(), NoticeLevel.WARNING, "w", AT), NoticeLevel.INFO, "b")
                 .read();
         Instant later = AT.plusSeconds(60);
 
         // when
-        NoticeBoard again = board.post(NoticeLevel.WARNING, "w", Optional.empty(), later);
+        NoticeBoard again = quiet(board, NoticeLevel.WARNING, "w", later);
 
         // then
         assertThat(again.entries()).extracting(NoticeEntry::text).containsExactly("w", "b");
         assertThat(again.entries().getFirst().at()).isEqualTo(later);
         assertThat(again.unread()).isZero();
+    }
+
+    @Test
+    @DisplayName("사용자 동작의 결과는 읽은 뒤 같은 경고가 다시 와도 새 알림이다 — 예전 줄은 빠진다")
+    void alertSameAfterReadIsNew() {
+        // given
+        NoticeBoard board = post(post(NoticeBoard.empty(), NoticeLevel.WARNING, "a"), NoticeLevel.INFO, "b")
+                .read();
+
+        // when
+        NoticeBoard again = post(board, NoticeLevel.WARNING, "a");
+
+        // then
+        assertThat(again.entries()).extracting(NoticeEntry::text).containsExactly("a", "b");
+        assertThat(again.entries().getFirst().unread()).isTrue();
+        assertThat(again.unread()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("사용자 동작의 결과가 안 읽은 같은 문장으로 다시 오면 새 줄로 바꿔 맨 위에 둔다 — 안 읽은 수는 그대로")
+    void alertSameUnreadIsRefreshed() {
+        // given
+        NoticeBoard board = post(post(NoticeBoard.empty(), NoticeLevel.WARNING, "a"), NoticeLevel.INFO, "b");
+        long before = board.entries().get(1).id();
+
+        // when
+        NoticeBoard again = post(board, NoticeLevel.WARNING, "a");
+
+        // then
+        assertThat(again.entries()).extracting(NoticeEntry::text).containsExactly("a", "b");
+        assertThat(again.entries().getFirst().id()).isNotEqualTo(before);
+        assertThat(again.unread()).isEqualTo(2);
     }
 
     @Test

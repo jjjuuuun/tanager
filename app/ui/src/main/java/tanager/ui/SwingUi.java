@@ -280,7 +280,7 @@ public final class SwingUi {
             settingsFrame.loadSchemes();
             window.show(warnings);
             measurement.start();
-            inbox.attach(window::notify);
+            inbox.attach(window::notifyRecurring);
             // 창을 띄운 뒤 구독한다 — 앱과 수명이 같아 해제하지 않는다. 구독 전에 바뀐 값은 current() 로 한 번 맞춘다
             LiveTheme theme = new LiveTheme(
                     startTheme,
