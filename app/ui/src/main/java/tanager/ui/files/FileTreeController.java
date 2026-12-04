@@ -16,11 +16,16 @@ import tanager.application.port.out.Subscription;
 import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ToolDataPart;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Delay;
+import tanager.ui.motion.Loading;
 import tanager.ui.toolkit.ToolkitTarget;
 
 /**
  * 산출물 · Claude 데이터 화면의 조회 흐름(FR-TK-12 · 13, #330 · #353). 대상({@link ScopeTarget})을 따라가되 화면이 <b>보이는 동안에만</b> 읽는다 — 기록이
  * 수 GB 일 수 있다. 다 읽은 대상은 ↻ 로만 다시 읽고, 대상이 바뀌거나 화면이 가려지면 읽기를 멈춘다. EDT 에서만 쓴다.
+ *
+ * <p>읽는 동안 '불러오는 중…'을, {@link Loading#SLOW_AFTER} 를 넘기면 '아직 읽는 중…'을 보인다(#387). ↻ 로 다시 읽으면 보고를 기다리지 않고
+ * 바로 읽는 중으로 그린다.
  *
  * @param <R> 조회 보고
  */
@@ -53,6 +58,7 @@ public final class FileTreeController<R> {
     private final FileTreePanel panel;
     private final InstantSource clock;
     private final ZoneId zone;
+    private final Delay delay;
     private Optional<ConversationScope> target = Optional.empty();
     private Optional<ConversationScope> read = Optional.empty();
     private Optional<Subscription> running = Optional.empty();
@@ -61,27 +67,32 @@ public final class FileTreeController<R> {
     private ConversationTitles titles = ConversationTitles.NONE;
     // 지금 그린 보고 — 제목이 바뀌면 다시 읽지 않고 이것을 다시 그린다
     private Optional<R> last = Optional.empty();
+    // 읽기마다 올린다 — 이전 읽기의 '아직 읽는 중' 타이머를 가린다
+    private long generation;
+    private boolean slow;
 
-    private FileTreeController(Screen<R> screen, FileTreePanel panel, InstantSource clock, ZoneId zone) {
+    private FileTreeController(Screen<R> screen, FileTreePanel panel, InstantSource clock, ZoneId zone, Delay delay) {
         this.screen = screen;
         this.panel = Objects.requireNonNull(panel, "panel");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.zone = Objects.requireNonNull(zone, "zone");
+        this.delay = Objects.requireNonNull(delay, "delay");
         panel.onRefresh(this::refresh);
         panel.title(screen.title().text(), "");
         panel.show(List.of(), screen.noTarget().text(), false);
     }
 
-    /** 산출물 화면. */
+    /** 산출물 화면. {@code delay} 는 '아직 읽는 중' 타이머. */
     public static FileTreeController<ArtifactReport> artifacts(
-            QueryArtifactsUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone) {
-        return new FileTreeController<>(new Artifacts(Objects.requireNonNull(query, "query")), panel, clock, zone);
+            QueryArtifactsUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone, Delay delay) {
+        return new FileTreeController<>(
+                new Artifacts(Objects.requireNonNull(query, "query")), panel, clock, zone, delay);
     }
 
-    /** Claude 데이터 화면. */
+    /** Claude 데이터 화면. {@code delay} 는 '아직 읽는 중' 타이머. */
     public static FileTreeController<ToolDataReport> data(
-            QueryToolDataUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone) {
-        return new FileTreeController<>(new Data(Objects.requireNonNull(query, "query")), panel, clock, zone);
+            QueryToolDataUseCase query, FileTreePanel panel, InstantSource clock, ZoneId zone, Delay delay) {
+        return new FileTreeController<>(new Data(Objects.requireNonNull(query, "query")), panel, clock, zone, delay);
     }
 
     /** 대상이 바뀔 수 있는 일이 있었다. */
@@ -131,11 +142,17 @@ public final class FileTreeController<R> {
     private void ask(ConversationScope scope) {
         stop();
         asleep = false;
+        long asked = ++generation;
+        slow = false;
         if (!read.equals(Optional.of(scope))) {
             // 다른 대상의 줄을 남기지 않는다
             last = Optional.empty();
-            panel.show(List.of(), Msg.TOOLKIT_LOADING.text(), true);
+            panel.show(List.of(), loadingText(), true);
+        } else {
+            // ↻ — 지난 줄은 두고 바로 읽는 중으로
+            last.ifPresent(report -> render(scope, report, Progress.READING));
         }
+        delay.after(Loading.SLOW_AFTER, () -> slowed(asked, scope));
         head(scope);
         // 다 읽은 보고가 query 안에서 바로 올 수 있다 — running 을 먼저 정하지 않으면 끝난 조회가 도는 것으로 남는다
         boolean[] done = {false};
@@ -166,11 +183,27 @@ public final class FileTreeController<R> {
         }
     }
 
+    // 아직 그 읽기가 도는 중이면 '아직 읽는 중'으로 다시 그린다
+    private void slowed(long asked, ConversationScope scope) {
+        if (asked != generation || running.isEmpty()) {
+            return;
+        }
+        slow = true;
+        last.ifPresentOrElse(report -> render(scope, report), () -> panel.show(List.of(), loadingText(), true));
+    }
+
+    private String loadingText() {
+        return (slow ? Msg.LOADING_SLOW : Msg.LOADING_LIST).text();
+    }
+
     private void render(ConversationScope scope, R report) {
+        render(scope, report, screen.progress(report));
+    }
+
+    private void render(ConversationScope scope, R report, Progress progress) {
         List<FileNode> nodes = screen.nodes(report, titles, clock.instant(), zone);
-        Progress progress = screen.progress(report);
         String status = switch (progress) {
-            case READING -> Msg.TOOLKIT_LOADING.text();
+            case READING -> loadingText();
             case ASLEEP -> Msg.DATA_ASLEEP.text();
             case COMPLETE ->
                 screen.nothing(report)

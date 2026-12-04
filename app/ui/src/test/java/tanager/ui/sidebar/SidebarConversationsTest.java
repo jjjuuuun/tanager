@@ -25,6 +25,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.application.port.in.ConversationReads;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
@@ -33,6 +34,7 @@ import tanager.domain.history.ConversationRef;
 import tanager.domain.history.DirectoryTree;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryPolicy;
+import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.TreeQuery;
@@ -43,6 +45,9 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Loading;
+import tanager.ui.motion.ManualDelay;
+import tanager.ui.motion.Motion;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.ThemeColors;
@@ -178,6 +183,28 @@ class SidebarConversationsTest {
             created.refresh();
             created.tree().expandPath(pathOf(created.tree(), "/home/me"));
             created.tree().expandPath(pathOf(created.tree(), "a"));
+            return created;
+        });
+    }
+
+    // ---- 대화를 처음 읽는 중 표시(#387) ----
+
+    private static final Motion ON = new Motion(java.time.Duration.ofMillis(180), true);
+    private static final Motion OFF = new Motion(java.time.Duration.ofMillis(180), false);
+    private final ManualDelay delay = new ManualDelay();
+    private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+
+    private static ConversationReads readingUbuntu(Instant since) {
+        return new ConversationReads(Map.of(new ImportOrigin(VisitSource.CLAUDE_CODE, UBUNTU), since));
+    }
+
+    private SidebarPanel loadingPanel(Motion motion) {
+        return onEdt(() -> {
+            SidebarPanel created = new SidebarPanel(query, new NoManage(), Runnable::run, interactions);
+            created.clock(now::get, SEOUL);
+            created.loading(() -> motion, delay);
+            created.refresh();
+            created.tree().expandPath(pathOf(created.tree(), "/home/me"));
             return created;
         });
     }
@@ -503,6 +530,117 @@ class SidebarConversationsTest {
     }
 
     /** 이어서 하기 요청을 적어 둔다. */
+    @Test
+    @DisplayName("대화를 처음 읽는 환경이면 그 환경 줄과 Claude 폴더 줄에 준비 중 표시가 돌고(셸만 쓴 폴더는 없다), 다 읽으면 대화 수로 바뀐다(#387)")
+    void firstReadShowsLoadingThenCount() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+
+        // when
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // then
+        SidebarItem.Decoration reading =
+                new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.READING, true));
+        assertThat(onEdt(() -> item(panel.tree(), "a").decoration())).isEqualTo(reading);
+        assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").decoration())).isEqualTo(reading);
+        assertThat(onEdt(() -> item(panel.tree(), "b").decoration())).isEqualTo(new SidebarItem.Decoration.None());
+        assertThat(onEdt(() -> item(panel.tree(), "a").tooltip().orElseThrow()))
+                .endsWith(Msg.SIDEBAR_LOADING_TIP.text());
+        assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").tooltip())).contains(Msg.SIDEBAR_LOADING_TIP.text());
+
+        // when
+        talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기")), talk("c2", 2, Optional.of("문서 정리"))));
+        onEdt(() -> {
+            panel.conversationReads(ConversationReads.NONE);
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
+                .isEqualTo(new SidebarItem.Decoration.ClaudeUse(2));
+        assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").decoration()))
+                .isEqualTo(new SidebarItem.Decoration.None());
+    }
+
+    @Test
+    @DisplayName("10초가 지나면 다시 그려 '아직 읽는 중'으로 바꾼다(#387)")
+    void slowReadIsMarkedAfterTenSeconds() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW.minusSeconds(4)));
+            return null;
+        });
+
+        // when
+        now.set(NOW.plusSeconds(6));
+        onEdt(() -> {
+            delay.advance(java.time.Duration.ofSeconds(6));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
+                .isEqualTo(new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.SLOW, true)));
+        assertThat(onEdt(() -> item(panel.tree(), "a").tooltip().orElseThrow()))
+                .endsWith(Msg.SIDEBAR_LOADING_SLOW_TIP.text());
+    }
+
+    @Test
+    @DisplayName("애니메이션을 끄면 준비 중 표시는 돌지 않고 글자만 그린다(#387)")
+    void reducedMotionDrawsTextOnly() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(OFF);
+
+        // when
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
+                .isEqualTo(new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.READING, false)));
+        assertThat(onEdt(() -> drawnLoading(panel.tree(), "a"))).contains(Msg.SIDEBAR_LOADING.text());
+        assertThat(onEdt(() -> drawnLoading(panel.tree(), "WSL · Ubuntu"))).contains(Msg.SIDEBAR_LOADING.text());
+    }
+
+    @Test
+    @DisplayName("애니메이션이 켜져 있으면 준비 중 표시는 글자 없이 도는 모양이다(#387)")
+    void motionDrawsSpinner() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+
+        // when
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> drawnLoading(panel.tree(), "a"))).contains("");
+    }
+
+    // 렌더러가 그 줄에 붙인 준비 중 표시의 글자(도는 모양이면 빈 글자). 표시가 없으면 empty
+    private static Optional<String> drawnLoading(JTree tree, String label) {
+        TreePath path = pathOf(tree, label);
+        java.awt.Component drawn = tree.getCellRenderer()
+                .getTreeCellRendererComponent(
+                        tree, path.getLastPathComponent(), false, false, false, tree.getRowForPath(path), false);
+        if (drawn instanceof javax.swing.JLabel cell && cell.getIcon() instanceof LoadingIcon icon) {
+            return Optional.of(icon.text().orElse(""));
+        }
+        return Optional.empty();
+    }
+
     private static final class RecordingConversations implements SidebarConversations {
         final List<String> calls = new ArrayList<>();
 

@@ -400,7 +400,10 @@ public final class ToolkitPanel {
         title.setToolTipText(screen.target().map(WorkspacePath::path).orElse(null));
         boolean spinning = screen.progress();
         progress.setVisible(spinning);
-        refresh.setToolTipText(spinning ? Msg.TOOLKIT_LOADING.text() : Msg.TOOLKIT_REFRESH.text());
+        refresh.setToolTipText(
+                spinning
+                        ? (screen.slow() ? Msg.LOADING_SLOW : Msg.TOOLKIT_LOADING).text()
+                        : Msg.TOOLKIT_REFRESH.text());
         if (spinning && !motion.get().instant()) {
             spinner.start();
         } else {
@@ -425,8 +428,13 @@ public final class ToolkitPanel {
         if (screen.target().isEmpty()) {
             showMessage(Msg.TOOLKIT_NO_TARGET.text(), "", false);
         } else if (view.isEmpty()) {
-            body.add(spinning ? new Skeleton() : new JPanel(), BorderLayout.CENTER);
-            ((JComponent) body.getComponent(0)).setOpaque(false);
+            // 처음 읽는 중 — 빈 목록처럼 보이지 않게 글자를 둔다(#387). 진행 표시와 같이 150ms 뒤에 보인다(깜빡임 방지)
+            JComponent filler = spinning ? new Skeleton() : new JPanel();
+            filler.setOpaque(false);
+            body.add(filler, BorderLayout.CENTER);
+            if (spinning) {
+                showMessage((screen.slow() ? Msg.LOADING_SLOW : Msg.LOADING_LIST).text(), "", false);
+            }
         } else if (empty) {
             showMessage(
                     Msg.TOOLKIT_EMPTY.text(),
@@ -959,7 +967,19 @@ public final class ToolkitPanel {
     }
 
     boolean skeletonVisible() {
-        return body.getComponentCount() > 0 && body.getComponent(0) instanceof Skeleton;
+        for (Component part : body.getComponents()) {
+            if (part instanceof Skeleton) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 처음 읽는 중에 목록 자리에 보이는 글자. 없으면 빈 글자(#387). */
+    String loadingText() {
+        boolean shown =
+                message.getParent() == body && screen.loading() && screen.view().isEmpty();
+        return shown ? messageText.getText() : "";
     }
 
     boolean progressVisible() {

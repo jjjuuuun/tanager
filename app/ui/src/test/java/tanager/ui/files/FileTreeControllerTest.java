@@ -37,6 +37,8 @@ import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
 import tanager.domain.toolkit.TouchedFile;
+import tanager.ui.i18n.Msg;
+import tanager.ui.motion.ManualDelay;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitTarget.Signal;
@@ -51,6 +53,7 @@ class FileTreeControllerTest {
 
     private final FakeQuery query = new FakeQuery();
     private final List<String> calls = new ArrayList<>();
+    private final ManualDelay delay = new ManualDelay();
     private LookAndFeel previous;
     private FileTreePanel panel;
     private FileTreeController<ArtifactReport> controller;
@@ -74,7 +77,7 @@ class FileTreeControllerTest {
                 calls.add("copy " + target.path().path());
             }
         });
-        controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+        controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
     }
 
     @AfterEach
@@ -252,6 +255,89 @@ class FileTreeControllerTest {
     }
 
     @Test
+    @DisplayName("처음 읽는 동안 목록 자리에 '불러오는 중…'이, 10초가 넘으면 '아직 읽는 중…'이 보이고, 찾은 것이 오거나 다 읽으면 사라진다(#387)")
+    void firstReadShowsLoadingInList() {
+        // given
+        controller.shown(true);
+
+        // when
+        controller.signal(new Signal.Selected(A));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(panel.statusText()).isEmpty();
+        assertThat(panel.reading()).isTrue();
+
+        // when — 아직 아무것도 찾지 못한 부분 보고
+        query.listener.accept(new ArtifactReport(A, List.of(), false));
+        delay.advance(Duration.ofSeconds(10));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_SLOW.text());
+
+        // when — 찾은 것이 생기면 줄이 보이고 글자는 아래 한 줄로 간다
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), false));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.statusText()).isEqualTo(Msg.LOADING_SLOW.text());
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.statusText()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("다른 대상으로 바꾸면 이전 읽기의 10초 타이머는 무시한다(#387)")
+    void slowTimerOfOldTargetIsIgnored() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        delay.advance(Duration.ofSeconds(6));
+
+        // when
+        controller.signal(new Signal.Selected(B));
+        delay.advance(Duration.ofSeconds(6));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+
+        // when
+        delay.advance(Duration.ofSeconds(4));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_SLOW.text());
+    }
+
+    @Test
+    @DisplayName("다 읽은 대상에서 ↻ 를 누르면 보고를 기다리지 않고 바로 읽는 중이 된다 — 줄은 그대로, 아래 한 줄에 '불러오는 중…'(#387)")
+    void refreshShowsReadingImmediately() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+
+        // when
+        panel.refreshButton().doClick();
+
+        // then
+        assertThat(query.asked).hasSize(2);
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+        assertThat(panel.statusText()).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(panel.reading()).isTrue();
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+
+        // then
+        assertThat(panel.statusText()).isEmpty();
+    }
+
+    @Test
     @DisplayName("대화 제목이 나중에 오면 다시 읽지 않고 이름만 바꿔 그린다 — 다른 대상으로 바꾼 뒤에는 옛 결과를 그리지 않는다")
     void titlesArriveLater() {
         // given
@@ -316,7 +402,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         screen.shown(true);
         assertThat(panel.statusText()).isEqualTo("사이드바에서 폴더나 대화를 고르면 Claude 데이터가 보인다");
         assertThat(data.asked).isEmpty();
@@ -346,7 +432,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         StoredItem item = new StoredItem(path("/h/c1"), 1, 1, false, Optional.empty());
         screen.shown(true);
         screen.signal(new Signal.Selected(A));
@@ -389,7 +475,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         screen.shown(true);
         screen.signal(new Signal.Selected(A));
         data.listener.accept(new ToolDataReport(A, List.of(), Progress.ASLEEP));

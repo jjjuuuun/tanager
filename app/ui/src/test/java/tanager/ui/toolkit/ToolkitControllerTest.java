@@ -221,4 +221,49 @@ class ToolkitControllerTest {
         // then
         assertThat(query.calls()).hasSize(3);
     }
+
+    @Test
+    @DisplayName("조회가 10초를 넘기면 '아직 읽는 중'으로 다시 그리고, 답이 오면 풀린다 — 그 전에 다른 대상으로 바꾸면 이전 타이머는 무시한다(#387)")
+    void slowQueryIsMarked() {
+        // given
+        controller.signal(new Signal.Selected(A));
+        delay.advance(Duration.ofSeconds(5));
+        controller.signal(new Signal.Selected(B));
+
+        // when — A 의 10초가 지났다
+        delay.advance(Duration.ofSeconds(5));
+
+        // then
+        assertThat(last().slow()).isFalse();
+        assertThat(last().target()).contains(B);
+
+        // when — B 의 10초
+        delay.advance(Duration.ofSeconds(5));
+
+        // then
+        assertThat(last().slow()).isTrue();
+        assertThat(last().progress()).isTrue();
+
+        // when
+        query.complete(B, viewOf(B, "b"));
+
+        // then
+        assertThat(last().slow()).isFalse();
+        assertThat(last().loading()).isFalse();
+    }
+
+    @Test
+    @DisplayName("10초 안에 답이 오면 '아직 읽는 중'은 한 번도 보이지 않는다(#387)")
+    void fastQueryIsNeverSlow() {
+        // given
+        controller.signal(new Signal.Selected(A));
+        delay.advance(Duration.ofSeconds(3));
+
+        // when
+        query.complete(A, viewOf(A, "a"));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then
+        assertThat(screens).noneMatch(ToolkitScreen::slow);
+    }
 }

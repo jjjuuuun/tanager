@@ -11,6 +11,7 @@ import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Loading;
 
 /** 사이드바 노드의 글자 · 툴팁(순수 계산, #84). */
 final class SidebarText {
@@ -64,6 +65,15 @@ final class SidebarText {
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
                 + (running ? Html.escape(Msg.SIDEBAR_CONVERSATION_RUNNING.text()) + "<br>" : "")
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
+    }
+
+    /** 대화를 처음 읽는 중인 줄의 툴팁: 원래 툴팁 뒤에 " · 대화 불러오는 중…"(10초가 넘으면 "아직 대화를 읽는 중…"), 없으면 그것만(#387). */
+    static String loadingTooltip(Optional<String> tooltip, Loading.Stage stage) {
+        String loading = switch (stage) {
+            case READING -> Msg.SIDEBAR_LOADING_TIP.text();
+            case SLOW -> Msg.SIDEBAR_LOADING_SLOW_TIP.text();
+        };
+        return tooltip.map(text -> text + " · " + loading).orElse(loading);
     }
 
     /** 별칭(보조 글자). */

@@ -15,7 +15,7 @@ import java.util.Optional;
  * @param target 메뉴를 열면 무엇을 다루는지(고정됨 머리는 메뉴가 없다)
  * @param hidden 숨긴 항목인지(숨긴 폴더 보기에서 흐리게 그린다)
  * @param missing 더 이상 없다고 확인된 경로인지(흐리게 그린다, #186). 열기 메뉴는 그대로다 — 열면 홈에서 띄우고 알린다
- * @param decoration 줄 오른쪽에 붙는 것(Claude 사용 표시 · 대화 날짜, #219)
+ * @param decoration 줄 오른쪽에 붙는 것(Claude 사용 표시 · 대화 날짜 #219, 대화를 처음 읽는 중 #387)
  */
 record SidebarItem(
         NodeKey key,
@@ -51,6 +51,13 @@ record SidebarItem(
                 if (conversations < 0) {
                     throw new IllegalArgumentException("대화 수는 0 이상이어야 한다: " + conversations);
                 }
+            }
+        }
+
+        /** 환경 · Claude 폴더의 대화를 처음 읽는 중(#387) — 돌거나(애니메이션을 끄면) 글자. */
+        record Loading(tanager.ui.motion.Loading.Look look) implements Decoration {
+            public Loading {
+                Objects.requireNonNull(look, "look");
             }
         }
 
