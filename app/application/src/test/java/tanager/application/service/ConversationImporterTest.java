@@ -627,7 +627,7 @@ class ConversationImporterTest {
     }
 
     @Test
-    @DisplayName("홈을 몰라 읽지 못하면 표시가 사라지고, 다시 해 볼 때 처음 읽기로 다시 알린다(#387)")
+    @DisplayName("홈을 몰라 읽지 못하면 표시가 사라지고, 60초를 기다리지 않고 10초 뒤의 다음 계기에 처음 읽기로 다시 읽는다 — 그 전 계기에는 묻지 않는다(#387)")
     void unknownHomeEndsAndRetriesFirstRead() {
         // given
         hostFiles.withHomeError(new HomeError.TimedOut(WIN));
@@ -641,18 +641,23 @@ class ConversationImporterTest {
         hostFiles.withHome(WIN, WIN_HOME);
         reads.clear();
 
-        // when
-        clock.advance(Duration.ofSeconds(61));
-        importer.refresh();
+        // when — 5초 뒤 다른 계기(세션이 생겼다)
+        clock.advance(Duration.ofSeconds(5));
+        ubuntuSessionStarted();
+
+        // then — Windows 는 아직 다시 묻지 않는다
+        assertThat(hostFiles.homeRequests().stream().filter(WIN::equals)).hasSize(1);
+        assertThat(scanned()).doesNotContain(WIN);
+
+        // when — 10초가 지난 뒤의 계기
+        clock.advance(Duration.ofSeconds(6));
+        ubuntuSessionStarted();
 
         // then
-        assertThat(lastReads().loading()).isEqualTo(Map.of(WIN_CLAUDE, T0.plusSeconds(61)));
-
-        // when
-        settle();
-
-        // then
+        assertThat(scanned()).contains(WIN);
+        assertThat(reads).anyMatch(r -> T0.plusSeconds(11).equals(r.loading().get(WIN_CLAUDE)));
         assertThat(lastReads()).isEqualTo(ConversationReads.NONE);
+        assertThat(actor.snapshot().conversations()).containsKey(WIN_CLAUDE);
     }
 
     @Test

@@ -51,7 +51,8 @@ import tanager.domain.shared.Result;
  *       세션이 생기면 한 번 — {@code \\wsl.localhost} 를 읽으면 VM 이 깨기 때문이다(MissingPathScanner 와 같은 원칙). 창 활성화
  *       ({@link #refresh}) 때는 마지막 읽기에서 {@link #STALE_AFTER} 가 지난 origin 을 다시 읽는다(WSL 은 여전히 세션이 있을 때만).
  *   <li>어떻게: 홈({@link HostFiles#home}) → 호스트 경로 → {@link ConversationSource#scan} → {@link ConversationsScanned}. 같은
- *       origin 의 읽기는 한 번에 하나다. 홈을 모르면 읽지 않고 다음 창 활성화(60초 뒤)에 다시 해 본다.
+ *       origin 의 읽기는 한 번에 하나다. 홈을 모르면 읽지 않고 {@link #RETRY_AFTER} 뒤의 다음 계기(세션 · 이력 · 창 활성화)에 다시
+ *       해 본다(#387 — 전에는 60초 뒤 창 활성화까지 기다렸다).
  *   <li>끄기: 설정({@code toolkit.importClaudeProjects} · {@code toolkit.providers})이 그 출처를 끄면 읽지 않고 목록을 지운다
  *       ({@link ConversationsCleared}). 다시 켜면 그 설정 변경이 계기가 되어 읽는다.
  *   <li>실패: 형식을 모르거나 읽을 수 없으면 그 origin 을 이번 실행 동안 끄고 한 번 알린다({@link ConversationsUnavailable}). 기록
@@ -67,6 +68,9 @@ import tanager.domain.shared.Result;
 public final class ConversationImporter implements ImportConversationsUseCase {
     /** 창 활성화 때 다시 읽을 만큼 지난 시간. */
     static final Duration STALE_AFTER = Duration.ofSeconds(60);
+
+    /** 홈을 몰라 읽지 못한 origin 을 다음 계기에 다시 해 볼 때까지 쉬는 시간(#387). 계기가 몰려도 wsl.exe 를 거듭 띄우지 않게. */
+    static final Duration RETRY_AFTER = Duration.ofSeconds(10);
 
     private static final System.Logger LOG = System.getLogger(ConversationImporter.class.getName());
 
@@ -84,6 +88,8 @@ public final class ConversationImporter implements ImportConversationsUseCase {
     // 처음 읽는 중인 origin → 맡긴 시각, 이번 실행에서 결과를 반영한 origin(#387)
     private final Map<ImportOrigin, Instant> loading = new HashMap<>();
     private final Set<ImportOrigin> loaded = new HashSet<>();
+    // 읽지 못한(홈을 모름 등) origin → 이 시각 전에는 다시 맡기지 않는다
+    private final Map<ImportOrigin, Instant> retryAt = new HashMap<>();
     private Optional<ToolkitConfig> lastToolkit = Optional.empty();
     // 바뀐 순서대로 받게 monitor 안에서 부른다
     private final List<Consumer<ConversationReads>> watchers = new CopyOnWriteArrayList<>();
@@ -211,6 +217,9 @@ public final class ConversationImporter implements ImportConversationsUseCase {
                     if (source.supports(env)
                             && !failed.contains(origin)
                             && !inFlight.contains(origin)
+                            && !Optional.ofNullable(retryAt.get(origin))
+                                    .map(at -> at.isAfter(now))
+                                    .orElse(false)
                             && BackgroundChecks.due(Optional.ofNullable(readAt.get(origin)), staleAfter, now)) {
                         inFlight.add(origin);
                         readAt.put(origin, now);
@@ -268,12 +277,17 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         }
     }
 
-    // 읽기 하나가 끝났다. answered 면 이번 실행에서 결과를 반영한 origin 이다
+    // 읽기 하나가 끝났다. answered 면 이번 실행에서 결과를 반영한 origin 이다. 아니면 읽은 시각을 잊어 RETRY_AFTER 뒤의 다음 계기에 다시 읽는다
     private void settled(ImportOrigin origin, boolean answered) {
+        Instant now = clock.instant();
         synchronized (monitor) {
             inFlight.remove(origin);
             if (answered) {
                 loaded.add(origin);
+                retryAt.remove(origin);
+            } else {
+                readAt.remove(origin);
+                retryAt.put(origin, now.plus(RETRY_AFTER));
             }
             if (loading.remove(origin) != null) {
                 publishReads();
@@ -281,7 +295,7 @@ public final class ConversationImporter implements ImportConversationsUseCase {
         }
     }
 
-    // 홈(그 환경의 경로)과 원한 환경 변수. 홈을 모르거나 이 앱이 열 수 없으면 empty — 읽은 시각은 남아 창 활성화 때 다시 해 본다
+    // 홈(그 환경의 경로)과 원한 환경 변수. 홈을 모르거나 이 앱이 열 수 없으면 empty — RETRY_AFTER 뒤의 다음 계기에 다시 해 본다
     private Optional<ShellHome> home(ShellEnvironment env, Set<String> variables) {
         Result<ShellHome, HomeError> home;
         try {
