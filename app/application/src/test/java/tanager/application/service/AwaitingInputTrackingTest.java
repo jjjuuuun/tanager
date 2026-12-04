@@ -23,6 +23,7 @@ import tanager.application.state.AppState;
 import tanager.application.state.FakeClock;
 import tanager.application.state.RunningConversationsChecked;
 import tanager.application.state.StateActor;
+import tanager.application.state.Transition;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ConversationRef;
 import tanager.domain.history.HistoryPolicy;
@@ -35,6 +36,7 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
+import tanager.domain.workspace.PaneConversations;
 
 /**
  * 창 출력 → Claude Code 기다림 신호 → 상태 · 이벤트(#375). 액터는 호출 스레드에서 바로 돈다. 셸 통합과 상관없이 모든 셸을 본다 — Claude Code 는
@@ -245,6 +247,40 @@ class AwaitingInputTrackingTest {
 
         // then
         assertThat(awaitingPanes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("복원 때 이어 열려고 심어 둔 대화만 있는 창의 벨은 무시한다 — 아직 Claude 가 뜨지 않았다")
+    void bellWithOnlySeededConversationIsIgnored() {
+        // given
+        ScriptedTerminalStream a = started(P1, BASH);
+        state.submit(current -> new Transition<>(
+                current.withPaneConversations(PaneConversations.empty().seed(P1, TALK))
+                        .withRunning(Set.of(TALK)),
+                List.of(),
+                true));
+
+        // when
+        a.emit(BELL);
+
+        // then
+        assertThat(awaitingPanes()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("같은 창에 셸을 다시 띄운 뒤 옛 셸에서 늦게 온 신호는 버린다")
+    void lateSignalsFromReplacedShellAreDropped() {
+        // given
+        ScriptedTerminalStream old = started(P1, BASH);
+        ScriptedTerminalStream fresh = started(P1, BASH);
+        fresh.emit(WORKING);
+
+        // when
+        old.emit(WORKING + RESTING);
+
+        // then
+        assertThat(awaitingPanes()).isEmpty();
+        assertThat(awaitingEvents()).isEmpty();
     }
 
     @Test

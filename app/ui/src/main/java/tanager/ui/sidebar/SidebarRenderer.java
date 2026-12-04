@@ -71,7 +71,8 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
                         dated.date(),
                         dated.highlight(),
                         dated.running(),
-                        awaits(item.key()),
+                        // 초록 점(실행 중) 옆에만 — 복원 대기 · 잠시 남은 옛 대화 줄에는 그리지 않는다
+                        dated.running() && awaits(item.key()),
                         getFont(),
                         available);
                 return line;
