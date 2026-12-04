@@ -22,6 +22,7 @@ import tanager.adapter.persistence.JsonConfigRepository;
 import tanager.adapter.persistence.JsonStateRepository;
 import tanager.adapter.persistence.WatchServiceConfigWatch;
 import tanager.application.port.in.ApplyThemeUseCase;
+import tanager.application.port.in.AwaitingInputUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
 import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
@@ -63,6 +64,7 @@ import tanager.application.port.out.UsageSource;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.service.AppearanceWatcher;
 import tanager.application.service.ArtifactQueryService;
+import tanager.application.service.AwaitingInputs;
 import tanager.application.service.ColorSchemeLibrary;
 import tanager.application.service.ConversationImporter;
 import tanager.application.service.ConversationRestorer;
@@ -585,6 +587,11 @@ final class Assembly {
     /** 창 열기 · 닫기 · 포커스(#88 · #89). */
     PaneManager panes() {
         return panes;
+    }
+
+    /** Claude Code 가 입력을 기다리는 창 표시를 본 것으로 알린다(#375). 기다림 판정은 세션을 띄울 때 붙는다({@code SessionStarter}). */
+    AwaitingInputUseCase awaitingInput() {
+        return new AwaitingInputs(state);
     }
 
     /**

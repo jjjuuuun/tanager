@@ -42,6 +42,7 @@ import tanager.application.port.in.OpenChoices;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.Alias;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryTree;
@@ -297,6 +298,18 @@ public final class SidebarPanel {
     /** 메인 창에 넣을 컴포넌트. */
     public JComponent component() {
         return panel;
+    }
+
+    /**
+     * Claude Code 가 입력을 기다리는 창에서 도는 대화들(#375). 대화 줄의 초록 점 옆에 경고색 점을 찍는다 — 트리를 다시 투영하지 않고 다시 그리기만 한다
+     * (줄 폭은 늘 트리 폭이라 점이 늘어도 자리가 모자라지 않는다). EDT 에서 부른다.
+     */
+    public void awaitingConversations(Set<ConversationRef> conversations) {
+        Objects.requireNonNull(conversations, "conversations");
+        if (tree.getCellRenderer() instanceof SidebarRenderer renderer) {
+            renderer.awaiting(conversations);
+            tree.repaint();
+        }
     }
 
     /** 다시 투영을 다음 EDT 틱에 한 번 한다. 그 사이의 요청은 합친다(이벤트가 몰려도 한 번). */

@@ -4,6 +4,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;
+import tanager.application.port.in.AwaitingInputUseCase;
 import tanager.application.port.in.ChooseShellUseCase;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
@@ -39,7 +40,8 @@ public record PaneCommands(
         MovePaneUseCase move,
         ClosePaneUseCase close,
         ManageTabUseCase tabs,
-        ChooseShellUseCase shells) {
+        ChooseShellUseCase shells,
+        AwaitingInputUseCase awaiting) {
     public PaneCommands {
         Objects.requireNonNull(split, "split");
         Objects.requireNonNull(resize, "resize");
@@ -50,15 +52,19 @@ public record PaneCommands(
         Objects.requireNonNull(close, "close");
         Objects.requireNonNull(tabs, "tabs");
         Objects.requireNonNull(shells, "shells");
+        Objects.requireNonNull(awaiting, "awaiting");
     }
 
-    /** 모든 창 · 탭 유스케이스를 구현한 하나(조립 루트의 {@code PaneManager})로 묶는다. */
+    /**
+     * 모든 창 · 탭 유스케이스를 구현한 하나(조립 루트의 {@code PaneManager})와 Claude Code 입력 기다림 표시를 본 것으로 알리는 {@code awaiting}(#375)으로
+     * 묶는다.
+     */
     public static <
                     T extends
                             SplitPaneUseCase & ResizePaneUseCase & FocusPaneUseCase & ZoomPaneUseCase & SwapPaneUseCase
                                     & MovePaneUseCase & ClosePaneUseCase & ManageTabUseCase & ChooseShellUseCase>
-            PaneCommands of(T panes) {
-        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes, panes, panes);
+            PaneCommands of(T panes, AwaitingInputUseCase awaiting) {
+        return new PaneCommands(panes, panes, panes, panes, panes, panes, panes, panes, panes, awaiting);
     }
 
     /** 탭 키(#181): 새 탭 = 맨 뒤에 만들기, 다음 · 이전 = 옆 탭(양 끝에서 돈다), 번호 n = n − 1 번째(0 부터). 없는 번호는 결과 값으로 온다. */

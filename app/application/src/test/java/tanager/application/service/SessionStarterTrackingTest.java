@@ -53,6 +53,9 @@ class SessionStarterTrackingTest {
     private static final TerminalSize SIZE = new TerminalSize(100, 30);
     private static final PaneId P1 = new PaneId("p1");
     private static final PaneId P2 = new PaneId("p2");
+    // 모든 셸에는 Claude Code 기다림 추적(#375)이 붙는다. cwd 추적은 셸 통합이 있을 때만 하나 더 붙는다
+    private static final int AWAITING_ONLY = 1;
+    private static final int CWD_AND_AWAITING = 2;
 
     private final FakePlatformModule platform =
             new FakePlatformModule(List.of(BASH, POWERSHELL, CMD_WITHOUT_INTEGRATION));
@@ -154,7 +157,7 @@ class SessionStarterTrackingTest {
         StartedSession session = startAtHome(P1, BASH);
 
         // then
-        assertThat(streamOf(0).subscriberCount()).isEqualTo(1);
+        assertThat(streamOf(0).subscriberCount()).isEqualTo(CWD_AND_AWAITING);
         assertThat(count(wsl("/first"))).isZero();
         session.stream().start();
         assertThat(count(wsl("/first"))).isEqualTo(1);
@@ -240,7 +243,7 @@ class SessionStarterTrackingTest {
     }
 
     @Test
-    @DisplayName("셸 통합을 쓸 수 없으면 구독 없이 시작 경로를 한 번 기록하고 알림을 준다")
+    @DisplayName("셸 통합을 쓸 수 없으면 cwd 구독 없이 시작 경로를 한 번 기록하고 알림을 준다")
     void unavailableIntegrationRecordsStartDirOnce() {
         // given
         platform.withIntegration(FakeShellIntegration.unavailable());
@@ -250,7 +253,7 @@ class SessionStarterTrackingTest {
 
         // then
         assertThat(count(win("C:\\work"))).isEqualTo(1);
-        assertThat(streamOf(0).subscriberCount()).isZero();
+        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
         assertThat(session.notices())
                 .containsExactly(new StartNotice.IntegrationUnavailable(new Integration.Problem.NotSupported()));
         assertThat(session.notices().get(0).describe()).isNotBlank();
@@ -273,13 +276,13 @@ class SessionStarterTrackingTest {
     }
 
     @Test
-    @DisplayName("통합 모드가 NONE 인 프로파일은 알림 없이 구독도 하지 않는다")
+    @DisplayName("통합 모드가 NONE 인 프로파일은 알림 없이 cwd 를 구독하지 않는다(기다림 추적만 붙는다)")
     void noneModeProfileIsNotTracked() {
         // when
         StartedSession session = startAtHome(P1, CMD_WITHOUT_INTEGRATION);
 
         // then
-        assertThat(streamOf(0).subscriberCount()).isZero();
+        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
         assertThat(session.notices()).isEmpty();
     }
 
@@ -441,11 +444,11 @@ class SessionStarterTrackingTest {
 
         // then
         assertThat(integration.installCalls()).isEqualTo(1);
-        assertThat(streamOf(2).subscriberCount()).isEqualTo(1);
+        assertThat(streamOf(2).subscriberCount()).isEqualTo(CWD_AND_AWAITING);
     }
 
     @Test
-    @DisplayName("셸 통합 설치가 예외로 끝나면 통합 없음으로 보고 구독 없이 시작 경로를 한 번 기록한다")
+    @DisplayName("셸 통합 설치가 예외로 끝나면 통합 없음으로 보고 cwd 구독 없이 시작 경로를 한 번 기록한다")
     void throwingInstallIsTreatedAsUnavailable() {
         // given
         platform.withIntegration(FakeShellIntegration.throwing(new IllegalStateException("설치 고장")));
@@ -456,7 +459,7 @@ class SessionStarterTrackingTest {
         // then
         assertThat(session.notices()).hasOnlyElementsOfType(StartNotice.IntegrationUnavailable.class);
         assertThat(session.notices()).hasSize(1);
-        assertThat(streamOf(0).subscriberCount()).isZero();
+        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
         assertThat(count(win("C:\\work"))).isEqualTo(1);
     }
 }

@@ -24,12 +24,14 @@ import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
@@ -81,6 +83,7 @@ import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ThemeMode;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
@@ -232,6 +235,8 @@ final class MainWindow {
     private final FileTreeController<ToolDataReport> toolData;
     // 창마다 마지막으로 안 cwd — 포커스가 옮기면 도구함이 그 창의 cwd 를 보인다(#217). 시작 경로로 시작해 셸이 알리면 바꾼다
     private final Map<PaneId, WorkspacePath> cwds = new HashMap<>();
+    // Claude Code 가 입력을 기다리는 창 표시(#375)
+    private final AwaitingMarks awaiting = new AwaitingMarks();
     private final WindowTracker windowTracker;
     private final PaneOpener opener;
     private final KeyEventDispatcher shortcuts = this::shortcut;
@@ -429,6 +434,8 @@ final class MainWindow {
                 toolkit.recheck();
                 // Claude Code 가 그사이 남긴 사용률(#326)
                 usageView.refresh();
+                // 돌아와서 보는 창이 입력을 기다리던 창이면 표시를 지운다(#375)
+                lookedAgain();
             }
         });
         // 최소 크기를 먼저 정해야 저장된 자리가 그보다 작을 때 늘려 놓는다
@@ -507,6 +514,57 @@ final class MainWindow {
     }
 
     /**
+     * Claude Code 가 입력을 기다리는 창이 바뀌었다(#375). 머리줄 · 탭 · 사이드바 대화 줄에 표시한다. 지금 보고 있는 창(앱이 활성인 채 포커스 창)은
+     * 표시하지 않고 바로 본 것으로 알린다. EDT 에서 부른다.
+     */
+    void awaitingChanged(Set<PaneId> next) {
+        if (closing) {
+            return;
+        }
+        awaiting.awaitingChanged(next, lookedAt()).ifPresent(this::seen);
+        showAwaiting();
+    }
+
+    /** 창마다 그 창에서 도는 대화가 바뀌었다(#386) — 기다리는 창의 대화 줄을 찾는다(#375). EDT 에서 부른다. */
+    void paneConversationsChanged(Map<PaneId, ConversationRef> conversations) {
+        awaiting.conversationsChanged(conversations);
+        if (!closing) {
+            sidebar.awaitingConversations(awaiting.conversations());
+        }
+    }
+
+    // 사용자가 지금 보는 창: 앱이 활성이고 빈 화면이 아니면 작업 공간의 포커스 창
+    private Optional<PaneId> lookedAt() {
+        return frame.isActive() && !vacant ? Optional.of(workspace.tab().focused()) : Optional.empty();
+    }
+
+    // 포커스가 옮겨 오거나 앱이 활성화됐다 — 보는 창이 기다리던 창이면 표시를 지우고 알린다
+    private void lookedAgain() {
+        if (closing) {
+            return;
+        }
+        Optional<PaneId> seen = awaiting.looked(lookedAt());
+        if (seen.isPresent()) {
+            seen(seen.get());
+            showAwaiting();
+        }
+    }
+
+    private void seen(PaneId pane) {
+        commands.awaiting().seen(pane).whenComplete((changed, failure) -> {
+            if (failure != null) {
+                LOG.log(System.Logger.Level.WARNING, "입력 기다림 표시를 지우다 예외가 났다", failure);
+            }
+        });
+    }
+
+    private void showAwaiting() {
+        panes.forEach((id, pane) -> pane.awaitingInput(awaiting.pane(id)));
+        refreshTabs();
+        sidebar.awaitingConversations(awaiting.conversations());
+    }
+
+    /**
      * 작업 공간이 바뀌었다(#89). 사라진 창은 셸을 닫고 떼고, 새 창은 놓은 뒤 명세대로 셸을 띄운다. 포커스가 바뀌었으면 그 창으로 키보드 포커스를
      * 옮기고 상태줄을 그 창 기준으로 바꾼다. EDT 에서 부른다.
      */
@@ -550,6 +608,7 @@ final class MainWindow {
         showStatusOf(next.tab().focused());
         refreshTabs();
         if (focusMoved) {
+            lookedAgain();
             target(new ToolkitTarget.Signal.Focused(cwdOf(next.tab().focused())));
             // 같은 대상이면 위 신호는 묻지 않는다 — 포커스 때 다시 읽기(FR-TK-08). 대상이 바뀌어 읽는 중이면 겹쳐 묻지 않는다
             toolkit.recheck();
@@ -1283,10 +1342,15 @@ final class MainWindow {
         // 빈 화면의 탭 줄은 비어 있다 — + · ▾ 로 새 탭을 연다
         if (vacant) {
             tabBar.show(List.of(), -1);
+            tabBar.awaiting(Set.of());
             return;
         }
         List<TabBar.Entry> entries = new ArrayList<>();
+        Set<TabId> waiting = new HashSet<>();
         for (Tab each : workspace.tabs()) {
+            if (awaiting.tab(each.root().panes())) {
+                waiting.add(each.id());
+            }
             TabTitle.Auto auto = Optional.ofNullable(views.get(each.focused()))
                     .map(View::title)
                     .orElse(UNKNOWN_TITLE);
@@ -1296,6 +1360,7 @@ final class MainWindow {
             entries.add(new TabBar.Entry(each.id(), title));
         }
         tabBar.show(entries, workspace.active());
+        tabBar.awaiting(waiting);
     }
 
     // 다른 탭 닫기와 같다 — 마지막 탭이면 LastPaneClosed 가 와서 빈 화면이 된다(#291). 앱은 끝나지 않으니 묻지 않는다

@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import tanager.application.port.in.AwaitingInputUseCase;
 import tanager.application.port.in.ChooseShellUseCase;
 import tanager.application.port.in.ClosePaneUseCase;
 import tanager.application.port.in.FocusPaneUseCase;
@@ -44,12 +45,13 @@ final class FakePanes
                 MovePaneUseCase,
                 ClosePaneUseCase,
                 ManageTabUseCase,
-                ChooseShellUseCase {
+                ChooseShellUseCase,
+                AwaitingInputUseCase {
     final List<String> calls = new ArrayList<>();
     Result<Workspace, LayoutError> reply = Result.ok(Workspace.initial());
 
     PaneCommands commands() {
-        return PaneCommands.of(this);
+        return PaneCommands.of(this, this);
     }
 
     private CompletionStage<Result<Workspace, LayoutError>> record(String call) {
@@ -182,5 +184,11 @@ final class FakePanes
     public Result<Remembered, ConfigError> makeDefault(ShellProfile shell) {
         calls.add("shells makeDefault " + shell.id().value());
         return Result.ok(Remembered.SAVED);
+    }
+
+    @Override
+    public CompletionStage<Boolean> seen(PaneId pane) {
+        calls.add("seen " + pane.value());
+        return CompletableFuture.completedFuture(true);
     }
 }
