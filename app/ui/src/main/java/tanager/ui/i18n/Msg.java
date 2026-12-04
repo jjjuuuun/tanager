@@ -534,7 +534,15 @@ public enum Msg {
     DATA_LOCAL_TIP("data.localTip"),
     DATA_GLOBAL_TIP("data.globalTip"),
     DATA_NO_HISTORY("data.noHistory"),
-    DATA_NO_HISTORY_TIP("data.noHistoryTip");
+    DATA_NO_HISTORY_TIP("data.noHistoryTip"),
+    NOTICES_TITLE("notices.title"),
+    NOTICES_UNREAD("notices.unread"),
+    NOTICES_EMPTY("notices.empty"),
+    NOTICES_COPY_PATH("notices.copyPath"),
+    NOTICES_COPIED("notices.copied"),
+    NOTICES_EXPAND("notices.expand"),
+    NOTICES_LEVEL_WARNING("notices.level.warning"),
+    NOTICES_LEVEL_INFO("notices.level.info");
 
     private final String key;
 

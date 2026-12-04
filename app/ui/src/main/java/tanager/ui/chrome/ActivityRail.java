@@ -17,7 +17,8 @@ import tanager.ui.theme.Themed;
 /**
  * 왼쪽 활동 레일(#273, ADR-0006 개정 창 구성 A "활동 레일" · #287): 폭 {@value #WIDTH} · {@code header} 바탕 · 칸 {@value #CELL}. 위에 작업
  * 폴더 · 도구함 · 산출물 · Claude 데이터(#330, 누르면 그 화면을 사이드바에 보이고, 이미 보이면 사이드바를 접는다 — VS Code 활동 막대처럼. 보이는 동안 왼쪽 2px {@code accent}
- * 막대), 맨 아래 사용률 아이콘(#326)과 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 — #302). EDT 에서만 만진다.
+ * 막대), 맨 아래 묶음은 위에서부터 알림 아이콘(#391), 사용률 아이콘(#326), 테마 버튼(지금 테마의 해 · 달, 누르면 다크 · 라이트 · 시스템 메뉴 —
+ * #302). EDT 에서만 만진다.
  */
 public final class ActivityRail {
     /** 레일 폭. */
@@ -44,6 +45,7 @@ public final class ActivityRail {
         }
     };
     private final Map<SidebarView, ChromeButton> views = new EnumMap<>(SidebarView.class);
+    private final ChromeButton notice = button(ChromeIcon.Shape.BELL, ChromeButton.Mark.NONE);
     private final ChromeButton usage = button(ChromeIcon.Shape.USAGE, ChromeButton.Mark.NONE);
     private final ChromeButton theme = button(ChromeIcon.Shape.MOON, ChromeButton.Mark.NONE);
 
@@ -52,6 +54,7 @@ public final class ActivityRail {
         panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
         Themed.background(panel, ColorToken.HEADER);
         panel.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
+        notice.setToolTipText(Msg.NOTICES_TITLE.text());
         usage.setToolTipText(Msg.USAGE_TITLE.text());
         theme.setToolTipText(Msg.MENU_THEME.text());
         theme.addActionListener(e -> actions.theme(theme));
@@ -76,6 +79,7 @@ public final class ActivityRail {
             panel.add(button);
         }
         panel.add(Box.createVerticalGlue());
+        panel.add(notice);
         panel.add(usage);
         panel.add(theme);
     }
@@ -93,6 +97,11 @@ public final class ActivityRail {
     /** 지금 깔린 테마에 맞춰 테마 버튼 아이콘을 바꾼다 — 다크면 달, 라이트면 해. */
     public void themeShown(boolean dark) {
         theme.setIcon(new ChromeIcon(dark ? ChromeIcon.Shape.MOON : ChromeIcon.Shape.SUN, ICON));
+    }
+
+    /** 사용률 아이콘 위의 알림 아이콘(#391). 모양 · 색 · 배지는 {@code tanager.ui.notice.NoticeView} 가 맡는다. */
+    public ChromeButton noticeButton() {
+        return notice;
     }
 
     /** 테마 버튼 위의 사용률 아이콘(#326). 색 · 막대는 {@code tanager.ui.usage.UsageView} 가 맡는다. */

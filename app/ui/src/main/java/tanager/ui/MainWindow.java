@@ -132,6 +132,8 @@ import tanager.ui.layout.ShellMenu;
 import tanager.ui.measure.Measurement;
 import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.NoticeLevel;
+import tanager.ui.notice.NoticeView;
 import tanager.ui.palette.CommandPalette;
 import tanager.ui.palette.MenuCommands;
 import tanager.ui.pane.PaneController;
@@ -182,7 +184,6 @@ final class MainWindow {
 
     private final JFrame frame = new JFrame("Tanager");
     private final JLabel statusLeft = new JLabel();
-    private final JLabel statusRight = new JLabel();
     private final JPanel statusBar = new JPanel(new BorderLayout());
     private final ResourceStatus resourceStatus;
     private Optional<Subscription> resourceFeed = Optional.empty();
@@ -193,7 +194,6 @@ final class MainWindow {
     // 터미널보다 먼저 보는 키의 판정: prefix 모드 → 키 표(#148 · #183 · #193)
     private final ShortcutKeys shortcutKeys =
             new ShortcutKeys(keys.current(), InstantSource.system(), Coalescer.Timer.swing(), prefixIndicator::show);
-    private Notices notices = new Notices(List.of());
     // 창 ID → 컨트롤러(트리의 창 순서). 작업 공간(StateActor)의 사본만 들고, 바꾸는 일은 유스케이스로 한다(#89)
     private final Map<PaneId, PaneController> panes = new LinkedHashMap<>();
     private final Map<PaneId, View> views = new HashMap<>();
@@ -221,6 +221,8 @@ final class MainWindow {
     private final ActivityRail rail;
     // 레일의 사용률 아이콘과 막대(#326)
     private final UsageView usageView;
+    // 레일의 알림 아이콘과 카드(#391). 상태줄에 알림 문장을 쓰지 않고 여기에 쌓는다
+    private final NoticeView noticeView;
     private Optional<Subscription> usageFeed = Optional.empty();
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
@@ -345,6 +347,8 @@ final class MainWindow {
                 ZoneId.systemDefault(),
                 ui,
                 MainWindow::copy);
+        this.noticeView = new NoticeView(
+                rail.noticeButton(), motion, InstantSource.system(), ZoneId.systemDefault(), MainWindow::copy);
         sidebar.opener(opener);
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
         sidebar.conversations(
@@ -861,7 +865,7 @@ final class MainWindow {
         if (sharesTab(focused)) {
             logFailure(commands.move().moveToNewTab(focused));
         } else {
-            notify(List.of(Msg.PANE_SOLE_IN_TAB.text()));
+            noticeView.post(NoticeLevel.INFO, Msg.PANE_SOLE_IN_TAB.text(), Optional.empty());
         }
     }
 
@@ -1211,17 +1215,12 @@ final class MainWindow {
         }
     }
 
+    // 상태줄에 문장을 쓰지 않고 레일 알림 아이콘에 주의 단계로 쌓는다(#391). 경로는 문장에서 찾는다
     void notify(List<String> messages) {
         for (String message : messages) {
             LOG.log(System.Logger.Level.WARNING, "알림: {0}", message);
+            noticeView.post(NoticeLevel.WARNING, message);
         }
-        notices = notices.add(messages);
-        notices.summary().ifPresent(summary -> {
-            statusRight.setText(summary);
-            // 긴 알림 문장은 툴팁 기준 폭에서 낱말 사이로 줄을 바꾼다(#306)
-            statusRight.setToolTipText(Html.tooltip(notices.messages()));
-        });
-        fitResources();
     }
 
     private PaneController newPane(PaneId id) {
@@ -1420,26 +1419,32 @@ final class MainWindow {
             String shown = target.path().path();
             Optional<FileOpening.Plan> plan = hostPath.apply(target.path()).map(host -> FileOpening.plan(target, host));
             if (plan.isEmpty()) {
-                MainWindow.this.notify(List.of(Msg.FILES_OPEN_FAILED.text(shown)));
+                noticeView.post(NoticeLevel.WARNING, Msg.FILES_OPEN_FAILED.text(shown), Optional.of(shown));
                 return;
             }
-            background.execute(() -> {
-                Optional<String> message = plan.get().folderInstead()
-                        ? Optional.of(Msg.FILES_FOLDER_INSTEAD.text(shown))
-                        : Optional.empty();
-                try {
-                    openWithDesktop(plan.get().target());
-                } catch (IOException | RuntimeException e) {
-                    LOG.log(System.Logger.Level.WARNING, "산출물을 OS 로 열지 못했다", e);
-                    message = Optional.of(Msg.FILES_OPEN_FAILED.text(shown));
-                }
-                message.ifPresent(text -> ui.execute(() -> MainWindow.this.notify(List.of(text))));
-            });
+            // 파일 대신 담긴 폴더를 연 것은 정보, 열지 못한 것은 주의다(#391). 경로를 아니 문장에서 찾지 않고 넘긴다
+            background.execute(() -> openOnHost(plan.get())
+                    .ifPresent(message -> ui.execute(() -> noticeView.post(
+                            message == Msg.FILES_OPEN_FAILED ? NoticeLevel.WARNING : NoticeLevel.INFO,
+                            message.text(shown),
+                            Optional.of(shown)))));
+        }
+
+        // OS 로 연다 — 알릴 문장이 있으면 그 키(폴더를 대신 열었다 · 열지 못했다)
+        private Optional<Msg> openOnHost(FileOpening.Plan plan) {
+            try {
+                openWithDesktop(plan.target());
+                return plan.folderInstead() ? Optional.of(Msg.FILES_FOLDER_INSTEAD) : Optional.empty();
+            } catch (IOException | RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "산출물을 OS 로 열지 못했다", e);
+                return Optional.of(Msg.FILES_OPEN_FAILED);
+            }
         }
 
         @Override
         public void copy(FileNode.Target target) {
             MainWindow.copy(target.path().path());
+            noticeView.flash(Msg.NOTICES_COPIED.text());
         }
     }
 
@@ -1580,7 +1585,7 @@ final class MainWindow {
         return area;
     }
 
-    // 오른쪽은 알림 · 리소스 항목 순(#188). 왼쪽 글자는 가운데 칸에 두어 좁으면 말줄임으로 줄어든다.
+    // 오른쪽은 리소스 항목(#188). 알림 문장은 레일 알림 아이콘으로 옮겼다(#391). 왼쪽 글자는 가운데 칸에 두어 좁으면 말줄임으로 줄어든다.
     // 리소스는 한 줄이다 — [Windows] 묶음 │ [WSL 배포판] 묶음(#290)
     private JPanel statusBar() {
         JPanel bar = statusBar;
@@ -1590,11 +1595,9 @@ final class MainWindow {
                 Themed.line(1, 0, 0, 0, ColorToken.BORDER), new EmptyBorder(0, 10, 0, 10)));
         Themed.foreground(statusLeft, ColorToken.MUTED);
         statusLeft.setToolTipText(keysTooltip(keys.current()));
-        Themed.foreground(statusRight, ColorToken.WARN);
         JPanel right = new JPanel();
         right.setLayout(new BoxLayout(right, BoxLayout.X_AXIS));
         right.setOpaque(false);
-        right.add(statusRight);
         right.add(resourceStatus.component());
         bar.add(prefixIndicator.component(), BorderLayout.WEST);
         bar.add(statusLeft, BorderLayout.CENTER);
@@ -1609,13 +1612,13 @@ final class MainWindow {
         return bar;
     }
 
-    // 폭이 모자라면 리소스 항목만 숨긴다 — 알림과 CPU 는 남는다(StatusFit). 배치 전(폭 0)에는 판정하지 않는다
+    // 폭이 모자라면 리소스 항목만 숨긴다 — CPU 는 남는다(StatusFit). 배치 전(폭 0)에는 판정하지 않는다
     private void fitResources() {
         if (statusBar.getWidth() == 0) {
             return;
         }
         Insets insets = statusBar.getInsets();
-        int width = statusBar.getWidth() - insets.left - insets.right - statusRight.getPreferredSize().width;
+        int width = statusBar.getWidth() - insets.left - insets.right;
         resourceStatus.fitWithin(width - STATUS_LEFT_RESERVE);
     }
 

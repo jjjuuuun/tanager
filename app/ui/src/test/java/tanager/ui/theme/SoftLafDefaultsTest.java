@@ -166,6 +166,20 @@ class SoftLafDefaultsTest {
 
     @ParameterizedTest
     @EnumSource(SoftTheme.class)
+    @DisplayName("알림 아이콘이 깜빡이는 반 박자는 200~400ms, 짧은 확인 문구는 1~2초 보인다(#391)")
+    void noticeTimingInRange(SoftTheme theme) {
+        // given
+        UIDefaults d = defaults(theme);
+
+        // then
+        assertThat(d.get("Tanager.motion.blink")).isInstanceOf(Integer.class);
+        assertThat(d.getInt("Tanager.motion.blink")).isBetween(200, 400);
+        assertThat(d.get("Tanager.motion.toast")).isInstanceOf(Integer.class);
+        assertThat(d.getInt("Tanager.motion.toast")).isBetween(1000, 2000);
+    }
+
+    @ParameterizedTest
+    @EnumSource(SoftTheme.class)
     @DisplayName("스크롤바는 소프트 스크롤바 UI 를 쓴다(#63)")
     void scrollBarUsesSoftUi(SoftTheme theme) {
         assertThat(defaults(theme).getString("ScrollBarUI")).isEqualTo(SoftScrollBarUI.class.getName());
