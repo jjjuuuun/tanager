@@ -48,9 +48,11 @@ import tanager.domain.toolkit.ToolUsage;
  *   <li>여럿이면 <b>가장 최근에 남긴 값</b>을 보인다 — 사용률은 계정에 걸리고 같은 계정을 여러 환경에서 쓰는 것이 보통이라, 최근 값이 지금에 가장
  *       가깝다. 어느 환경의 언제 값인지는 화면이 같이 보인다.
  *   <li>사용률이 빠진 채 덮어쓴 파일(대화의 첫 응답 전) · 쓰는 중인 파일이면 앞 값을 둔다. 파일이 사라지면 지운다.
- *   <li>자동 연결(#390, ADR-0025): 설정 {@code toolkit.autoConnectUsage} 가 켜져 있으면 읽기 전에 환경마다 <b>앱 실행당 한 번</b> 공급자의
- *       {@link UsageSource#connect} 를 부른다 — 읽어도 되는 환경만이라 WSL 배포판은 그 배포판의 창이 처음 열릴 때다. 다른 프로그램이 쓰는 중이라
- *       못 했으면({@link UsageLinkState#BUSY}) 다음 주기에 다시 한다. 방금 연결함 · 깨진 설정 · 쓰기 실패는 그 보고에 한 번 실어 알린다.
+ *   <li>자동 연결(#390, ADR-0025): 설정 {@code toolkit.autoConnectUsage} 가 켜져 있으면 읽기 전에 환경마다 공급자의
+ *       {@link UsageSource#connect} 를 부른다 — 읽어도 되는 환경만이라 WSL 배포판은 그 배포판의 창이 처음 열릴 때다. 연결됨 · 쓰기 실패는 앱 실행
+ *       동안 다시 하지 않는다. 안내만 한 상태(깨진 설정 · 인라인 명령 등)는 {@link #LINK_RETRY} 마다, 그리고 연결 방법 창을 열 때 다시 본다 — 사용자가
+ *       고쳤으면 그때 연결한다. 다른 프로그램이 쓰는 중이라 못 했으면({@link UsageLinkState#BUSY}) 다음 주기에 다시 한다. 방금 연결함 · 깨진 설정 ·
+ *       쓰기 실패는 그 보고에 실어 알리되, 한 환경의 같은 상태는 한 번만 알린다.
  * </ul>
  *
  * <p>상태는 {@link #monitor} 로 지킨다 — 출력 포트의 일정을 조율하는 가변 상태라 규칙 8 의 예외다(ADR-0013).
@@ -60,6 +62,8 @@ public final class UsageWatcher implements WatchUsageUseCase {
     static final Duration INTERVAL = Duration.ofSeconds(15);
     /** 홈을 묻다 실패한 환경을 다시 물을 때까지의 시간 — 물을 때마다 외부 명령을 띄울 수 있다. */
     static final Duration HOME_RETRY = Duration.ofSeconds(60);
+    /** 안내만 한 연결(깨진 설정 · 인라인 명령 등)을 다시 판정할 때까지의 시간 — 사용자가 고쳤으면 그때 연결한다(#390). */
+    static final Duration LINK_RETRY = Duration.ofMinutes(5);
 
     private static final System.Logger LOG = System.getLogger(UsageWatcher.class.getName());
 
@@ -81,7 +85,8 @@ public final class UsageWatcher implements WatchUsageUseCase {
     private Optional<Cancellable> timer = Optional.empty();
     private Optional<ToolkitConfig> lastToolkit = Optional.empty();
     private List<ShellEnvironment> lastReadable = List.of();
-    private final Map<Place, UsageLink> linked = new HashMap<>();
+    private final Map<Place, Attempt> linked = new HashMap<>();
+    private final Map<Place, UsageLinkState> announced = new HashMap<>();
     private final List<UsageLink> announce = new ArrayList<>();
 
     /** 같은 구독자를 두 번 등록해도 따로 끊을 수 있게 감싼다. */
@@ -94,6 +99,14 @@ public final class UsageWatcher implements WatchUsageUseCase {
     }
 
     private record Place(ProviderId provider, ShellEnvironment env) {}
+
+    /** 이번 실행에서 해 본 연결과 그 시각. */
+    private record Attempt(UsageLink link, Instant at) {
+        /** 다시 하지 않는다 — 연결됨, 또는 쓰다 실패함(실패를 되풀이하지 않게). */
+        boolean settled() {
+            return link.state() == UsageLinkState.CONNECTED || link.state() == UsageLinkState.FAILED;
+        }
+    }
 
     /** 만들면서 {@code state} 의 이벤트를 구독한다. */
     public UsageWatcher(
@@ -149,6 +162,10 @@ public final class UsageWatcher implements WatchUsageUseCase {
     @Override
     public CompletionStage<List<UsageSetup>> setups() {
         CompletableFuture<List<UsageSetup>> setups = new CompletableFuture<>();
+        synchronized (monitor) {
+            // 창을 연 사용자는 고쳤을 수 있다 — 안내 상태는 지금 다시 보고, 다음 주기에 다시 연결해 본다
+            linked.values().removeIf(attempt -> !attempt.settled());
+        }
         execute(
                 () -> {
                     List<UsageSetup> all = new ArrayList<>();
@@ -193,6 +210,7 @@ public final class UsageWatcher implements WatchUsageUseCase {
                 // 위치 · 쓸 도구가 바뀌었다 — 옛 위치의 값을 보이지 않고, 새 위치에 다시 연결한다
                 latest.clear();
                 linked.clear();
+                announced.clear();
             }
             lastToolkit = toolkit;
             lastReadable = readable;
@@ -302,11 +320,16 @@ public final class UsageWatcher implements WatchUsageUseCase {
         return query;
     }
 
-    // 켜져 있고 이번 실행에서 아직 안 했으면 연결한다. BUSY 는 기록하지 않아 다음 주기에 다시 한다
+    // 켜져 있으면 연결한다. 연결됨 · 실패는 이번 실행에서 다시 하지 않고, 안내 상태는 LINK_RETRY 마다 다시 본다. BUSY 는 기록하지 않아 다음 주기에 다시
+    // 한다. 같은 상태를 두 번 알리지 않는다
     private void connect(Read read, ProviderQuery query) {
         Place place = new Place(read.source().id(), read.env());
+        Instant now = clock.instant();
         synchronized (monitor) {
-            if (!read.toolkit().autoConnectUsage() || linked.containsKey(place)) {
+            Attempt tried = linked.get(place);
+            if (!read.toolkit().autoConnectUsage()
+                    || (tried != null
+                            && (tried.settled() || tried.at().plus(LINK_RETRY).isAfter(now)))) {
                 return;
             }
         }
@@ -321,9 +344,10 @@ public final class UsageWatcher implements WatchUsageUseCase {
             if (link.state() == UsageLinkState.BUSY) {
                 return;
             }
-            linked.put(place, link);
-            if (worthAnnouncing(link)) {
+            linked.put(place, new Attempt(link, now));
+            if (worthAnnouncing(link) && announced.get(place) != link.state()) {
                 announce.add(link);
+                announced.put(place, link.state());
             }
         }
     }
@@ -343,11 +367,11 @@ public final class UsageWatcher implements WatchUsageUseCase {
         if (!read.toolkit().autoConnectUsage()) {
             return setup.withLink(UsageLinkState.OFF);
         }
-        UsageLink tried;
+        Attempt tried;
         synchronized (monitor) {
             tried = linked.get(new Place(read.source().id(), read.env()));
         }
-        return tried == null ? setup : setup.withLink(tried.state());
+        return tried == null ? setup : setup.withLink(tried.link().state());
     }
 
     private static Result<ToolUsage, UsageError> readOne(UsageSource source, ProviderQuery query) {

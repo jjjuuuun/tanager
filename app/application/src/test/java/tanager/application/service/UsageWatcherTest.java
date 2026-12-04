@@ -398,22 +398,91 @@ class UsageWatcherTest {
     }
 
     @Test
-    @DisplayName("설정 파일이 깨졌거나 쓰지 못했으면 한 번 알리고 다시 하지 않는다. 안내만 할 경우는 알리지 않는다")
+    @DisplayName("설정 파일이 깨졌으면 한 번만 알린다 — 느린 주기로 다시 판정해도 같은 상태면 다시 알리지 않는다. 안내만 할 경우는 알리지 않는다")
     void announcesProblemsOnce() {
         // given
-        source.connectAnswer(WIN, UsageLinkState.BROKEN_SETTINGS);
-        source.connectAnswer(UBUNTU, UsageLinkState.INLINE_COMMAND);
+        source.linkState(WIN, UsageLinkState.BROKEN_SETTINGS);
+        source.linkState(UBUNTU, UsageLinkState.INLINE_COMMAND);
 
         // when
         ready();
         ubuntuSession();
         advance(UsageWatcher.INTERVAL);
+        advance(UsageWatcher.LINK_RETRY);
 
         // then
-        assertThat(source.connected()).containsExactly(WIN, UBUNTU);
+        assertThat(source.connected()).containsExactly(WIN, UBUNTU, WIN, UBUNTU);
         assertThat(reports)
                 .flatExtracting(UsageReport::linked)
                 .containsExactly(UsageLink.of(WIN, UsageLinkState.BROKEN_SETTINGS));
+    }
+
+    @Test
+    @DisplayName("안내 상태는 느린 주기(LINK_RETRY)마다 다시 판정한다 — 사용자가 고치면 그때 연결하고 알린다. 그 사이 주기에는 다시 하지 않는다")
+    void reconnectsAfterFix() {
+        // given
+        source.linkState(WIN, UsageLinkState.BROKEN_SETTINGS);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // when
+        source.linkState(WIN, UsageLinkState.NOT_CONNECTED);
+        advance(UsageWatcher.INTERVAL);
+        int beforeRetry = source.connected().size();
+        advance(UsageWatcher.LINK_RETRY);
+
+        // then
+        assertThat(beforeRetry).isEqualTo(1);
+        assertThat(reports)
+                .flatExtracting(UsageReport::linked)
+                .containsExactly(
+                        UsageLink.of(WIN, UsageLinkState.BROKEN_SETTINGS),
+                        new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("연결 방법 창을 열면 안내 상태를 지금 다시 본다 — 고쳤으면 '아직'으로 보이고 다음 주기에 연결한다")
+    void setupsRecheckGuides() {
+        // given
+        source.linkState(WIN, UsageLinkState.INLINE_COMMAND);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+        source.linkState(WIN, UsageLinkState.NOT_CONNECTED);
+
+        // when
+        var setups = watcher.setups().toCompletableFuture();
+        settle();
+        advance(UsageWatcher.INTERVAL);
+
+        // then
+        assertThat(setups.join()).extracting(UsageSetup::link).containsExactly(UsageLinkState.NOT_CONNECTED);
+        assertThat(source.connected()).containsExactly(WIN, WIN);
+        assertThat(last().linked()).containsExactly(new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("쓰기에 실패한 환경은 앱 실행 동안 다시 쓰지 않는다 — 실패를 되풀이하지 않게")
+    void failureIsNotRetried() {
+        // given
+        source.connectAnswer(WIN, UsageLinkState.FAILED);
+        settings(autoConnect(true));
+        detected(WIN);
+        watcher.subscribe(reports::add);
+        settle();
+
+        // when
+        advance(UsageWatcher.LINK_RETRY);
+        advance(UsageWatcher.LINK_RETRY);
+
+        // then
+        assertThat(source.connected()).containsExactly(WIN);
+        assertThat(reports)
+                .flatExtracting(UsageReport::linked)
+                .containsExactly(UsageLink.of(WIN, UsageLinkState.FAILED));
     }
 
     @Test
