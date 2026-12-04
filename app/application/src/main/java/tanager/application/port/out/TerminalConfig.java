@@ -35,14 +35,9 @@ public record TerminalConfig(
         Objects.requireNonNull(colorScheme, "colorScheme");
     }
 
-    /** 색 구성표 · 선택하면 복사는 기본값인 설정. */
+    /** 색 구성표 · 선택하면 복사(켬)는 기본값인 설정. */
     public TerminalConfig(String font, int size, double lineHeight, int scrollback) {
-        this(font, size, lineHeight, scrollback, ColorSchemes.defaults());
-    }
-
-    /** 선택하면 복사는 기본값(켬)인 설정. */
-    public TerminalConfig(String font, int size, double lineHeight, int scrollback, ColorSchemes colorScheme) {
-        this(font, size, lineHeight, scrollback, colorScheme, true);
+        this(font, size, lineHeight, scrollback, ColorSchemes.defaults(), true);
     }
 
     /** SDD §9.3 의 기본값: D2Coding · 14 · 1.2 · 10000 · Soft Midnight / Soft Paper · 선택하면 복사 켬. */
