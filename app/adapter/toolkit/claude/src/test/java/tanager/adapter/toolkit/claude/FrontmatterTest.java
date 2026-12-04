@@ -50,7 +50,7 @@ class FrontmatterTest {
     }
 
     @Test
-    @DisplayName("한 단계 아래 맵의 글자 값은 <키>.<아래 키> 로 읽고 더 깊은 값은 버린다(#379 자동 메모리 metadata)")
+    @DisplayName("metadata 아래 맵의 글자 값은 metadata.<아래 키> 로 읽고 더 깊은 값은 버린다(#379 자동 메모리 metadata)")
     void nestedOneLevel() throws IOException {
         // when
         Frontmatter fm =
@@ -62,6 +62,16 @@ class FrontmatterTest {
         assertThat(fm.text("metadata.deep", 100)).isEmpty();
         assertThat(fm.text("metadata.deep.x", 100)).isEmpty();
         assertThat(fm.text("metadata", 100)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("metadata 밖의 아래 맵(hooks 등)은 펴지 않는다")
+    void onlyMetadataIsFlattened() throws IOException {
+        // when
+        Frontmatter fm = ok("---\nname: n\nhooks:\n  type: command\n---\nbody\n");
+
+        // then
+        assertThat(fm.text("hooks.type", 100)).isEmpty();
     }
 
     @Test
