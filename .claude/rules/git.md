@@ -92,6 +92,7 @@ v0.1.0 릴리스 실패(#32)에서 나온 규칙. Windows 러너의 `shell: pwsh
 - GitHub Release 노트(`docs/releases/<버전>.md`), Release 제목, README.md, 설치 파일에 들어가는 문구처럼 **밖으로 나가는 문서는 영어**로 쓴다. Release 노트는 영어 본문 아래에 `<details>` 로 접히는 **한국어 번역**을 붙인다(GitHub 에 언어 전환이 없어서, 사용자 요청 2026-11-27). `README.ko.md` 는 번역본으로 같이 갱신한다.
 - README 는 dev 가 아니라 **main(마지막 릴리스) 기준**으로 쓴다. 릴리스마다 `/release` 7-2 단계에서 갱신하고, 빌드 안내에 dev 로 전환하라는 줄을 넣지 않는다. Release 배지는 GitHub API 를 부르지 않는 정적 배지(`badge/release-<버전>-blue`)를 쓴다(동적 배지가 깨져 보인 적 있음).
 - 커밋 메시지 · 이슈 · PR 본문 · 리뷰 코멘트 · 릴리스 PR 본문 · SDD · ADR · 규칙 문서는 지금처럼 한국어.
+- `.claude/CLAUDE.md` 상태 줄도 릴리스 문서와 같은 PR 에서 **"vX.Y.Z 릴리스(날짜)"** 로 고친다 — "준비 중"으로 쓰지 않는다. hotfix 도 같다(`/release` 7-2 · E, #385).
 
 ## 마일스톤
 - 원본: `.github/milestones.json` (SDD §13.1 과 같은 내용). 마일스톤 범위·요구사항이 바뀌면 SDD 와 이 파일을 **같은 PR 에서** 바꾼다(`docs(docs)` 커밋).
