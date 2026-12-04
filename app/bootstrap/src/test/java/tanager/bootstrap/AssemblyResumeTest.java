@@ -33,6 +33,7 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.session.ShellKind;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.PaneSpec;
 
 /**
@@ -113,5 +114,66 @@ class AssemblyResumeTest {
         assertThat(Files.readString(stateFile, StandardCharsets.UTF_8))
                 .contains("talk")
                 .doesNotContain(SESSION_ID, "--resume", "claude --");
+    }
+
+    /** 창 p1(cmd, C:\work\talk)에서 대화가 돌던 채로 닫힌 state.json(v3). */
+    private void storedWithConversation(String config) throws Exception {
+        Files.writeString(appData.resolve("state.json"), """
+                { "schemaVersion": 3,
+                  "history": { "entries": [] },
+                  "workspace": { "activeTab": 0,
+                    "tabs": [ { "id": "t1", "name": null, "focused": "p1", "zoomed": null, "layout": { "pane": "p1" } } ],
+                    "panes": { "p1": { "profile": "cmd",
+                      "lastCwd": { "env": { "kind": "windows" }, "path": "C:\\\\work\\\\talk" },
+                      "conversation": { "source": "claude-code", "id": "%s" } } } } }
+                """.formatted(SESSION_ID), StandardCharsets.UTF_8);
+        Files.writeString(appData.resolve("config.json"), config, StandardCharsets.UTF_8);
+    }
+
+    private ScriptedTerminalStream startRestored(Assembly assembly) {
+        PaneSpec spec =
+                assembly.state().snapshot().workspace().spec(new PaneId("p1")).orElseThrow();
+        StartedSession session = assembly.sessions()
+                .start(new StartRequest(
+                        spec.pane(),
+                        spec.profile(),
+                        false,
+                        spec.dir().map(WorkingDir.At::new),
+                        new TerminalSize(80, 24)))
+                .value()
+                .orElseThrow();
+        session.stream().start();
+        return (ScriptedTerminalStream) session.stream();
+    }
+
+    @Test
+    @DisplayName("다시 켜면 대화가 돌던 창 p1 이 마지막 경로에서 열리고 claude --resume <id> 가 한 번 쓰인다(#386)")
+    void restoreResumesConversationInPane() throws Exception {
+        // given
+        storedWithConversation("{ \"schemaVersion\": 1 }");
+
+        // when
+        ScriptedTerminalStream stream = startRestored(assemble());
+
+        // then
+        await().atMost(Duration.ofSeconds(10)).until(() -> !stream.written().isEmpty());
+        assertThat(stream.written())
+                .extracting(bytes -> new String(bytes, StandardCharsets.UTF_8))
+                .containsExactly("claude --resume " + SESSION_ID + "\r");
+    }
+
+    @Test
+    @DisplayName("설정 toolkit.resumeOnRestore 를 끄면 다시 켜도 셸만 열린다(#386)")
+    void restoreWithResumeOffOpensShell() throws Exception {
+        // given
+        storedWithConversation("{ \"schemaVersion\": 1, \"toolkit\": { \"resumeOnRestore\": false } }");
+
+        // when
+        ScriptedTerminalStream stream = startRestored(assemble());
+
+        // then: 추적하지 않는 셸에 쓰는 지연(1.5초)이 지나도 쓰지 않는다
+        await().during(Duration.ofSeconds(3))
+                .atMost(Duration.ofSeconds(5))
+                .until(() -> stream.written().isEmpty());
     }
 }

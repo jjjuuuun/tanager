@@ -101,7 +101,7 @@ class AssemblyRestoreTest {
     @DisplayName("조립이 끝나면(창을 만들기 전) 처음 작업 공간이 저장된 탭 · 분할 · 포커스 · 창별 명세 그대로다")
     void initialWorkspaceIsRestoredBeforeWindow() throws Exception {
         // when
-        Assembly assembly = assemble(SAVED.formatted(2));
+        Assembly assembly = assemble(SAVED.formatted(3));
 
         // then 불러오기 결과를 기다리지 않고 바로 읽어도 복원돼 있다 — p1 기본 셸 하나로 시작하지 않는다
         Workspace workspace = assembly.state().snapshot().workspace();
@@ -143,14 +143,14 @@ class AssemblyRestoreTest {
         await().atMost(Duration.ofSeconds(5))
                 .untilAsserted(() -> assertThat(events)
                         .contains(new AppEvent.StoreNotice(
-                                new AppEvent.StoreProblem.WorkspaceLoaded(new WorkspaceLoadNotice.Migrated(1, 2)))));
+                                new AppEvent.StoreProblem.WorkspaceLoaded(new WorkspaceLoadNotice.Migrated(1, 3)))));
     }
 
     @Test
     @DisplayName("창을 나누면 1초쯤 뒤 state.json 의 작업 공간에 새 창이 저장된다")
     void splitIsSavedWithinASecond() throws Exception {
         // given
-        Assembly assembly = assemble(SAVED.formatted(2));
+        Assembly assembly = assemble(SAVED.formatted(3));
         assembly.startStore();
         await().atMost(Duration.ofSeconds(5))
                 .until(() -> assembly.state().snapshot().store() instanceof HistoryStore.Writable);
@@ -168,7 +168,7 @@ class AssemblyRestoreTest {
     @DisplayName("저장된 작업 공간을 불러오고 아무것도 바꾸지 않으면 종료해도 state.json 이 그대로다")
     void unchangedRestoreLeavesFileUntouched() throws Exception {
         // given
-        Assembly assembly = assemble(SAVED.formatted(2));
+        Assembly assembly = assemble(SAVED.formatted(3));
         assembly.startStore();
         await().atMost(Duration.ofSeconds(5))
                 .until(() -> assembly.state().snapshot().store() instanceof HistoryStore.Writable);
@@ -185,7 +185,7 @@ class AssemblyRestoreTest {
     @DisplayName("종료 때 미저장 작업 공간 변경을 바로 저장한다")
     void shutdownFlushesWorkspace() throws Exception {
         // given
-        Assembly assembly = assemble(SAVED.formatted(2));
+        Assembly assembly = assemble(SAVED.formatted(3));
         assembly.startStore();
         await().atMost(Duration.ofSeconds(5))
                 .until(() -> assembly.state().snapshot().store() instanceof HistoryStore.Writable);
@@ -205,7 +205,7 @@ class AssemblyRestoreTest {
     @DisplayName("새 버전이 쓴 파일(READ_ONLY)이면 창을 나눠도 쓰지 않고, 알림은 불러올 때 한 번뿐이다")
     void readOnlyStoreNeverWritesWorkspace() throws Exception {
         // given
-        Assembly assembly = assemble(SAVED.formatted(3));
+        Assembly assembly = assemble(SAVED.formatted(4));
         byte[] before = Files.readAllBytes(appData.resolve("state.json"));
         List<AppEvent> events = new CopyOnWriteArrayList<>();
         assembly.state().subscribe(events::add);
@@ -225,14 +225,14 @@ class AssemblyRestoreTest {
         assertThat(Files.readAllBytes(appData.resolve("state.json"))).isEqualTo(before);
         assertThat(events.stream().filter(AppEvent.StoreNotice.class::isInstance))
                 .containsExactly(new AppEvent.StoreNotice(
-                        new AppEvent.StoreProblem.Loaded(new HistoryLoadNotice.NewerSchema(3))));
+                        new AppEvent.StoreProblem.Loaded(new HistoryLoadNotice.NewerSchema(4))));
     }
 
     @Test
     @DisplayName("조립이 끝나면(창을 만들기 전) 처음 상태의 창 상태가 저장된 자리 · 최대화 · 사이드바다")
     void initialWindowIsRestoredBeforeWindow() throws Exception {
         // given
-        String json = SAVED.formatted(2)
+        String json = SAVED.formatted(3)
                 .replace(
                         "\"history\":{\"entries\":[]},",
                         "\"history\":{\"entries\":[]},\"window\":{\"x\":-1500,\"y\":90,\"width\":1100,"
@@ -255,7 +255,7 @@ class AssemblyRestoreTest {
     @DisplayName("창을 옮기고 크기를 바꿔 기록한 뒤 다시 시작하면 같은 자리 · 같은 크기 · 같은 사이드바다")
     void recordedWindowIsRestoredOnNextStart() throws Exception {
         // given
-        Assembly first = assemble(SAVED.formatted(2));
+        Assembly first = assemble(SAVED.formatted(3));
         first.startStore();
         await().atMost(Duration.ofSeconds(5))
                 .until(() -> first.state().snapshot().store() instanceof HistoryStore.Writable);
