@@ -577,6 +577,62 @@ class ToolkitPanelTest {
     }
 
     @Test
+    @DisplayName("처음 읽는 중이면 목록 자리에 '불러오는 중…'이, 10초가 넘으면 '아직 읽는 중…'이 보이고 다 읽으면 사라진다 — 빈 목록처럼 보이지 않는다(#387)")
+    void firstReadShowsLoadingText() {
+        // given
+        ToolkitPanel panel = panel(ON, Set.of());
+        ToolkitView view =
+                new ToolkitView(WORK, List.of(item(ToolkitKind.SKILL, "a", ToolkitScope.PROJECT)), List.of());
+
+        // when
+        String early = onEdt(() -> {
+            panel.show(new ToolkitScreen(Optional.of(WORK), Optional.empty(), true, false));
+            return panel.loadingText();
+        });
+        String reading = onEdt(() -> {
+            panel.show(new ToolkitScreen(Optional.of(WORK), Optional.empty(), true, true));
+            return panel.loadingText();
+        });
+        boolean skeleton = onEdt(panel::skeletonVisible);
+        String slow = onEdt(() -> {
+            panel.show(new ToolkitScreen(Optional.of(WORK), Optional.empty(), true, true, true));
+            return panel.loadingText();
+        });
+        String slowTip = onEdt(() -> panel.refreshButton().getToolTipText());
+        String done = onEdt(() -> {
+            panel.show(loaded(view));
+            return panel.loadingText();
+        });
+
+        // then — 150ms 전에는 깜빡이지 않게 아무것도 없다
+        assertThat(early).isEmpty();
+        assertThat(reading).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(skeleton).isTrue();
+        assertThat(slow).isEqualTo(Msg.LOADING_SLOW.text());
+        assertThat(slowTip).isEqualTo(Msg.LOADING_SLOW.text());
+        assertThat(done).isEmpty();
+    }
+
+    @Test
+    @DisplayName("애니메이션을 끄면 처음 읽는 동안 진행 막대 · ↻ 가 돌지 않고 글자로 알린다(#387)")
+    void firstReadWithoutMotionIsTextOnly() {
+        // given
+        ToolkitPanel panel = panel(OFF, Set.of());
+
+        // when
+        String text = onEdt(() -> {
+            panel.show(new ToolkitScreen(Optional.of(WORK), Optional.empty(), true, true));
+            return panel.loadingText();
+        });
+
+        // then
+        assertThat(text).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(onEdt(panel::spinning)).isFalse();
+        assertThat(onEdt(panel::refreshAngle)).isZero();
+        assertThat(onEdt(panel::refreshHighlighted)).isTrue();
+    }
+
+    @Test
     @DisplayName("애니메이션을 끄면 새로고침을 눌러도 돌지 않고 강조색으로 보인다(#308)")
     void refreshClickHighlightsWhenMotionOff() {
         // given

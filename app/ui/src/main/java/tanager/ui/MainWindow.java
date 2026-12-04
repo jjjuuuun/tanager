@@ -364,6 +364,9 @@ final class MainWindow {
                 ZoneId.systemDefault());
         Coalescer.Timer timer = Coalescer.Timer.swing();
         this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
+        // 대화를 처음 읽는 동안 환경 · Claude 폴더 줄에 준비 중 표시(#387). 창과 수명이 같아 구독은 끊지 않는다
+        sidebar.loading(motion, timer::after);
+        conversations.watchReads(reads -> ui.execute(() -> sidebar.conversationReads(reads)));
         toolkitPanel.onRefresh(toolkit::refresh);
         toolkitPanel.onCollapse(this::collapseSidebar);
         // 동작 버튼(#218): 입력은 포커스 창으로, 열기는 OS 기본 편집기로(설정 열기와 같은 방식), 복사는 클립보드로
@@ -382,13 +385,14 @@ final class MainWindow {
         FileTreePanel artifactPanel =
                 new FileTreePanel(Msg.ARTIFACTS_TITLE.text(), true, motion, new FileActions(artifacts::hostPath));
         artifactPanel.onCollapse(this::collapseSidebar);
-        this.artifacts =
-                FileTreeController.artifacts(artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault());
+        this.artifacts = FileTreeController.artifacts(
+                artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault(), timer::after);
         Objects.requireNonNull(toolData, "toolData");
         FileTreePanel dataPanel =
                 new FileTreePanel(Msg.DATA_TITLE.text(), true, motion, new FileActions(toolData::hostPath));
         dataPanel.onCollapse(this::collapseSidebar);
-        this.toolData = FileTreeController.data(toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault());
+        this.toolData = FileTreeController.data(
+                toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault(), timer::after);
         // 작업 폴더와 도구함은 왼쪽 사이드바 한 자리에서 화면을 바꾼다(#287). 저장된 상태는 띄우기 전에 넣는다 — 띄운 뒤 접으면 셸 크기가 한 번 더
         // 바뀐다(#180)
         this.sidebarSlot = SidebarSlot.restored(

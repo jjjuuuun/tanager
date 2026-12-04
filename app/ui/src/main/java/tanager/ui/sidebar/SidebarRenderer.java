@@ -4,6 +4,9 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.util.Objects;
+import java.util.function.DoubleSupplier;
+import javax.swing.Icon;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingConstants;
@@ -11,6 +14,8 @@ import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import tanager.ui.html.Html;
+import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Loading;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
@@ -19,6 +24,8 @@ import tanager.ui.theme.ThemeColors;
  *
  * <p>줄은 트리 폭에 맞춘다(ADR-0006 개정 #203 — 이름 · 요약은 한 줄 말줄임). 폭을 넘는 글자는 끝을 줄이고, 줄 오른쪽에 붙는 것(Claude 사용
  * 표시 · 대화 날짜)은 오른쪽 끝에 붙인다. 트리 폭을 모르면(화면에 놓이기 전) 글자에 맞춘다.
+ *
+ * <p>대화를 처음 읽는 중(#387)이면 말풍선 대신 도는 원호(지금 각도는 {@code turn})나, 애니메이션을 껐으면 작은 글자를 붙인다.
  */
 final class SidebarRenderer extends DefaultTreeCellRenderer {
     private static final int RIGHT_MARGIN = 4;
@@ -26,10 +33,16 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     private static final float SMALL_POINTS = 12f;
 
     private final ConversationLine line = new ConversationLine();
+    private final DoubleSupplier turn;
     private final int defaultGap = getIconTextGap();
     // 이번 줄이 차지할 폭(모르면 음수)과 오른쪽 끝까지 채울지
     private int available = -1;
     private boolean fill;
+
+    /** @param turn 준비 중 표시의 지금 각도(0..1 바퀴) */
+    SidebarRenderer(DoubleSupplier turn) {
+        this.turn = Objects.requireNonNull(turn, "turn");
+    }
 
     @Override
     public Component getTreeCellRendererComponent(
@@ -60,16 +73,33 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
                 line.show(item.label(), dated.date(), dated.highlight(), dated.running(), getFont(), available);
                 return line;
             }
-            case SidebarItem.Decoration.ClaudeUse claude -> trailing(claude.conversations());
+            case SidebarItem.Decoration.ClaudeUse claude -> trailing(claudeUse(claude.conversations()));
+            case SidebarItem.Decoration.Pending pending -> trailing(loadingIcon(pending.look()));
             case SidebarItem.Decoration.None _ -> {}
         }
         return this;
     }
 
-    // 말풍선 + 대화 수를 글자 뒤 오른쪽 끝에 둔다: 아이콘을 글자 뒤에 놓고 사이 간격으로 오른쪽 끝까지 민다
-    private void trailing(int conversations) {
+    private Icon claudeUse(int conversations) {
         Font small = getFont().deriveFont(SMALL_POINTS);
-        setIcon(ConversationIcon.claudeUse(conversations, small, getFontMetrics(small)));
+        return ConversationIcon.claudeUse(conversations, small, getFontMetrics(small));
+    }
+
+    private Icon loadingIcon(Loading.Look look) {
+        if (look.spins()) {
+            return LoadingIcon.spinning(turn.getAsDouble());
+        }
+        Font small = getFont().deriveFont(SMALL_POINTS);
+        Msg text = switch (look.stage()) {
+            case READING -> Msg.SIDEBAR_LOADING;
+            case SLOW -> Msg.SIDEBAR_LOADING_SLOW;
+        };
+        return LoadingIcon.text(text.text(), small, getFontMetrics(small));
+    }
+
+    // 말풍선 + 대화 수(또는 준비 중 표시)를 글자 뒤 오른쪽 끝에 둔다: 아이콘을 글자 뒤에 놓고 사이 간격으로 오른쪽 끝까지 민다
+    private void trailing(Icon icon) {
+        setIcon(icon);
         setHorizontalTextPosition(SwingConstants.LEADING);
         if (available > 0) {
             int natural = super.getPreferredSize().width;
