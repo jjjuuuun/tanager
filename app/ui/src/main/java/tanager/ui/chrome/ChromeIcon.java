@@ -41,6 +41,12 @@ public final class ChromeIcon implements Icon {
         DATA,
         /** 사용률 계기판(레일, #326). */
         USAGE,
+        /** 종 — 알림(레일, #391). */
+        BELL,
+        /** ⚠ 주의 단계 알림(레일 · 알림 카드, #391). */
+        WARNING,
+        /** ⓘ 정보 알림(알림 카드, #391). */
+        INFO,
         /** ⋯ 더 보기. */
         MORE,
         /** ▾ 목록 열기. */
@@ -145,6 +151,34 @@ public final class ChromeIcon implements Icon {
                 g.draw(new Arc2D.Float(2, 3.5f, 12, 12, -20, 220, Arc2D.OPEN));
                 g.draw(new Line2D.Float(8, 9.5f, 11, 6.5f));
                 g.fill(new Ellipse2D.Float(7, 8.5f, 2, 2));
+            }
+            case BELL -> {
+                Path2D bell = new Path2D.Float();
+                bell.moveTo(3, 12);
+                bell.lineTo(4.5f, 10);
+                bell.lineTo(4.5f, 7);
+                bell.curveTo(4.5f, 4.5f, 6, 3, 8, 3);
+                bell.curveTo(10, 3, 11.5f, 4.5f, 11.5f, 7);
+                bell.lineTo(11.5f, 10);
+                bell.lineTo(13, 12);
+                bell.closePath();
+                g.draw(bell);
+                g.draw(new Arc2D.Float(6.5f, 12, 3, 2.5f, 180, 180, Arc2D.OPEN));
+            }
+            case WARNING -> {
+                Path2D triangle = new Path2D.Float();
+                triangle.moveTo(8, 2);
+                triangle.lineTo(14.5f, 13.5f);
+                triangle.lineTo(1.5f, 13.5f);
+                triangle.closePath();
+                g.draw(triangle);
+                g.draw(new Line2D.Float(8, 6.5f, 8, 9.5f));
+                g.fill(new Ellipse2D.Float(7.25f, 10.75f, 1.5f, 1.5f));
+            }
+            case INFO -> {
+                g.draw(new Ellipse2D.Float(2, 2, 12, 12));
+                g.fill(new Ellipse2D.Float(7.25f, 4.5f, 1.5f, 1.5f));
+                g.draw(new Line2D.Float(8, 7.5f, 8, 11.5f));
             }
             case MORE -> {
                 for (int i = 0; i < 3; i++) {

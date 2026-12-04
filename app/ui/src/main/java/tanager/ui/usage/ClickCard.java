@@ -27,9 +27,10 @@ import tanager.ui.theme.Themed;
 
 /**
  * 아이콘을 누르면 그 오른쪽에 뜨고, 다시 누르거나 카드 밖을 누르면 닫히는 카드(#326, #366). 창의 {@code JLayeredPane} 에 얹는다 — 메뉴 팝업을 쓰면
- * 터미널의 첫 클릭 · Esc 를 먹는다. 닫는 클릭은 듣기만 하고 누른 곳에 그대로 둔다. 포커스를 옮기지 않고 키를 듣지 않는다. EDT 에서만 쓴다.
+ * 터미널의 첫 클릭 · Esc 를 먹는다. 닫는 클릭은 듣기만 하고 누른 곳에 그대로 둔다. 포커스를 옮기지 않고 키를 듣지 않는다. 알림 카드(#391)도
+ * 같은 동작이라 이것을 쓴다. EDT 에서만 쓴다.
  */
-final class ClickCard {
+public final class ClickCard {
     /** 아이콘과 카드 사이. */
     private static final int GAP = 4;
 
@@ -43,7 +44,7 @@ final class ClickCard {
     private Object styledWith = UIManager.getLookAndFeel();
 
     /** @param beforeShow 띄우기 직전에 부른다(시각 글자를 새로 쓰게) */
-    ClickCard(AbstractButton owner, JComponent card, Runnable beforeShow) {
+    public ClickCard(AbstractButton owner, JComponent card, Runnable beforeShow) {
         this.owner = Objects.requireNonNull(owner, "owner");
         this.card = Objects.requireNonNull(card, "card");
         this.beforeShow = Objects.requireNonNull(beforeShow, "beforeShow");
@@ -70,11 +71,13 @@ final class ClickCard {
         });
     }
 
-    boolean shown() {
+    /** 떠 있는가. */
+    public boolean shown() {
         return card.getParent() != null;
     }
 
-    void show() {
+    /** 띄운다. 이미 떠 있거나 아이콘이 화면에 없으면 아무 일도 없다. */
+    public void show() {
         JRootPane root = SwingUtilities.getRootPane(owner);
         if (shown() || root == null || !owner.isShowing()) {
             return;
@@ -97,7 +100,7 @@ final class ClickCard {
     }
 
     /** 내용이 바뀌었다 — 떠 있으면 크기 · 자리를 다시 맞춘다. */
-    void place() {
+    public void place() {
         if (!(card.getParent() instanceof JLayeredPane layers)) {
             return;
         }
@@ -116,7 +119,8 @@ final class ClickCard {
         return new Rectangle(x, y, size.width, size.height);
     }
 
-    void hide() {
+    /** 닫는다. 떠 있지 않으면 아무 일도 없다. */
+    public void hide() {
         if (!(card.getParent() instanceof JLayeredPane layers)) {
             return;
         }
