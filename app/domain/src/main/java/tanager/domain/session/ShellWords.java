@@ -16,8 +16,13 @@ import tanager.domain.history.WorkspacePath;
  *       {@code `} · {@code \} 도 글자 그대로다.
  *   <li>Windows PowerShell 5.1: 작은따옴표. PowerShell 은 둥근 작은따옴표(U+2018–U+201B)도 작은따옴표로 읽으므로 그것들도 두 번 쓴다.
  *   <li>cmd: {@code cmd /?} 가 꼽는 글자(공백 {@code &()[]{}^=;!'+,`~})와 {@code %} 가 있으면 큰따옴표. Windows 파일 이름에는
- *       {@code "} 가 없다. 큰따옴표 안의 {@code %이름%} 은 cmd 가 여전히 펼친다 — 대화형 cmd 에는 이를 막는 방법이 없다.
+ *       {@code "} 가 없다. 큰따옴표 안의 {@code %이름%} 은 cmd 가 여전히 펼친다 — 대화형 cmd 에는 이를 막는 방법이 없다. 지연 확장을
+ *       켠 cmd({@code /V:ON})는 큰따옴표 안의 {@code !이름!} 도 펼친다(기본은 꺼짐).
  * </ul>
+ *
+ * <p>제어 문자(C0 · DEL · C1, {@link Character#CONTROL})가 든 낱말은 넣지 않는다({@link #join} 이 뺀다). 셸에는 키(Enter ·
+ * Ctrl+C)로 읽히고, ESC 는 bracketed paste 의 끝 표시({@code ESC[201~})를 꾸며 붙여넣기 밖으로 글자를 낼 수 있다. U+FFFD 같은 글자로
+ * 바꾸지 않는 이유: 바꾼 경로는 없는 파일을 가리킨다 — 틀린 경로를 넣느니 빼는 편이 낫다.
  */
 public final class ShellWords {
     // bash 가 따옴표 없이 글자 그대로 읽는 ASCII. ~ (앞에서 홈) · = (zsh 의 =명령) · \ 는 뺀다
@@ -31,10 +36,24 @@ public final class ShellWords {
 
     private ShellWords() {}
 
-    /** {@code text} 를 {@code kind} 셸이 한 인수로 읽게 감싼다. 감쌀 필요가 없으면 그대로, 빈 글자는 빈 따옴표다. */
+    /** {@code word} 를 셸에 넣을 수 있는가 — 제어 문자(C0 · DEL · C1)가 없다. */
+    public static boolean typeable(String word) {
+        return Objects.requireNonNull(word, "word")
+                .codePoints()
+                .noneMatch(c -> Character.getType(c) == Character.CONTROL);
+    }
+
+    /**
+     * {@code text} 를 {@code kind} 셸이 한 인수로 읽게 감싼다. 감쌀 필요가 없으면 그대로, 빈 글자는 빈 따옴표다.
+     *
+     * @throws IllegalArgumentException {@code text} 에 제어 문자가 있을 때({@link #typeable} 로 먼저 거른다)
+     */
     public static String quote(ShellKind kind, String text) {
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(text, "text");
+        if (!typeable(text)) {
+            throw new IllegalArgumentException("제어 문자가 든 낱말은 감쌀 수 없다");
+        }
         return switch (kind) {
             case BASH, ZSH, GIT_BASH -> posix(text);
             case WINDOWS_POWERSHELL -> powershell(text);
@@ -55,12 +74,14 @@ public final class ShellWords {
         return path.path();
     }
 
-    /** 낱말마다 {@link #quote} 로 감싸 공백 하나로 잇는다. 낱말이 없으면 빈 글자. */
+    /** 넣을 수 있는 낱말({@link #typeable})마다 {@link #quote} 로 감싸 공백 하나로 잇는다. 그런 낱말이 없으면 빈 글자. */
     public static String join(ShellKind kind, List<String> words) {
         Objects.requireNonNull(kind, "kind");
         StringJoiner line = new StringJoiner(" ");
         for (String word : List.copyOf(words)) {
-            line.add(quote(kind, word));
+            if (typeable(word)) {
+                line.add(quote(kind, word));
+            }
         }
         return line.toString();
     }

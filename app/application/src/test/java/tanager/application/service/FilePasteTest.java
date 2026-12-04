@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.PathTranslation;
 import tanager.domain.history.PathTranslator;
@@ -125,5 +127,19 @@ class FilePasteTest {
     void noFilesIsEmpty() {
         // when · then
         assertThat(paste.text(List.of(), UBUNTU)).isEmpty();
+    }
+
+    // Windows 는 제어 문자가 든 이름을 Path 로 만들지 못한다(그래서 그곳에서는 생길 수 없다)
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @DisplayName("제어 문자가 든 파일은 빼고 넣는다 — 그것뿐이면 넣을 것이 없다(받은 경로 그대로 넣는 길도 같다)")
+    void filesWithControlCharactersAreLeftOut() {
+        // given: 작업 경로로 읽히지 않는 이름(받은 글자 그대로 넣는 길)
+        Path control = Path.of("bad\u001b[201~name.txt");
+
+        // when · then
+        assertThat(paste.text(List.of(control, Path.of("C:\\Users\\me\\a.txt")), UBUNTU))
+                .contains("/mnt/c/Users/me/a.txt");
+        assertThat(paste.text(List.of(control), POWERSHELL)).isEmpty();
     }
 }

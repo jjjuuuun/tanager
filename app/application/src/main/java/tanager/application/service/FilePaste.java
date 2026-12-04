@@ -31,7 +31,9 @@ public final class FilePaste implements PasteFilesUseCase {
         for (Path file : List.copyOf(files)) {
             words.add(word(file, shell));
         }
-        return words.isEmpty() ? Optional.empty() : Optional.of(ShellWords.join(shell.kind(), words));
+        // 제어 문자가 든 파일은 join 이 뺀다(받은 경로 그대로 넣는 길도 같다) — 모두 빠지면 넣을 것이 없다
+        String line = ShellWords.join(shell.kind(), words);
+        return line.isEmpty() ? Optional.empty() : Optional.of(line);
     }
 
     // 셸 환경에 없는 경로(다른 배포판 · 네트워크 공유를 WSL 에)도 버리지 않는다 — 받은 경로가 보여야 사용자가 고칠 수 있다

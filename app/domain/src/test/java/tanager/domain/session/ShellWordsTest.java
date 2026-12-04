@@ -120,4 +120,33 @@ class ShellWordsTest {
         // when · then
         assertThat(ShellWords.join(ShellKind.CMD, List.of())).isEmpty();
     }
+
+    static Stream<Arguments> controls() {
+        List<String> words =
+                List.of("/mnt/c/a\nb", "/mnt/c/a\u001b[201~b", "/mnt/c/a\u0003b", "/mnt/c/a\u007fb", "/mnt/c/a\u009bb");
+        return Stream.of(ShellKind.values()).flatMap(kind -> words.stream().map(word -> arguments(kind, word)));
+    }
+
+    @ParameterizedTest(name = "{0}: {1}")
+    @MethodSource("controls")
+    @DisplayName("제어 문자(C0 · DEL · C1)가 든 낱말은 넣지 않는다 — 셸에 키로 읽히거나 붙여넣기 끝 표시를 꾸밀 수 있다")
+    void wordsWithControlCharactersAreLeftOut(ShellKind kind, String word) {
+        // when
+        String line = ShellWords.join(kind, List.of(word, "/mnt/c/ok"));
+
+        // then
+        assertThat(ShellWords.typeable(word)).isFalse();
+        assertThat(line).isEqualTo(ShellWords.quote(kind, "/mnt/c/ok"));
+        assertThat(line.codePoints()).noneMatch(c -> Character.getType(c) == Character.CONTROL);
+        assertThat(ShellWords.join(kind, List.of(word))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("제어 문자가 없으면 넣을 수 있는 낱말이다(공백 · 한글 · 서식 문자는 감쌀 뿐 빼지 않는다)")
+    void typeableWords() {
+        // when · then
+        assertThat(ShellWords.typeable("/mnt/c/my docs/보고서.txt")).isTrue();
+        assertThat(ShellWords.typeable("C:\\a\u3000b\u00A0c")).isTrue();
+        assertThat(ShellWords.typeable("")).isTrue();
+    }
 }

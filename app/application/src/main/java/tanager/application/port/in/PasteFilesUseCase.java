@@ -15,7 +15,7 @@ public interface PasteFilesUseCase {
     /**
      * {@code files}(이 앱이 받은 호스트 경로)를 {@code shell} 에 넣을 글자로. 경로마다 그 셸의 환경 · 형식으로 바꾸고(WSL {@code /mnt/c/…},
      * Git Bash {@code /c/…}) 그 셸이 한 인수로 읽게 감싸 공백으로 잇는다. Enter 는 붙이지 않는다. 그 환경으로 바꿀 수 없는 경로는 받은 경로 그대로
-     * 감싼다. 파일이 없으면 empty.
+     * 감싼다. 이름에 제어 문자가 든 파일은 뺀다. 넣을 파일이 없으면 empty.
      */
     Optional<String> text(List<Path> files, ShellProfile shell);
 }
