@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.in.UsageReport;
+import tanager.application.port.out.UsageLink;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.toolkit.ToolUsage;
@@ -75,6 +76,35 @@ final class UsageText {
     private String reset(Instant at) {
         ZonedDateTime local = at.atZone(zone);
         return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
+    }
+
+    /** 자동 연결 결과 중 상태줄에 알릴 문장들(#390) — 방금 연결함 · 깨진 설정 · 쓰기 실패. 나머지는 연결 방법 창이 보인다. */
+    List<String> notices(UsageReport report) {
+        List<String> notices = new ArrayList<>();
+        for (UsageLink link : report.linked()) {
+            String where = environment(link.env());
+            if (link.changed()) {
+                notices.add(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where));
+                continue;
+            }
+            switch (link.state()) {
+                case BROKEN_SETTINGS -> notices.add(messages.text(Msg.USAGE_LINK_BROKEN_NOTICE, where));
+                case FAILED -> notices.add(messages.text(Msg.USAGE_LINK_FAILED_NOTICE, where));
+                case CONNECTED,
+                        NOT_CONNECTED,
+                        OFF,
+                        NO_USER_DIR,
+                        INLINE_COMMAND,
+                        UNKNOWN_SCRIPT,
+                        SCRIPT_MISSING,
+                        LINKED_FILE,
+                        BUSY,
+                        MANUAL -> {
+                    // 연결 방법 창이 보인다
+                }
+            }
+        }
+        return notices;
     }
 
     /** "3분 전 기준". 미래 시각(시계 차이)은 방금으로 본다. */

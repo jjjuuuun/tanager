@@ -200,6 +200,9 @@ public final class SettingsValues {
         table.put(
                 ConfigPath.of("toolkit", "resumeOnRestore"),
                 c -> new JsonValue.Bool(c.toolkit().resumeOnRestore()));
+        table.put(
+                ConfigPath.of("toolkit", "autoConnectUsage"),
+                c -> new JsonValue.Bool(c.toolkit().autoConnectUsage()));
         return Map.copyOf(table);
     }
 

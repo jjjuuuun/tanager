@@ -203,7 +203,9 @@ final class ConfigSections {
                                 .orElse(defaults.importClaudeProjects()),
                         paths(s.get("paths")),
                         bool(s.get("resumeOnRestore"), "toolkit.resumeOnRestore")
-                                .orElse(defaults.resumeOnRestore())))
+                                .orElse(defaults.resumeOnRestore()),
+                        bool(s.get("autoConnectUsage"), "toolkit.autoConnectUsage")
+                                .orElse(defaults.autoConnectUsage())))
                 .orElse(defaults);
     }
 
