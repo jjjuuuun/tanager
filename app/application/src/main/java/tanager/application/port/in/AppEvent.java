@@ -136,6 +136,16 @@ public sealed interface AppEvent {
         }
     }
 
+    /**
+     * 창마다 그 창에서 도는(또는 복원 때 이어 열) 대화가 바뀌었다(#386). 새 표 전체를 싣는다. 작업 공간과 함께 저장한다 — 다음 시작 때 그 창에서 이어
+     * 연다.
+     */
+    record PaneConversationsChanged(Map<PaneId, ConversationRef> conversations) implements AppEvent {
+        public PaneConversationsChanged {
+            conversations = Map.copyOf(conversations);
+        }
+    }
+
     /** 대화 가져오기에 사용자에게 알릴 일이 생겼다 — 그 origin 은 이번 실행 동안 가져오지 않는다. 상태줄 알림 한 줄. */
     record ImportNotice(ImportProblem problem) implements AppEvent {
         public ImportNotice {

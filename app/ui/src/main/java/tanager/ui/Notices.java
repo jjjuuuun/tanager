@@ -46,6 +46,7 @@ record Notices(List<String> messages) {
             case AppEvent.SessionNotice(var _, var notice) -> Optional.of(NoticeText.DEFAULT.of(notice));
             case AppEvent.ConversationsChanged conversations -> Optional.empty();
             case AppEvent.RunningConversationsChanged running -> Optional.empty();
+            case AppEvent.PaneConversationsChanged panes -> Optional.empty();
             case AppEvent.SettingsChanged changed -> Optional.empty();
             case AppEvent.HistoryChanged changed -> Optional.empty();
             case AppEvent.MissingPathsChanged missing -> Optional.empty();

@@ -146,7 +146,15 @@ public final class CoreSettings implements SettingsContributor {
                                 ConfigPath.of("toolkit", "importClaudeProjects"),
                                 new FieldType.Bool(),
                                 "claude",
-                                "conversation")),
+                                "conversation"),
+                        // 다시 켤 때 창에서 돌던 대화를 이어 연다(#386)
+                        field(
+                                ConfigPath.of("toolkit", "resumeOnRestore"),
+                                new FieldType.Bool(),
+                                "claude",
+                                "resume",
+                                "restore",
+                                "startup")),
                 section(
                         "history",
                         70,

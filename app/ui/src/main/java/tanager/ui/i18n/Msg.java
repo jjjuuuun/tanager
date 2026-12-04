@@ -206,6 +206,7 @@ public enum Msg {
     START_COMMAND_PATH_MISMATCH("start.command.pathMismatch"),
     START_COMMAND_SHELL_EXITED("start.command.shellExited"),
     START_COMMAND_TIMED_OUT("start.command.timedOut"),
+    START_COMMAND_CONVERSATION_MISSING("start.command.conversationMissing"),
     INTEGRATION_NOT_SUPPORTED("integration.notSupported"),
     INTEGRATION_INSTALL_FAILED("integration.installFailed"),
     INTEGRATION_CRASHED("integration.crashed"),

@@ -3,6 +3,7 @@ package tanager.application.port.out;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -27,6 +28,8 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final Map<ShellEnvironment, List<ConversationProcess>> processes = new HashMap<>();
     private final List<ConversationQuery> processQueries = new ArrayList<>();
     private Optional<RuntimeException> processesFailure = Optional.empty();
+    private final Set<ConversationId> missing = new HashSet<>();
+    private final List<ConversationId> recordChecks = new ArrayList<>();
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -97,6 +100,24 @@ public final class ScriptedConversationSource implements ConversationSource {
     /** {@link #processes(ConversationQuery)} 가 받은 쿼리들(받은 순서, 불변 사본). */
     public synchronized List<ConversationQuery> processQueries() {
         return List.copyOf(processQueries);
+    }
+
+    /** 이 대화의 기록이 없어졌다 — {@link #hasRecord} 가 false 다(#386). */
+    public synchronized ScriptedConversationSource missing(ConversationId id) {
+        missing.add(Objects.requireNonNull(id, "id"));
+        return this;
+    }
+
+    @Override
+    public synchronized boolean hasRecord(ConversationQuery query, ConversationId id) {
+        recordChecks.add(Objects.requireNonNull(id, "id"));
+        Objects.requireNonNull(query, "query");
+        return !missing.contains(id);
+    }
+
+    /** {@link #hasRecord} 가 받은 대화들(받은 순서, 불변 사본). */
+    public synchronized List<ConversationId> recordChecks() {
+        return List.copyOf(recordChecks);
     }
 
     @Override

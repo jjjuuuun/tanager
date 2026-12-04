@@ -14,6 +14,7 @@ import tanager.domain.history.PathTranslator;
 import tanager.domain.history.WslMount;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.PaneId;
 
 /**
  * {@link PlatformModule} 의 수작업 Fake. 셸 목록을 지정하고 {@code shells()} 호출 수와 {@code launchCommand} 인자를 기록한다.
@@ -27,6 +28,7 @@ public final class FakePlatformModule implements PlatformModule {
     private final List<ShellProfile> shells;
     private final AtomicInteger shellsCalls = new AtomicInteger();
     private final List<LaunchRequest> launchRequests = new ArrayList<>();
+    private final List<PaneId> launchPanes = new ArrayList<>();
     private final List<Integration> launchIntegrations = new ArrayList<>();
     private final List<Map<ShellTool, String>> chosenExecutables = new ArrayList<>();
     private Path appData = Path.of("fake-appdata", "Tanager");
@@ -171,6 +173,19 @@ public final class FakePlatformModule implements PlatformModule {
             case WorkingDir.At at -> workingDirectory = Optional.of(at.path().path());
         }
         return new LaunchCommand(argv, workingDirectory, Map.of(), LaunchCommand.EnvNames.CASE_SENSITIVE);
+    }
+
+    @Override
+    public synchronized LaunchCommand launchCommand(
+            ShellProfile profile, WorkingDir dir, Integration integration, PaneId pane) {
+        LaunchCommand command = launchCommand(profile, dir, integration);
+        launchPanes.add(Objects.requireNonNull(pane, "pane"));
+        return command;
+    }
+
+    /** 창을 아는 {@code launchCommand} 가 받은 창(호출 순서, 불변 사본, #386). */
+    public synchronized List<PaneId> launchPanes() {
+        return List.copyOf(launchPanes);
     }
 
     @Override

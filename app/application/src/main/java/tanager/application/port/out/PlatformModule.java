@@ -6,6 +6,7 @@ import tanager.application.platform.OperatingSystem;
 import tanager.application.platform.OsInfo;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.PaneId;
 
 /**
  * OS 별 차이(셸 탐지 · 경로 변환 · 셸 통합 · 리소스 · 외관)를 숨기는 출력 포트(ADR-0002).
@@ -52,6 +53,14 @@ public interface PlatformModule {
      *     명령줄로 옮기면 인자가 갈라질 때(#107 — {@code WorkspacePath} 가 먼저 막으므로 둘 다 호출자의 버그다)
      */
     LaunchCommand launchCommand(ShellProfile profile, WorkingDir dir, Integration integration);
+
+    /**
+     * 창 {@code pane} 의 셸을 띄우는 {@link #launchCommand(ShellProfile, WorkingDir, Integration)}. 셸 안의 프로세스가 어느 창의 것인지
+     * {@link AppProcesses#paneOf} 가 알 수 있게 창 표시를 더할 수 있다(#386 — 예: WSL 셸의 환경 변수). 기본은 창을 모르는 명령 그대로다.
+     */
+    default LaunchCommand launchCommand(ShellProfile profile, WorkingDir dir, Integration integration, PaneId pane) {
+        return launchCommand(profile, dir, integration);
+    }
 
     /** 앱 데이터 폴더 등 OS 별 위치. 계산만 하고 디렉터리를 만들지 않는다. */
     PlatformDirs dirs();
