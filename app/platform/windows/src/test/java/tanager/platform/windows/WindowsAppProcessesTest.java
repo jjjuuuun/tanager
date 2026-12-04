@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.shared.PaneId;
 
 /** 프로세스가 이 앱의 창에서 도는지(#322). */
 class WindowsAppProcessesTest {
@@ -132,5 +133,65 @@ class WindowsAppProcessesTest {
             cmd.descendants().forEach(ProcessHandle::destroyForcibly);
             cmd.destroyForcibly();
         }
+    }
+
+    // ---- 어느 창(#386) ----
+
+    private static final PaneId P1 = new PaneId("p1");
+    private static final PaneId P2 = new PaneId("p2");
+
+    @Test
+    @DisplayName("Windows: 부모 사슬에서 처음 만나는 창 셸이 그 프로세스의 창이다(#386)")
+    void windowsPaneOfAncestorShell() {
+        // given 앱(10) → powershell p1(20) → cmd(25) → claude(30), 앱(10) → cmd p2(40)
+        process(20, SELF);
+        process(25, 20);
+        process(30, 25);
+        process(40, SELF);
+
+        // when / then
+        assertThat(processes.paneOf(WINDOWS, 30, fileTime(STARTED), Map.of(P1, 20L, P2, 40L)))
+                .contains(P1);
+    }
+
+    @Test
+    @DisplayName("Windows: 창 셸 밑이 아니거나 · 다른 프로세스(시작 시각) · 창 셸이 없으면 모른다(#386)")
+    void windowsPaneUnknown() {
+        // given 앱(10) → 다른 셸(50) → claude(30)
+        process(50, SELF);
+        process(30, 50);
+
+        // when / then
+        assertThat(processes.paneOf(WINDOWS, 30, fileTime(STARTED), Map.of(P1, 20L)))
+                .isEmpty();
+        assertThat(processes.paneOf(WINDOWS, 30, fileTime(STARTED.plusSeconds(60)), Map.of(P1, 50L)))
+                .isEmpty();
+        assertThat(processes.paneOf(WINDOWS, 30, fileTime(STARTED), Map.of())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("WSL: 시작 틱이 같고 environ 에 이 앱 · 그 창의 TANAGER_PANE 이 정확히 있으면 그 창이다(#386)")
+    void wslPaneOfMarker() {
+        // given
+        files.text(PROC + "\\stat", Optional.of(STAT));
+        files.wholeEntry(PROC + "\\environ", "TANAGER_PANE=" + WindowsAppProcesses.paneToken(SELF, P2));
+
+        // when / then
+        assertThat(processes.paneOf(UBUNTU, 1497, "33394", Map.of(P1, 100L, P2, 200L)))
+                .contains(P2);
+        assertThat(processes.paneOf(UBUNTU, 1497, "99999", Map.of(P1, 100L, P2, 200L)))
+                .as("pid 가 다시 쓰임")
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("WSL: 다른 Tanager 인스턴스 · 이전 실행의 창 표시는 그 창이 아니다(#386)")
+    void wslOtherInstanceMarker() {
+        // given
+        files.text(PROC + "\\stat", Optional.of(STAT));
+        files.wholeEntry(PROC + "\\environ", "TANAGER_PANE=" + WindowsAppProcesses.paneToken(SELF + 1, P1));
+
+        // when / then
+        assertThat(processes.paneOf(UBUNTU, 1497, "33394", Map.of(P1, 100L))).isEmpty();
     }
 }

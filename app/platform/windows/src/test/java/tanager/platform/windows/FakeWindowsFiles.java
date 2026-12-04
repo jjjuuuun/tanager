@@ -17,6 +17,7 @@ final class FakeWindowsFiles implements WindowsFiles {
     private final Map<String, Optional<String>> texts = new HashMap<>();
     private final Set<String> files = new HashSet<>();
     private final Set<String> entries = new HashSet<>();
+    private final Set<String> wholeEntries = new HashSet<>();
     private final List<String> probed = new ArrayList<>();
     private final List<String> read = new ArrayList<>();
     private RuntimeException failure;
@@ -62,6 +63,17 @@ final class FakeWindowsFiles implements WindowsFiles {
     synchronized FakeWindowsFiles entry(String path, String prefix) {
         entries.add(path + "\0" + prefix);
         return this;
+    }
+
+    /** 이 파일에 정확히 {@code entry} 인 항목이 있다(#386). 정하지 않으면 없다. */
+    synchronized FakeWindowsFiles wholeEntry(String path, String entry) {
+        wholeEntries.add(path + "\0" + entry);
+        return this;
+    }
+
+    @Override
+    public synchronized boolean hasWholeEntry(String windowsPath, String entry) {
+        return wholeEntries.contains(windowsPath + "\0" + entry);
     }
 
     @Override
