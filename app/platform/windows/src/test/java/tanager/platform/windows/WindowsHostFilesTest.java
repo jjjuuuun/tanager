@@ -74,6 +74,52 @@ class WindowsHostFilesTest extends HostFilesContract {
     }
 
     @Test
+    @DisplayName("같은 배포판을 동시에 물으면 wsl.exe 는 한 번만 띄우고 뒤에 온 호출은 그 답을 같이 쓴다 — 시작 때 여러 곳이 한꺼번에 묻는다(#387)")
+    void concurrentAsksShareOneRun() throws Exception {
+        // given
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        CommandRunner runner = (command, env, timeout) -> {
+            runs.incrementAndGet();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return printed("HOME=/home/me\n");
+        };
+        WindowsHostFiles files = filesWith(runner);
+        java.util.List<Optional<WorkspacePath>> answers =
+                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        Thread first =
+                Thread.ofPlatform().start(() -> answers.add(files.home(UBUNTU).value()));
+        waitUntilBlocked(first);
+
+        // when — 앞 호출이 wsl.exe 를 기다리는 동안 또 묻는다
+        Thread second =
+                Thread.ofPlatform().start(() -> answers.add(files.home(UBUNTU).value()));
+        waitUntilBlocked(second);
+        release.countDown();
+        first.join();
+        second.join();
+
+        // then
+        assertThat(runs).hasValue(1);
+        assertThat(answers).containsExactly(Optional.of(ubuntu("/home/me")), Optional.of(ubuntu("/home/me")));
+    }
+
+    // 스레드가 기다리는 상태(잠금 · 래치)가 될 때까지 — 시간을 재지 않고 상태를 본다
+    private static void waitUntilBlocked(Thread thread) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (thread.getState() != Thread.State.WAITING && thread.getState() != Thread.State.BLOCKED) {
+            if (System.nanoTime() > deadline) {
+                throw new AssertionError("스레드가 기다리는 상태가 되지 않았다: " + thread.getState());
+            }
+            Thread.onSpinWait();
+        }
+    }
+
+    @Test
     @DisplayName("배포판마다 따로 묻는다")
     void eachDistroIsAskedSeparately() {
         // given

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 import java.util.regex.Pattern;
 import tanager.application.port.out.HomeError;
@@ -27,7 +28,9 @@ import tanager.domain.shared.Result;
 /**
  * Windows 의 호스트 경로와 환경의 홈 · 환경 변수(FR-TK-04, #205 · #251). 호스트 경로는 {@link WindowsHostPaths} 의 규칙에 지금 아는
  * 배포판별 마운트 루트를 쓴다. Windows 홈은 {@code USERPROFILE}, Windows 환경 변수는 이 프로세스의 환경이다. WSL 홈과 환경 변수는 배포판마다
- * 처음 한 번 {@code wsl.exe} 한 번으로 묻고 앱이 끝날 때까지 기억한다(기억한 답에 없는 이름을 물으면 한 번 더 묻는다). 스레드 안전.
+ * 처음 한 번 {@code wsl.exe} 한 번으로 묻고 앱이 끝날 때까지 기억한다(기억한 답에 없는 이름을 물으면 한 번 더 묻는다). 스레드 안전 — 같은 배포판을
+ * 동시에 물으면 한 호출만 {@code wsl.exe} 를 띄우고 나머지는 그 답을 기다려 쓴다(#387: 시작 때 대화 가져오기 · 이어 열기 확인 · 사용률 등이 한꺼번에
+ * 묻는다).
  */
 final class WindowsHostFiles implements HostFiles {
     private static final Logger LOG = System.getLogger(WindowsHostFiles.class.getName());
@@ -44,6 +47,8 @@ final class WindowsHostFiles implements HostFiles {
     private final String userProfile;
     private final Function<String, Optional<String>> windowsVariables;
     private final Map<String, Known> wslHomes = new ConcurrentHashMap<>();
+    // 배포판마다 묻는 중인 호출 하나만 wsl.exe 를 띄운다
+    private final Map<String, ReentrantLock> asking = new ConcurrentHashMap<>();
 
     /** 한 배포판에서 기억한 답 — 홈과, 물었던 이름 중 설정돼 있던 것. */
     private record Known(WorkspacePath home, Set<String> asked, Map<String, String> values) {
@@ -128,14 +133,36 @@ final class WindowsHostFiles implements HostFiles {
     }
 
     private Result<ShellHome, HomeError> wslHome(ShellEnvironment env, String distro, Set<String> names) {
-        Known known = wslHomes.get(distro);
-        if (known != null && known.asked().containsAll(names)) {
-            return Result.ok(known.answer(names));
+        Optional<ShellHome> remembered = remembered(distro, names);
+        if (remembered.isPresent()) {
+            return Result.ok(remembered.get());
         }
         // 탐지한 배포판 이름이지만 명령줄에 넣으므로 한 번 더 막는다(#107 과 같은 이유)
         if (distro.chars().anyMatch(c -> c <= ' ' || c == '"' || c == 0x7f)) {
             return Result.err(new HomeError.NotRunnable(env));
         }
+        ReentrantLock lock = asking.computeIfAbsent(distro, _ -> new ReentrantLock());
+        lock.lock();
+        try {
+            // 기다리는 동안 앞 호출이 답을 기억했을 수 있다
+            Optional<ShellHome> answered = remembered(distro, names);
+            if (answered.isPresent()) {
+                return Result.ok(answered.get());
+            }
+            return ask(env, distro, names);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private Optional<ShellHome> remembered(String distro, Set<String> names) {
+        Known known = wslHomes.get(distro);
+        return known != null && known.asked().containsAll(names) ? Optional.of(known.answer(names)) : Optional.empty();
+    }
+
+    // 배포판의 잠금 안에서만 부른다
+    private Result<ShellHome, HomeError> ask(ShellEnvironment env, String distro, Set<String> names) {
+        Known known = wslHomes.get(distro);
         Set<String> asked = new HashSet<>(names);
         if (known != null) {
             asked.addAll(known.asked());
