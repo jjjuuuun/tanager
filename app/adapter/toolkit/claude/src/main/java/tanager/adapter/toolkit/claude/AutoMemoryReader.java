@@ -74,6 +74,10 @@ final class AutoMemoryReader implements ClaudeReader {
                 candidates.add(dir);
             }
         }
+        // 잘린 이름(뒤에 해시)은 되돌릴 수도 기록의 cwd 로 확인할 수도 없다 — 앞부분이 같은 폴더가 여럿이면 남의 메모리를 보이지 않게 고르지 않는다
+        if (exact.length() > ClaudeFiles.MAX_NAME && candidates.size() > 1) {
+            return Optional.empty();
+        }
         candidates.sort(Comparator.comparing((Location dir) -> !dir.name().equals(exact)));
         for (Location dir : candidates) {
             Optional<Location> memory = dir.child(DIR);

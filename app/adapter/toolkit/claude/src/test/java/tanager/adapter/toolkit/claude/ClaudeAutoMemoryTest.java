@@ -323,6 +323,90 @@ class ClaudeAutoMemoryTest {
     }
 
     @Test
+    @DisplayName("bare 저장소의 worktree 는 공통 폴더(bare 저장소) 자신의 자동 메모리를 읽는다")
+    void bareRepositoryWorktree() throws IOException {
+        // given — bare 저장소 /srv/repo.git, worktree /srv/wt/b
+        Path gitDir = Files.createDirectories(
+                srvDir.resolve("repo.git").resolve("worktrees").resolve("b"));
+        write(gitDir.resolve("commondir"), "../..\n");
+        write(srvDir.resolve("wt").resolve("b").resolve(".git"), "gitdir: /srv/repo.git/worktrees/b\n");
+        write(memoryDir("-srv-repo-git").resolve("MEMORY.md"), "# Bare\n");
+
+        // when
+        ToolkitScan scan = scan(query(path(WSL, "/srv/wt/b")));
+
+        // then
+        assertThat(autoMemory(scan))
+                .extracting(ToolkitItem::source)
+                .containsExactly(new SourceRef(path(WSL, "/home/dev/.claude/projects/-srv-repo-git/memory/MEMORY.md")));
+    }
+
+    @Test
+    @DisplayName("알 수 없는 .git 파일(빈 gitdir · 접두어 없음 · 이진)이면 오류 없이 그 폴더 자신의 자동 메모리를 읽는다")
+    void oddGitFilesFallBackToFolder() throws IOException {
+        // given
+        write(memoryDir(ENCODED).resolve("MEMORY.md"), "# Folder\n");
+        Path git = srvDir.resolve("work").resolve("app").resolve(".git");
+        for (String content : List.of("gitdir:\n", "not a git file\n", "\u0000\u0001\u00ff")) {
+            write(git, content);
+
+            // when
+            ToolkitScan scan = scan(query(PROJECT));
+
+            // then
+            assertThat(names(scan, ToolkitKind.AUTO_MEMORY, ToolkitScope.LOCAL)).containsExactly("MEMORY.md");
+            assertThat(scan.warnings()).isEmpty();
+        }
+    }
+
+    @Test
+    @DisplayName("worktree 의 commondir 이 바뀌면 stamp 가 달라진다")
+    void stampChangesWhenCommondirChanges() throws IOException {
+        // given
+        Path gitDir = Files.createDirectories(srvDir.resolve("work")
+                .resolve("app")
+                .resolve(".git")
+                .resolve("worktrees")
+                .resolve("feature"));
+        Path commondir = write(gitDir.resolve("commondir"), "../..\n");
+        write(
+                srvDir.resolve("wt").resolve("feature").resolve(".git"),
+                "gitdir: /srv/work/app/.git/worktrees/feature\n");
+        ClaudeToolkitProvider provider = new ClaudeToolkitProvider();
+        ToolkitQuery query = query(path(WSL, "/srv/wt/feature"));
+        ScanStamp scanned = ok(provider.scan(query)).stamp().orElseThrow();
+        assertThat(scanned.inputs()).containsKey(commondir);
+
+        // when
+        write(commondir, "../../..\n");
+        Files.setLastModifiedTime(commondir, java.nio.file.attribute.FileTime.fromMillis(0));
+        Optional<ScanStamp> stamp = provider.stamp(query);
+
+        // then
+        assertThat(stamp).isPresent().get().isNotEqualTo(scanned);
+    }
+
+    @Test
+    @DisplayName("200자 넘게 잘린 이름은 앞부분이 같은 폴더가 하나일 때만 읽고, 여럿이면 어느 것도 읽지 않는다")
+    void truncatedNamesNeedOneCandidate() throws IOException {
+        // given
+        String longName = "x".repeat(220);
+        Files.createDirectories(srvDir.resolve(longName));
+        WorkspacePath project = path(WSL, "/srv/" + longName);
+        String prefix = ClaudeFiles.encoded(project.path()).substring(0, 200);
+        write(memoryDir(prefix + "-hash1").resolve("MEMORY.md"), "# One\n");
+
+        // when
+        ToolkitScan one = scan(query(project));
+        write(memoryDir(prefix + "-hash2").resolve("MEMORY.md"), "# Two\n");
+        ToolkitScan two = scan(query(project));
+
+        // then
+        assertThat(names(one, ToolkitKind.AUTO_MEMORY, ToolkitScope.LOCAL)).containsExactly("MEMORY.md");
+        assertThat(autoMemory(two)).isEmpty();
+    }
+
+    @Test
     @DisplayName("WSL 창의 폴더는 그 배포판 홈의 자동 메모리를, CLAUDE_CONFIG_DIR 이 있으면 그 폴더의 것을 읽는다")
     void claudeConfigDir() throws IOException {
         // given

@@ -56,6 +56,7 @@ final class ProjectRoot {
                 .flatMap(ProjectRoot::flatten)
                 .filter(line -> line.startsWith(GITDIR_PREFIX))
                 .map(line -> line.substring(GITDIR_PREFIX.length()).strip())
+                .filter(raw -> !raw.isEmpty())
                 .flatMap(raw -> resolve(dir.env(), raw));
         if (gitDir.isEmpty()) {
             return Optional.empty();

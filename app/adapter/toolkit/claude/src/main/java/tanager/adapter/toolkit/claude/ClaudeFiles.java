@@ -24,7 +24,7 @@ import tanager.domain.history.WorkspacePath;
 final class ClaudeFiles {
     private static final String JSONL = ".jsonl";
     /** Claude Code 는 폴더 이름이 이보다 길면 자르고 뒤에 해시를 붙인다. */
-    private static final int MAX_NAME = 200;
+    static final int MAX_NAME = 200;
 
     private ClaudeFiles() {}
 
