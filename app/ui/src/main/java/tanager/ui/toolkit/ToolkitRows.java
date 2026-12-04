@@ -38,7 +38,7 @@ public final class ToolkitRows {
     // 목록 파일(load=index)이 맨 앞이다(#379)
     private static final Comparator<ToolkitItem> IN_SECTION = Comparator.comparing(
                     (ToolkitItem item) -> item.kind() == ToolkitKind.AUTO_MEMORY)
-            .thenComparing(item -> !isIndex(item))
+            .thenComparing(item -> !(item.kind() == ToolkitKind.AUTO_MEMORY && isIndex(item)))
             .thenComparing(BY_NAME);
     private static final Attribute INDEX = new Attribute("load", new AttributeValue.Plain("index"));
 
