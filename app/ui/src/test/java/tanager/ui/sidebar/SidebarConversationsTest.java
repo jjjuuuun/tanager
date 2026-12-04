@@ -696,6 +696,34 @@ class SidebarConversationsTest {
         assertThat(delay.pending()).isEqualTo(1);
     }
 
+    @Test
+    @DisplayName("준비 중 줄은 화면 읽기 프로그램에 준비 중 문구를 설명으로 넘긴다 — 도는 원호는 읽지 못하므로(#387)")
+    void pendingRowHasAccessibleDescription() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+
+        // when
+        List<String> described = onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            return List.of(
+                    String.valueOf(description(panel.tree(), "a")), String.valueOf(description(panel.tree(), "b")));
+        });
+
+        // then
+        assertThat(described.get(0)).endsWith(Msg.SIDEBAR_LOADING_TIP.text("x").substring(1));
+        assertThat(described.get(1))
+                .doesNotContain(Msg.SIDEBAR_LOADING_TIP.text("x").substring(1));
+    }
+
+    private static String description(JTree tree, String label) {
+        TreePath path = pathOf(tree, label);
+        java.awt.Component drawn = tree.getCellRenderer()
+                .getTreeCellRendererComponent(
+                        tree, path.getLastPathComponent(), false, false, false, tree.getRowForPath(path), false);
+        return drawn.getAccessibleContext().getAccessibleDescription();
+    }
+
     // 렌더러가 그 줄에 붙인 준비 중 표시의 글자(도는 모양이면 빈 글자). 표시가 없으면 empty
     private static Optional<String> drawnLoading(JTree tree, String label) {
         TreePath path = pathOf(tree, label);
