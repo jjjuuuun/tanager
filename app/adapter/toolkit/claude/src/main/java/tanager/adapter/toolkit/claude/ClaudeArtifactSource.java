@@ -21,8 +21,11 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ArtifactPart.TemporaryKind;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.TouchedFile;
 import tanager.domain.toolkit.TouchedFile.Change;
@@ -48,6 +51,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
             "scratchpad", TemporaryKind.SCRATCHPAD, "tasks", TemporaryKind.TASKS, "images", TemporaryKind.IMAGES);
 
     private final TranscriptCache cache;
+    private final ClaudeFileChanges changes;
 
     /** {@code ServiceLoader} 용. */
     public ClaudeArtifactSource() {
@@ -56,6 +60,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
 
     ClaudeArtifactSource(FileOpener opener) {
         this.cache = new TranscriptCache(opener);
+        this.changes = new ClaudeFileChanges(opener);
     }
 
     @Override
@@ -72,6 +77,17 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     @Override
     public Set<String> variables() {
         return ClaudePaths.environmentVariables();
+    }
+
+    /** 되감기 스냅샷의 첫 판과 지금 파일(#374, {@link ClaudeFileChanges}). */
+    @Override
+    public FileChange change(ProviderQuery query, ChangedFile file) {
+        return changes.change(query, file);
+    }
+
+    @Override
+    public ChangeSummary summary(ProviderQuery query, ChangedFile file) {
+        return changes.summary(query, file);
     }
 
     @Override

@@ -1,0 +1,256 @@
+package tanager.ui.files;
+
+import java.awt.BorderLayout;
+import java.awt.CardLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Font;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import javax.swing.BorderFactory;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTable;
+import javax.swing.SwingConstants;
+import javax.swing.border.EmptyBorder;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableColumn;
+import tanager.domain.toolkit.FileChange;
+import tanager.domain.toolkit.FileText;
+import tanager.domain.toolkit.FileText.LineEnding;
+import tanager.domain.toolkit.LineDiff;
+import tanager.ui.font.TerminalFonts;
+import tanager.ui.i18n.Msg;
+import tanager.ui.theme.ChangeTint;
+import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.ThemeColors;
+import tanager.ui.theme.Themed;
+
+/**
+ * 바뀐 내용 보기(#374): 머리(경로 · {@code +N −M} · 비교 기준)와 이전 · 지금을 나란히 놓은 읽기 전용 표. 뺀 줄은 왼쪽, 더한 줄은 오른쪽을 강조한다
+ * ({@link ChangeTint}). 비교할 수 없으면 표 대신 이유 한 줄이다. 파일 글자는 남이 쓴 글이다 — HTML 로 그리지 않는다. EDT 에서만 만진다.
+ */
+public final class ChangeView {
+    private static final int PAD = 10;
+    private static final String TAB = "    ";
+    private static final String TABLE = "table";
+    private static final String MESSAGE = "message";
+    private static final int NUMBER_COLUMN = 56;
+
+    private final JPanel panel = new JPanel(new BorderLayout());
+    private final JLabel path = new JLabel();
+    private final JLabel summary = new JLabel();
+    private final CardLayout cards = new CardLayout();
+    private final JPanel center = new JPanel(cards);
+    private final JLabel message = new JLabel("", SwingConstants.CENTER);
+    private final Model model = new Model();
+    private final JTable table = new JTable(model);
+    private final Renderer renderer = new Renderer();
+
+    /** @param file 머리에 보일 경로 */
+    public ChangeView(String file) {
+        Themed.background(panel, ColorToken.WINDOW);
+        JPanel head = new JPanel(new BorderLayout(0, 2));
+        head.setOpaque(false);
+        head.setBorder(new EmptyBorder(PAD, PAD, PAD, PAD));
+        path.putClientProperty("html.disable", Boolean.TRUE);
+        path.setText(file);
+        path.setFont(path.getFont().deriveFont(Font.BOLD));
+        Themed.foreground(path, ColorToken.TEXT);
+        Themed.foreground(summary, ColorToken.MUTED);
+        head.add(path, BorderLayout.NORTH);
+        head.add(summary, BorderLayout.SOUTH);
+        panel.add(head, BorderLayout.NORTH);
+        setUpTable();
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        Themed.background(scroll.getViewport(), ColorToken.TERM);
+        Themed.foreground(message, ColorToken.MUTED);
+        center.setOpaque(false);
+        center.add(scroll, TABLE);
+        center.add(message, MESSAGE);
+        panel.add(center, BorderLayout.CENTER);
+        say(Msg.TOOLKIT_LOADING.text());
+    }
+
+    private void setUpTable() {
+        Font mono = new Font(TerminalFonts.FAMILY, Font.PLAIN, table.getFont().getSize());
+        table.setFont(mono);
+        table.setRowHeight(table.getFontMetrics(mono).getHeight() + 4);
+        table.setShowGrid(false);
+        table.setIntercellSpacing(new java.awt.Dimension(0, 0));
+        table.setFillsViewportHeight(true);
+        table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
+        table.getTableHeader().setReorderingAllowed(false);
+        Themed.background(table, ColorToken.TERM);
+        table.setDefaultRenderer(Object.class, renderer);
+        for (int column : new int[] {0, 2}) {
+            TableColumn numbers = table.getColumnModel().getColumn(column);
+            numbers.setMinWidth(NUMBER_COLUMN);
+            numbers.setMaxWidth(NUMBER_COLUMN);
+        }
+    }
+
+    /** 놓을 컴포넌트. */
+    public JComponent component() {
+        return panel;
+    }
+
+    /** 읽은 결과를 보인다. */
+    public void show(FileChange change) {
+        switch (change) {
+            case FileChange.NoSnapshot none -> fail(Msg.ARTIFACTS_NO_SNAPSHOT.text());
+            case FileChange.Binary binary -> fail(Msg.ARTIFACTS_BINARY.text());
+            case FileChange.TooLarge large ->
+                fail(Msg.CHANGES_TOO_LARGE.text(FileText.MAX_BYTES / (1024 * 1024), FileText.MAX_LINES));
+            case FileChange.Compared compared -> compared(compared);
+        }
+    }
+
+    private void fail(String reason) {
+        summary.setText("");
+        model.rows(List.of());
+        say(reason);
+    }
+
+    private void compared(FileChange.Compared compared) {
+        LineDiff diff = compared.diff();
+        List<String> notes = new ArrayList<>();
+        notes.add(Msg.ARTIFACTS_LINES.text(diff.added(), diff.removed()));
+        notes.add((compared.created() ? Msg.CHANGES_CREATED : Msg.CHANGES_SINCE_FIRST_EDIT).text());
+        if (compared.gone()) {
+            notes.add(Msg.ARTIFACTS_GONE.text());
+        }
+        if (compared.before() != compared.after()
+                && compared.before() != LineEnding.NONE
+                && compared.after() != LineEnding.NONE) {
+            notes.add(Msg.CHANGES_LINE_ENDINGS.text(
+                    compared.before().name(), compared.after().name()));
+        }
+        summary.setText(String.join(" · ", notes));
+        model.rows(diff.rows());
+        if (diff.added() + diff.removed() == 0) {
+            say(Msg.CHANGES_NONE.text());
+            return;
+        }
+        message.setText("");
+        cards.show(center, TABLE);
+        firstChange().ifPresent(row -> table.scrollRectToVisible(table.getCellRect(Math.max(0, row - 3), 0, true)));
+    }
+
+    private void say(String text) {
+        message.setText(text);
+        cards.show(center, MESSAGE);
+    }
+
+    /** 첫 바뀐 줄(표의 줄 번호). */
+    Optional<Integer> firstChange() {
+        List<LineDiff.Row> rows = model.rows;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).kind() != LineDiff.Kind.SAME) {
+                return Optional.of(i);
+            }
+        }
+        return Optional.empty();
+    }
+
+    // ---- 테스트 ----
+
+    String message() {
+        return message.getText();
+    }
+
+    String summary() {
+        return summary.getText();
+    }
+
+    List<LineDiff.Row> rows() {
+        return model.rows;
+    }
+
+    String cell(int row, int column) {
+        Component drawn =
+                renderer.getTableCellRendererComponent(table, model.getValueAt(row, column), false, false, row, column);
+        return ((JLabel) drawn).getText();
+    }
+
+    boolean rendersHtml() {
+        return !Boolean.TRUE.equals(renderer.getClientProperty("html.disable"));
+    }
+
+    /** 왼쪽 번호 · 이전 · 오른쪽 번호 · 지금. */
+    private static final class Model extends AbstractTableModel {
+        private List<LineDiff.Row> rows = List.of();
+
+        void rows(List<LineDiff.Row> next) {
+            rows = List.copyOf(next);
+            fireTableDataChanged();
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 4;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return switch (column) {
+                case 1 -> Msg.CHANGES_BEFORE.text();
+                case 3 -> Msg.CHANGES_AFTER.text();
+                default -> "";
+            };
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            LineDiff.Row at = rows.get(row);
+            Optional<LineDiff.Numbered> side = column < 2 ? at.before() : at.after();
+            return side.map(line -> column % 2 == 0 ? Integer.toString(line.number()) : line.text())
+                    .orElse("");
+        }
+
+        LineDiff.Kind kind(int row) {
+            return rows.get(row).kind();
+        }
+    }
+
+    /** 바뀐 쪽을 강조하고 탭을 칸으로 펼친다. */
+    private final class Renderer extends DefaultTableCellRenderer {
+        Renderer() {
+            putClientProperty("html.disable", Boolean.TRUE);
+        }
+
+        @Override
+        public Component getTableCellRendererComponent(
+                JTable owner, Object value, boolean selected, boolean focused, int row, int column) {
+            super.getTableCellRendererComponent(owner, value, selected, false, row, column);
+            setText(String.valueOf(value).replace("\t", TAB));
+            boolean number = column % 2 == 0;
+            setHorizontalAlignment(number ? SwingConstants.RIGHT : SwingConstants.LEADING);
+            setBorder(new EmptyBorder(0, 6, 0, 6));
+            if (!selected) {
+                setBackground(background(model.kind(row), column < 2));
+                setForeground(ThemeColors.get(number ? ColorToken.MUTED : ColorToken.TEXT));
+            }
+            return this;
+        }
+
+        private Color background(LineDiff.Kind kind, boolean left) {
+            boolean removed = left && (kind == LineDiff.Kind.CHANGED || kind == LineDiff.Kind.REMOVED);
+            boolean added = !left && (kind == LineDiff.Kind.CHANGED || kind == LineDiff.Kind.ADDED);
+            if (removed) {
+                return ChangeTint.REMOVED.line();
+            }
+            return added ? ChangeTint.ADDED.line() : ThemeColors.get(ColorToken.TERM);
+        }
+    }
+}

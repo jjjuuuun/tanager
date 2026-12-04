@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,8 @@ import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
@@ -129,5 +132,77 @@ class ArtifactNodesTest {
         assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work2/a"))).isEqualTo("a · /home/user/work2");
         assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work/a"))).isEqualTo("a");
         assertThat(ArtifactNodes.fileLabel(WORK, path("/home/user/work/x/y/a"))).isEqualTo("a · x/y");
+    }
+
+    private static final ProviderId CLAUDE = new ProviderId("claude-code");
+    private static final TouchedFile A =
+            new TouchedFile(path("/home/user/work/a.txt"), TouchedFile.Change.EDITED, true);
+    private static final TouchedFile B =
+            new TouchedFile(path("/home/user/work/b.bin"), TouchedFile.Change.EDITED, true);
+    private static final TouchedFile C =
+            new TouchedFile(path("/home/user/work/c.txt"), TouchedFile.Change.EDITED, false);
+    private static final TouchedFile D =
+            new TouchedFile(path("/home/user/work/d.txt"), TouchedFile.Change.EDITED, true);
+
+    private static FileNode file(FileNode conversation, String label) {
+        return conversation.children().stream()
+                .flatMap(group -> group.children().stream())
+                .filter(node -> node.label().equals(label))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    @Test
+    @DisplayName("바뀐 줄을 세었으면 파일 옆에 +N −M, 대화 옆에 합계를 보이고 바뀐 내용을 볼 수 있다")
+    void showsChangedLines() {
+        // when
+        List<FileNode> groups = nodes(
+                new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A, B, C, D), 0)),
+                new ArtifactPart.Changes(
+                        ID,
+                        Map.of(
+                                A.file(), ChangeSummary.counted(12, 1),
+                                B.file(), ChangeSummary.of(ChangeSummary.Kind.BINARY),
+                                C.file(), ChangeSummary.counted(0, 4),
+                                D.file(), ChangeSummary.of(ChangeSummary.Kind.TOO_LARGE))));
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(conversation.detail()).isEqualTo("+12 −5 · 오늘 03:00");
+        FileNode a = file(conversation, "a.txt");
+        assertThat(a.detail()).isEqualTo("+12 −1");
+        assertThat(a.target().orElseThrow().change()).contains(new ChangedFile(CLAUDE, ID, A));
+        assertThat(file(conversation, "b.bin").detail()).isEqualTo("이진 파일");
+        assertThat(file(conversation, "b.bin").target().orElseThrow().change()).isPresent();
+        assertThat(file(conversation, "c.txt").detail()).isEqualTo("+0 −4 · 지금 없음");
+        assertThat(file(conversation, "d.txt").detail()).isEqualTo("너무 커서 세지 않음");
+    }
+
+    @Test
+    @DisplayName("스냅샷이 없는 파일은 숫자 대신 비교할 이전 내용이 없다고 보이고 바뀐 내용을 열 수 없다")
+    void noSnapshot() {
+        // when
+        List<FileNode> groups = nodes(
+                new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A), 0)),
+                new ArtifactPart.Changes(ID, Map.of(A.file(), ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT))));
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        FileNode a = file(conversation, "a.txt");
+        assertThat(a.detail()).isEqualTo("비교할 이전 내용 없음");
+        assertThat(a.target().orElseThrow().change()).isEmpty();
+        assertThat(conversation.detail()).isEqualTo("오늘 03:00");
+    }
+
+    @Test
+    @DisplayName("아직 세지 않은 파일은 숫자 없이 보이고 바뀐 내용은 열 수 있다")
+    void notCountedYet() {
+        // when
+        List<FileNode> groups = nodes(new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A), 0)));
+
+        // then
+        FileNode a = file(groups.getFirst().children().getFirst(), "a.txt");
+        assertThat(a.detail()).isEmpty();
+        assertThat(a.target().orElseThrow().change()).contains(new ChangedFile(CLAUDE, ID, A));
     }
 }

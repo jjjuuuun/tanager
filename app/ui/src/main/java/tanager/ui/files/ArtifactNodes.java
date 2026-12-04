@@ -3,13 +3,17 @@ package tanager.ui.files;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import tanager.application.port.in.ArtifactReport;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.TouchedFile;
@@ -19,6 +23,9 @@ import tanager.ui.toolkit.ToolkitDates;
 /**
  * 산출물 보고 → 줄(순수, FR-TK-12, #330): 만든 · 고친 파일(대화별) / 임시 파일(대화별) / 작업 폴더. 빈 묶음은 보이지 않는다. 대화 이름은
  * 사이드바가 이미 가진 제목이고, 없으면 ID 앞부분이다 — 기록의 본문은 보이지 않는다.
+ *
+ * <p>바뀐 줄을 세었으면(#374) 파일 옆에 {@code +N −M}(또는 이진 · 큰 파일 · 이전 내용 없음), 대화 옆에 센 파일의 합계를 붙인다. 아직 세지 않은 파일은
+ * 숫자 없이 보이고 바뀐 내용을 열 수 있다 — 열면 그때 읽는다.
  */
 final class ArtifactNodes {
     private static final int SHORT_ID = 8;
@@ -31,10 +38,22 @@ final class ArtifactNodes {
         List<FileNode> worktrees = new ArrayList<>();
         int files = 0;
         int older = 0;
+        Map<ConversationId, Map<WorkspacePath, ChangeSummary>> changes = new HashMap<>();
+        for (ArtifactPart part : report.parts()) {
+            if (part instanceof ArtifactPart.Changes(ConversationId id, Map<WorkspacePath, ChangeSummary> counted)) {
+                changes.put(id, counted);
+            }
+        }
         for (ArtifactPart part : report.parts()) {
             switch (part) {
                 case ArtifactPart.Files(ConversationFiles found) -> {
-                    conversations.add(conversation(report.scope().folder(), found, titles, now, zone));
+                    conversations.add(conversation(
+                            report.scope().folder(),
+                            found,
+                            changes.getOrDefault(found.id(), Map.of()),
+                            titles,
+                            now,
+                            zone));
                     files += found.files().size() + found.omitted();
                 }
                 case ArtifactPart.Temporary(ConversationId id, ArtifactPart.TemporaryKind kind, StoredItem item) ->
@@ -42,7 +61,7 @@ final class ArtifactNodes {
                 case ArtifactPart.Worktree(StoredItem item) ->
                     worktrees.add(folder(name(item.path()), name(item.path()), item, now, zone));
                 case ArtifactPart.OlderConversations(int count) -> older += count;
-                case ArtifactPart.Changes changes -> {}
+                case ArtifactPart.Changes counted -> {}
             }
         }
         if (older > 0) {
@@ -79,15 +98,31 @@ final class ArtifactNodes {
     }
 
     private static FileNode conversation(
-            WorkspacePath folder, ConversationFiles conversation, ConversationTitles titles, Instant now, ZoneId zone) {
+            WorkspacePath folder,
+            ConversationFiles conversation,
+            Map<WorkspacePath, ChangeSummary> changes,
+            ConversationTitles titles,
+            Instant now,
+            ZoneId zone) {
         List<FileNode> created = new ArrayList<>();
         List<FileNode> edited = new ArrayList<>();
+        int added = 0;
+        int removed = 0;
+        boolean counted = false;
         for (TouchedFile file : conversation.files()) {
+            Optional<ChangeSummary> summary = Optional.ofNullable(changes.get(file.file()));
+            FileNode node = file(folder, conversation, file, summary);
             switch (file.change()) {
-                case CREATED -> created.add(file(folder, file));
-                case EDITED -> edited.add(file(folder, file));
+                case CREATED -> created.add(node);
+                case EDITED -> edited.add(node);
+            }
+            if (summary.isPresent() && summary.get().kind() == ChangeSummary.Kind.COUNTED) {
+                counted = true;
+                added += summary.get().added();
+                removed += summary.get().removed();
             }
         }
+        String when = ToolkitDates.format(conversation.lastActive(), now, zone);
         List<FileNode> children = new ArrayList<>();
         if (!created.isEmpty()) {
             children.add(FileNode.group(
@@ -105,7 +140,7 @@ final class ArtifactNodes {
         return FileNode.group(
                 conversation.id().value(),
                 label(folder.env(), conversation.id(), titles),
-                ToolkitDates.format(conversation.lastActive(), now, zone),
+                counted ? Msg.ARTIFACTS_LINES.text(added, removed) + " · " + when : when,
                 titles.of(folder.env(), conversation.id())
                         .map(title -> title + " · " + about)
                         .orElse(about),
@@ -119,16 +154,37 @@ final class ArtifactNodes {
                         id.value().substring(0, Math.min(SHORT_ID, id.value().length()))));
     }
 
-    private static FileNode file(WorkspacePath folder, TouchedFile file) {
+    private static FileNode file(
+            WorkspacePath folder, ConversationFiles conversation, TouchedFile file, Optional<ChangeSummary> summary) {
         String path = file.file().path();
+        List<String> detail = new ArrayList<>();
+        summary.map(ArtifactNodes::summary).ifPresent(detail::add);
+        if (!file.exists()) {
+            detail.add(Msg.ARTIFACTS_GONE.text());
+        }
+        // 비교할 이전 내용이 없다고 안 파일은 바뀐 내용을 열지 않는다
+        Optional<ChangedFile> change =
+                summary.filter(s -> s.kind() == ChangeSummary.Kind.NO_SNAPSHOT).isPresent()
+                        ? Optional.empty()
+                        : Optional.of(new ChangedFile(conversation.provider(), conversation.id(), file));
         return new FileNode(
                 path,
                 fileLabel(folder, file.file()),
-                file.exists() ? "" : Msg.ARTIFACTS_GONE.text(),
+                String.join(" · ", detail),
                 path,
                 !file.exists(),
-                Optional.of(new FileNode.Target(file.file(), FileNode.Opens.FILE, file.exists())),
+                Optional.of(new FileNode.Target(file.file(), FileNode.Opens.FILE, file.exists(), change)),
                 List.of());
+    }
+
+    /** 파일 옆의 바뀐 줄 요약: {@code +N −M} 또는 숫자 대신 이유. */
+    static String summary(ChangeSummary summary) {
+        return switch (summary.kind()) {
+            case COUNTED -> Msg.ARTIFACTS_LINES.text(summary.added(), summary.removed());
+            case NO_SNAPSHOT -> Msg.ARTIFACTS_NO_SNAPSHOT.text();
+            case BINARY -> Msg.ARTIFACTS_BINARY.text();
+            case TOO_LARGE -> Msg.ARTIFACTS_TOO_LARGE.text();
+        };
     }
 
     /** "이름 · 담긴 폴더" — 좁은 사이드바에서 뒤가 잘려도 이름은 남는다. 고른 폴더 안이면 그 아래 경로, 바로 아래면 이름만. */

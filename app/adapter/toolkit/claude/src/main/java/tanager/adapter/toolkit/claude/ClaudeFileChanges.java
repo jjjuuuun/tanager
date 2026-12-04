@@ -1,0 +1,172 @@
+package tanager.adapter.toolkit.claude;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import tanager.application.port.out.ProviderQuery;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
+import tanager.domain.toolkit.FileChange;
+import tanager.domain.toolkit.FileText;
+import tanager.domain.toolkit.TouchedFile;
+
+/**
+ * 대화가 고친 파일의 바뀐 내용(#374). 이전 내용은 Claude Code 의 되감기 스냅샷 {@code <사용자 폴더>/file-history/<대화 ID>/<해시>@v<판>} 에서
+ * 읽는다 — 해시는 그 환경의 절대 경로 글자(도구 호출의 {@code file_path} 그대로)의 SHA-256 앞 16자다. 형식은 공개 사양이 아니라 실제 폴더 · 대화 기록의
+ * {@code file-history-snapshot} 줄을 보고 정했다(2026-12-04).
+ *
+ * <ul>
+ *   <li><b>이전</b> = 판 1: 그 대화가 파일 도구로 처음 손대기 직전 내용. 공식 문서는 체크포인트 100개를 넘어 지울 때도 파일마다 첫 스냅샷은 남긴다고
+ *       한다. 판 1 이 없으면 새로 만든 파일은 빈 파일과 비교하고, 고친 파일은 비교할 이전 내용이 없다(서브에이전트만 고쳤거나 보관 기간이 지났다).
+ *   <li><b>지금</b> = 디스크의 지금 파일. 마지막 판은 다음 말을 걸 때 만들어져 마지막 턴의 고침이 빠지기 때문이다. 대화 뒤에 사람 · 다른 대화가 고친
+ *       것도 들어간다.
+ * </ul>
+ *
+ * <p>읽기만 한다. 한쪽에서 {@link FileText#MAX_BYTES} + 1 바이트까지만 읽는다. 요약은 (스냅샷 · 지금 파일의 크기 · 시각)으로 캐시한다 — {@code
+ * \\wsl.localhost} 를 거치면 읽기가 비싸다. 내용은 결과로만 넘기고 남기지 않는다.
+ */
+final class ClaudeFileChanges {
+    /** 들고 있을 요약 수(LRU). */
+    static final int MAX_ENTRIES = 4096;
+
+    private static final String HISTORY = "file-history";
+    private static final String FIRST = "@v1";
+    private static final int HASH_CHARS = 16;
+
+    private record Key(String conversation, String path) {}
+
+    private record Stamp(long size, FileTime modified) {}
+
+    private record Entry(Optional<Stamp> backup, Optional<Stamp> now, ChangeSummary summary) {}
+
+    /** 비교할 두 파일. */
+    private record Sides(Optional<Path> backup, Optional<Path> now) {}
+
+    private final FileOpener opener;
+    private final Map<Key, Entry> summaries = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, Entry> eldest) {
+            return size() > MAX_ENTRIES;
+        }
+    };
+
+    ClaudeFileChanges(FileOpener opener) {
+        this.opener = Objects.requireNonNull(opener, "opener");
+    }
+
+    FileChange change(ProviderQuery query, ChangedFile file) {
+        Optional<Sides> sides = sides(query, file);
+        return sides.isEmpty() ? new FileChange.NoSnapshot() : compare(sides.get());
+    }
+
+    ChangeSummary summary(ProviderQuery query, ChangedFile file) {
+        Optional<Sides> sides = sides(query, file);
+        if (sides.isEmpty()) {
+            return new FileChange.NoSnapshot().summary();
+        }
+        Key key = new Key(file.conversation().value(), file.file().file().path());
+        Optional<Stamp> backup = sides.get().backup().flatMap(ClaudeFileChanges::stamp);
+        Optional<Stamp> now = sides.get().now().flatMap(ClaudeFileChanges::stamp);
+        Optional<Entry> known = known(key);
+        if (known.isPresent()
+                && known.get().backup().equals(backup)
+                && known.get().now().equals(now)) {
+            return known.get().summary();
+        }
+        ChangeSummary summary = compare(sides.get()).summary();
+        remember(key, new Entry(backup, now, summary));
+        return summary;
+    }
+
+    // 스냅샷이 있으면 그 판, 새로 만든 파일이면 빈 쪽. 어느 것도 아니면 비교할 수 없다
+    private static Optional<Sides> sides(ProviderQuery query, ChangedFile file) {
+        Optional<Path> history = ClaudeFiles.locations(query)
+                .userDir()
+                .map(dir ->
+                        dir.host().resolve(HISTORY).resolve(file.conversation().value()));
+        if (history.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<Path> backup = Optional.empty();
+        for (String candidate : spellings(file.file().file().path())) {
+            Path each = history.get().resolve(hash(candidate) + FIRST);
+            if (Files.isRegularFile(each)) {
+                backup = Optional.of(each);
+                break;
+            }
+        }
+        if (backup.isEmpty() && file.file().change() != TouchedFile.Change.CREATED) {
+            return Optional.empty();
+        }
+        Optional<Path> now = query.host().apply(file.file().file());
+        return Optional.of(new Sides(backup, now));
+    }
+
+    // 경로는 정규화돼 있다(드라이브 글자는 대문자). 기록이 소문자 드라이브로 썼을 수도 있다
+    private static List<String> spellings(String path) {
+        if (path.length() > 1 && path.charAt(1) == ':' && Character.isUpperCase(path.charAt(0))) {
+            return List.of(path, Character.toLowerCase(path.charAt(0)) + path.substring(1));
+        }
+        return List.of(path);
+    }
+
+    private FileChange compare(Sides sides) {
+        try {
+            Optional<byte[]> before =
+                    sides.backup().isPresent() ? Optional.of(read(sides.backup().get())) : Optional.empty();
+            Optional<byte[]> after = sides.now().filter(Files::isRegularFile).isPresent()
+                    ? Optional.of(read(sides.now().get()))
+                    : Optional.empty();
+            return FileChange.between(before, after);
+        } catch (IOException e) {
+            // 읽다 실패한 쪽을 "없다"로 보면 전부 지운 것처럼 보인다
+            return new FileChange.NoSnapshot();
+        }
+    }
+
+    private byte[] read(Path file) throws IOException {
+        try (InputStream in = opener.open(file)) {
+            return in.readNBytes(FileText.MAX_BYTES + 1);
+        }
+    }
+
+    private static Optional<Stamp> stamp(Path file) {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            return attributes.isRegularFile()
+                    ? Optional.of(new Stamp(attributes.size(), attributes.lastModifiedTime()))
+                    : Optional.empty();
+        } catch (IOException e) {
+            return Optional.empty();
+        }
+    }
+
+    static String hash(String path) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(path.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest, 0, HASH_CHARS / 2);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 이 없는 JDK", e);
+        }
+    }
+
+    private synchronized Optional<Entry> known(Key key) {
+        return Optional.ofNullable(summaries.get(key));
+    }
+
+    private synchronized void remember(Key key, Entry entry) {
+        summaries.put(key, entry);
+    }
+}

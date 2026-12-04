@@ -31,8 +31,10 @@ import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
@@ -76,6 +78,11 @@ class FileTreeControllerTest {
             public void copy(FileNode.Target target) {
                 calls.add("copy " + target.path().path());
             }
+
+            @Override
+            public void compare(FileNode.Target target) {
+                calls.add("compare " + target.path().path());
+            }
         });
         controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
     }
@@ -95,6 +102,11 @@ class FileTreeControllerTest {
             asked.add(scope);
             listener = next;
             return () -> cancelled.add(scope);
+        }
+
+        @Override
+        public Subscription change(ChangedFile file, Consumer<FileChange> next) {
+            return () -> {};
         }
 
         @Override
@@ -553,5 +565,29 @@ class FileTreeControllerTest {
         assertThat(menu.getComponentCount()).isEqualTo(2);
         assertThat(gone.getComponent(0).isEnabled()).isFalse();
         assertThat(calls).containsExactly("open /w/a", "copy /w/b");
+    }
+
+    @Test
+    @DisplayName("바뀐 내용을 볼 수 있는 파일의 메뉴에만 바뀐 내용 보기가 있고, 누르면 그 파일을 비교한다(#374)")
+    void viewChangesMenu() {
+        // given
+        TouchedFile touched = new TouchedFile(path("/w/a/x.txt"), TouchedFile.Change.EDITED, true);
+        FileNode.Target comparable = new FileNode.Target(
+                touched.file(),
+                FileNode.Opens.FILE,
+                true,
+                Optional.of(new ChangedFile(new ProviderId("claude-code"), ID, touched)));
+        FileNode.Target plain = new FileNode.Target(touched.file(), FileNode.Opens.FILE, true);
+
+        // when
+        javax.swing.JPopupMenu menu = panel.menu(comparable);
+        javax.swing.JPopupMenu plainMenu = panel.menu(plain);
+
+        // then
+        assertThat(plainMenu.getComponentCount()).isEqualTo(2);
+        javax.swing.JMenuItem compare = (javax.swing.JMenuItem) menu.getComponent(0);
+        assertThat(compare.getText()).isEqualTo("바뀐 내용 보기");
+        compare.doClick();
+        assertThat(calls).containsExactly("compare /w/a/x.txt");
     }
 }
