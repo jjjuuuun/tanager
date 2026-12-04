@@ -5,10 +5,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -77,8 +81,8 @@ class WindowsHostFilesTest extends HostFilesContract {
     @DisplayName("같은 배포판을 동시에 물으면 wsl.exe 는 한 번만 띄우고 뒤에 온 호출은 그 답을 같이 쓴다 — 시작 때 여러 곳이 한꺼번에 묻는다(#387)")
     void concurrentAsksShareOneRun() throws Exception {
         // given
-        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
-        java.util.concurrent.atomic.AtomicInteger runs = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger runs = new AtomicInteger();
         CommandRunner runner = (command, env, timeout) -> {
             runs.incrementAndGet();
             try {
@@ -89,8 +93,7 @@ class WindowsHostFilesTest extends HostFilesContract {
             return printed("HOME=/home/me\n");
         };
         WindowsHostFiles files = filesWith(runner);
-        java.util.List<Optional<WorkspacePath>> answers =
-                java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+        List<Optional<WorkspacePath>> answers = Collections.synchronizedList(new ArrayList<>());
         Thread first =
                 Thread.ofPlatform().start(() -> answers.add(files.home(UBUNTU).value()));
         waitUntilBlocked(first);
@@ -106,6 +109,48 @@ class WindowsHostFilesTest extends HostFilesContract {
         // then
         assertThat(runs).hasValue(1);
         assertThat(answers).containsExactly(Optional.of(ubuntu("/home/me")), Optional.of(ubuntu("/home/me")));
+    }
+
+    @Test
+    @DisplayName("앞 호출이 시간을 넘기면 기다린 호출도 그 실패를 같이 받는다 — 깨어나는 VM 을 줄지어 5초씩 다시 기다리지 않는다(#387)")
+    void waitingAskSharesTimeout() throws Exception {
+        // given
+        CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger runs = new AtomicInteger();
+        CommandRunner runner = (command, env, timeout) -> {
+            runs.incrementAndGet();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return new CommandOutcome.TimedOut(timeout);
+        };
+        WindowsHostFiles files = filesWith(runner);
+        List<Optional<HomeError>> errors = Collections.synchronizedList(new ArrayList<>());
+        Thread first =
+                Thread.ofPlatform().start(() -> errors.add(files.home(UBUNTU).error()));
+        waitUntilBlocked(first);
+        Thread second =
+                Thread.ofPlatform().start(() -> errors.add(files.home(UBUNTU).error()));
+        waitUntilBlocked(second);
+
+        // when
+        release.countDown();
+        first.join();
+        second.join();
+
+        // then
+        assertThat(runs).hasValue(1);
+        assertThat(errors)
+                .containsExactly(
+                        Optional.of(new HomeError.TimedOut(UBUNTU)), Optional.of(new HomeError.TimedOut(UBUNTU)));
+
+        // when — 다 끝난 뒤의 호출은 실패를 기억하지 않아 다시 묻는다
+        files.home(UBUNTU);
+
+        // then
+        assertThat(runs).hasValue(2);
     }
 
     // 스레드가 기다리는 상태(잠금 · 래치)가 될 때까지 — 시간을 재지 않고 상태를 본다
