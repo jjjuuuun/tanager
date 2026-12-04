@@ -29,7 +29,7 @@ class CopyOnSelectTest {
     private static final String LINE = "hello world";
     private static final int WORLD_COLUMN = 8;
 
-    private final RecordingClipboard clipboard = new RecordingClipboard();
+    private Clipboard clipboard = new RecordingClipboard();
     private TerminalSettings settings;
     private TanagerTermWidget widget;
     private TerminalPanel panel;
@@ -40,7 +40,8 @@ class CopyOnSelectTest {
         settings.apply(
                 new TerminalConfig("D2Coding", 14, 1.2, 100, TerminalConfig.ColorSchemes.defaults(), copyOnSelect));
         TerminalCanvas.onEdt(() -> {
-            widget = new TanagerTermWidget(settings, PaneMeter.OFF, () -> clipboard);
+            Clipboard target = clipboard;
+            widget = new TanagerTermWidget(settings, PaneMeter.OFF, () -> target);
             panel = widget.getTerminalPanel();
             cell = settings.cellArea(panel, 1, 1);
             panel.setSize(
@@ -71,13 +72,13 @@ class CopyOnSelectTest {
         drag(4, 0);
 
         // then
-        assertThat(clipboard.copied).isEmpty();
+        assertThat(copied()).isEmpty();
 
         // when
         mouse(MouseEvent.MOUSE_RELEASED, 4, 1, 0);
 
         // then
-        assertThat(clipboard.copied).containsExactly("hello");
+        assertThat(copied()).containsExactly("hello");
     }
 
     @Test
@@ -91,7 +92,7 @@ class CopyOnSelectTest {
         click(WORLD_COLUMN, 2);
 
         // then
-        assertThat(clipboard.copied).containsExactly("world");
+        assertThat(copied()).containsExactly("world");
     }
 
     @Test
@@ -106,8 +107,25 @@ class CopyOnSelectTest {
         click(WORLD_COLUMN, 3);
 
         // then
-        assertThat(clipboard.copied).hasSize(2);
-        assertThat(clipboard.copied.getLast().strip()).isEqualTo(LINE);
+        assertThat(copied()).hasSize(2);
+        assertThat(copied().getLast().strip()).isEqualTo(LINE);
+    }
+
+    @Test
+    @DisplayName("클립보드가 거절해도(다른 프로그램이 잡고 있음) 끌기 · 놓기는 예외 없이 끝나고 선택은 남는다")
+    void refusedClipboardKeepsSelection() throws Exception {
+        // given
+        clipboard = new BusyClipboard();
+        open(true);
+
+        // when
+        mouse(MouseEvent.MOUSE_PRESSED, 0, 1, 0);
+        drag(4, 0);
+        mouse(MouseEvent.MOUSE_RELEASED, 4, 1, 0);
+
+        // then
+        assertThat(panel.getSelection()).isNotNull();
+        assertThat(((BusyClipboard) clipboard).attempts).isEqualTo(1);
     }
 
     @Test
@@ -120,7 +138,7 @@ class CopyOnSelectTest {
         click(WORLD_COLUMN, 1);
 
         // then
-        assertThat(clipboard.copied).isEmpty();
+        assertThat(copied()).isEmpty();
     }
 
     @Test
@@ -137,13 +155,15 @@ class CopyOnSelectTest {
         click(WORLD_COLUMN, 2);
 
         // then
-        assertThat(clipboard.copied).isEmpty();
+        assertThat(copied()).isEmpty();
         assertThat(panel.getSelection()).isNotNull();
     }
 
     @Test
     @DisplayName("프로그램이 마우스를 쓰는 중이면 그냥 끌기는 프로그램 몫이라 복사하지 않고, Shift+끌기로 고르면 복사한다")
     void mouseReportingNeedsShift() throws Exception {
+        // vim · tmux 마우스 모드처럼 프로그램이 마우스 보고를 켜면 그냥 끌기는 프로그램에 가고 터미널은 고르지 않는다.
+        // JediTerm 처럼 Shift 를 누른 끌기만 터미널 선택이고, 그때만 복사한다(isLocalMouseAction 과 같은 판정)
         // given
         open(true);
         TerminalCanvas.onEdt(() -> {
@@ -157,7 +177,7 @@ class CopyOnSelectTest {
         mouse(MouseEvent.MOUSE_RELEASED, 4, 1, 0);
 
         // then
-        assertThat(clipboard.copied).isEmpty();
+        assertThat(copied()).isEmpty();
 
         // when
         mouse(MouseEvent.MOUSE_PRESSED, 0, 1, InputEvent.SHIFT_DOWN_MASK);
@@ -165,7 +185,7 @@ class CopyOnSelectTest {
         mouse(MouseEvent.MOUSE_RELEASED, 4, 1, InputEvent.SHIFT_DOWN_MASK);
 
         // then
-        assertThat(clipboard.copied).containsExactly("hello");
+        assertThat(copied()).containsExactly("hello");
     }
 
     @Test
@@ -180,7 +200,11 @@ class CopyOnSelectTest {
         click(WORLD_COLUMN, 2);
 
         // then
-        assertThat(clipboard.copied).isEmpty();
+        assertThat(copied()).isEmpty();
+    }
+
+    private List<String> copied() {
+        return ((RecordingClipboard) clipboard).copied;
     }
 
     private void click(int column, int count) throws Exception {
@@ -230,6 +254,21 @@ class CopyOnSelectTest {
 
     private int y() {
         return cell.height / 2;
+    }
+
+    /** Windows 에서 다른 프로그램이 클립보드를 잡고 있을 때처럼 늘 거절하는 클립보드. */
+    private static final class BusyClipboard extends Clipboard {
+        int attempts;
+
+        BusyClipboard() {
+            super("busy");
+        }
+
+        @Override
+        public synchronized void setContents(Transferable contents, ClipboardOwner owner) {
+            attempts++;
+            throw new IllegalStateException("cannot open system clipboard");
+        }
     }
 
     /** 넣은 글자를 차례로 남기는 클립보드. 화면 없는(headless) 테스트에서 시스템 클립보드 대신 쓴다. */
