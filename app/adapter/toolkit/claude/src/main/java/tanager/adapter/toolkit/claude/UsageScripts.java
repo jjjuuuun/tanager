@@ -20,12 +20,15 @@ final class UsageScripts {
         return bashLine(file, "input");
     }
 
-    /** 이미 입력을 {@code $<variable>} 에 읽은 bash 스크립트에 더할 한 줄(#390 — 자동 연결이 그 스크립트의 변수 이름을 쓴다). */
+    /**
+     * 이미 입력을 {@code $<variable>} 에 읽은 bash 스크립트에 더할 한 줄(#390 — 자동 연결이 그 스크립트의 변수 이름을 쓴다). 쓰지 못해도(없는 폴더 ·
+     * 권한) {@code set -e} 스크립트를 끝내지 않고 오류 글도 내지 않는다. {@code >|} 라 {@code set -C}(noclobber)여도 덮어쓴다.
+     */
     static String bashLine(String file, String variable) {
         return "tanager_limits=$(printf '%s' \"$" + variable + "\" | tr -d '\\r\\n'"
                 + " | grep -o '\"rate_limits\" *: *{[^{}]*\\({[^{}]*}[^{}]*\\)*}' || true);"
-                + " if [ -n \"$tanager_limits\" ]; then printf '{%s}\\n' \"$tanager_limits\" > " + bashQuote(file)
-                + "; fi";
+                + " if [ -n \"$tanager_limits\" ]; then { printf '{%s}\\n' \"$tanager_limits\" >| " + bashQuote(file)
+                + "; } 2>/dev/null || true; fi";
     }
 
     /** 새 bash 상태줄 스크립트 — 사용률을 남기고 모델 이름을 보인다. */
@@ -41,11 +44,14 @@ final class UsageScripts {
         return powerShellLine(file, "input_json");
     }
 
-    /** 이미 입력을 {@code $<variable>} 에 읽은 PowerShell 스크립트에 더할 한 줄(#390). */
+    /**
+     * 이미 입력을 {@code $<variable>} 에 읽은 PowerShell 스크립트에 더할 한 줄(#390). {@code Set-StrictMode} · {@code $ErrorActionPreference =
+     * 'Stop'} 인 스크립트에서 사용률이 없거나 쓰지 못해도 스크립트를 끝내지 않는다.
+     */
     static String powerShellLine(String file, String variable) {
         String json = "$" + variable;
-        return "if (" + json + ".rate_limits) { [IO.File]::WriteAllText(" + powerShellQuote(file)
-                + ", (@{ rate_limits = " + json + ".rate_limits } | ConvertTo-Json -Depth 5 -Compress)) }";
+        return "try { if (" + json + ".rate_limits) { [IO.File]::WriteAllText(" + powerShellQuote(file)
+                + ", (@{ rate_limits = " + json + ".rate_limits } | ConvertTo-Json -Depth 5 -Compress)) } } catch {}";
     }
 
     /** 새 PowerShell 상태줄 스크립트. */
@@ -59,9 +65,18 @@ final class UsageScripts {
         return "bash " + bashQuote(script);
     }
 
-    // 실행 정책이 Restricted(Windows 기본)여도 이 파일 하나는 돌게 — 상태줄 프로세스에만 걸린다
+    /**
+     * 실행 정책이 Restricted(Windows 기본)여도 이 컴퓨터에서 만든 이 파일은 돌게 — RemoteSigned 는 인터넷에서 받은 표시가 붙은 파일만 막고, 상태줄
+     * 프로세스에만 걸린다(#390 리뷰 S1). 경로는 작은따옴표로 감싼다 — Claude Code 가 명령을 Git Bash 로 돌리든 PowerShell 로 돌리든 그대로 한 낱말이다.
+     * 경로의 작은따옴표는 PowerShell 식({@code ''})으로 겹친다 — Git Bash 에서는 틀리므로 자동 연결은 {@link #powerShellCommandFor} 로 거른다.
+     */
     static String powerShellCommand(String script) {
-        return "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\"";
+        return "powershell -NoProfile -ExecutionPolicy RemoteSigned -File " + powerShellQuote(script);
+    }
+
+    /** 자동 연결이 settings.json 에 넣을 명령. 경로에 작은따옴표가 있으면 두 셸 모두에 맞게 쓸 수 없어 empty. */
+    static java.util.Optional<String> powerShellCommandFor(String script) {
+        return script.contains("'") ? java.util.Optional.empty() : java.util.Optional.of(powerShellCommand(script));
     }
 
     /** settings.json 에 넣을 조각. */
