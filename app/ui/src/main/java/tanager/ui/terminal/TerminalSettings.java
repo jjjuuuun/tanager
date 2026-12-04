@@ -211,7 +211,7 @@ public final class TerminalSettings extends DefaultSettingsProvider {
         return true;
     }
 
-    // JediTerm 의 선택하면 복사는 끄는 동안 움직일 때마다 복사하고(Windows 클립보드 기록에 중간 선택이 쌓인다) 리눅스에서는 X11 선택
+    // JediTerm 의 선택하면 복사는 끌기 도중 움직일 때마다 복사하고(Windows 클립보드 기록에 중간 선택이 쌓인다) 리눅스에서는 X11 선택
     // 영역에 넣는다 — 위젯이 놓을 때 한 번 시스템 클립보드에 넣는다(#388, copyOnMouseSelect)
     @Override
     public boolean copyOnSelect() {

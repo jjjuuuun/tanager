@@ -105,7 +105,7 @@ class TerminalSettingsLiveTest {
     }
 
     @Test
-    @DisplayName("JediTerm 의 copyOnSelect 는 설정과 상관없이 끈다 — JediTerm 은 끄는 동안 매번 복사하고 리눅스에서는 X11 선택 영역에 넣는다(#388)")
+    @DisplayName("JediTerm 의 copyOnSelect 는 설정과 상관없이 끈다 — JediTerm 은 끌기 도중 매번 복사하고 리눅스에서는 X11 선택 영역에 넣는다(#388)")
     void jediTermCopyOnSelectStaysOff() {
         // given
         assertThat(settings.copyOnMouseSelect()).isTrue();

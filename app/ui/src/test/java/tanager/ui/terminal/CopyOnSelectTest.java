@@ -23,7 +23,7 @@ import tanager.ui.measure.PaneMeter;
 
 /**
  * 선택하면 복사(#388): 켜져 있으면 마우스로 끌어 선택을 끝내는 순간(버튼을 놓을 때) · 단어(더블클릭) · 줄(세 번 클릭)을 고르는 순간 시스템 클립보드에
- * 한 번 넣는다. 끄는 동안에는 넣지 않는다(Windows 클립보드 기록 Win+V 에 중간 선택이 쌓이지 않게).
+ * 한 번 넣는다. 끌기 도중에는 넣지 않는다(Windows 클립보드 기록 Win+V 에 중간 선택이 쌓이지 않게).
  */
 class CopyOnSelectTest {
     private static final String LINE = "hello world";
@@ -60,7 +60,7 @@ class CopyOnSelectTest {
     }
 
     @Test
-    @DisplayName("켜져 있으면 끌어서 고른 글자를 놓을 때 한 번 클립보드에 넣는다 — 끄는 동안에는 넣지 않는다")
+    @DisplayName("켜져 있으면 끌어서 고른 글자를 놓을 때 한 번 클립보드에 넣는다 — 끌기 도중에는 넣지 않는다")
     void dragCopiesOnRelease() throws Exception {
         // given
         open(true);
