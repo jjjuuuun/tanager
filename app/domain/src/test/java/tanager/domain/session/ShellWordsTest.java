@@ -42,6 +42,11 @@ class ShellWordsTest {
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\it's\\a", "'C:\\it''s\\a'"),
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\it’s\\a", "'C:\\it’’s\\a'"),
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\$x\\a", "'C:\\$x\\a'"),
+                arguments(ShellKind.WINDOWS_POWERSHELL, "\\\\wsl$\\Ubuntu\\a", "'\\\\wsl$\\Ubuntu\\a'"),
+                arguments(
+                        ShellKind.WINDOWS_POWERSHELL,
+                        "C:\\a\u201Ab\u201Bc\u2018d",
+                        "'C:\\a\u201A\u201Ab\u201B\u201Bc\u2018\u2018d'"),
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\a`b", "'C:\\a`b'"),
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\a&b;c,d{e}(f)@g#h", "'C:\\a&b;c,d{e}(f)@g#h'"),
                 arguments(ShellKind.WINDOWS_POWERSHELL, "C:\\a[1].txt", "'C:\\a[1].txt'"),
@@ -58,6 +63,7 @@ class ShellWordsTest {
                 arguments(ShellKind.CMD, "C:\\it's", "\"C:\\it's\""),
                 arguments(ShellKind.CMD, "C:\\a,b;c=d!e+f`g~h", "\"C:\\a,b;c=d!e+f`g~h\""),
                 arguments(ShellKind.CMD, "C:\\문서\\a.txt", "C:\\문서\\a.txt"),
+                arguments(ShellKind.CMD, "C:\\a\u3000b\u00A0c", "\"C:\\a\u3000b\u00A0c\""),
                 arguments(ShellKind.CMD, "", "\"\""));
     }
 
@@ -77,6 +83,7 @@ class ShellWordsTest {
                 // Git Bash(MSYS)는 드라이브를 /c 로 쓴다 — Windows Terminal 의 msys2 경로 변환과 같다
                 arguments(ShellKind.GIT_BASH, WINDOWS, "C:\\Users\\me\\a.txt", "/c/Users/me/a.txt"),
                 arguments(ShellKind.GIT_BASH, WINDOWS, "D:\\", "/d"),
+                arguments(ShellKind.GIT_BASH, WINDOWS, "\\\\host\\share", "//host/share"),
                 arguments(
                         ShellKind.GIT_BASH,
                         WINDOWS,
