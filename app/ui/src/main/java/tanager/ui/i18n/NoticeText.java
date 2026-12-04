@@ -56,6 +56,7 @@ public final class NoticeText {
                     case SHELL_EXITED -> t(Msg.START_COMMAND_SHELL_EXITED, line.text());
                     case TIMED_OUT -> t(Msg.START_COMMAND_TIMED_OUT, line.text());
                     case CONVERSATION_MISSING -> t(Msg.START_COMMAND_CONVERSATION_MISSING, line.text());
+                    case CONVERSATION_RUNNING -> t(Msg.START_COMMAND_CONVERSATION_RUNNING, line.text());
                 };
         };
     }

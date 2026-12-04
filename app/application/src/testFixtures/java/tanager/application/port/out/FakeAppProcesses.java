@@ -16,6 +16,7 @@ public final class FakeAppProcesses implements AppProcesses {
     private final Set<Asked> running = new HashSet<>();
     private final List<Asked> asked = new ArrayList<>();
     private final Map<Asked, PaneId> panes = new HashMap<>();
+    private final Set<Asked> alive = new HashSet<>();
 
     /** 받은 물음 하나. */
     public record Asked(ShellEnvironment env, long pid, String started) {
@@ -39,10 +40,23 @@ public final class FakeAppProcesses implements AppProcesses {
         return this;
     }
 
+    /** 이 프로세스가 (다른 앱 · 다른 터미널에서라도) 살아 있다(#386). 창에서 도는 프로세스도 살아 있다. */
+    public synchronized FakeAppProcesses alive(ShellEnvironment env, long pid, String started) {
+        alive.add(new Asked(env, pid, started));
+        return this;
+    }
+
+    @Override
+    public synchronized boolean isAlive(ShellEnvironment env, long pid, String started) {
+        Asked process = new Asked(env, pid, started);
+        return alive.contains(process) || running.contains(process);
+    }
+
     /** 모든 프로세스가 끝났다. */
     public synchronized void allExited() {
         running.clear();
         panes.clear();
+        alive.clear();
     }
 
     @Override

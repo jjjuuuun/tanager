@@ -28,4 +28,12 @@ public interface AppProcesses {
     default Optional<PaneId> paneOf(ShellEnvironment env, long pid, String started, Map<PaneId, Long> shells) {
         return Optional.empty();
     }
+
+    /**
+     * {@code env} 의 {@code pid} 가 지금 살아 있고 {@code started} 에 시작한 바로 그 프로세스인가 — 어느 창 · 어느 앱에서 띄웠든(#386: 다른 곳에서
+     * 이미 도는 대화를 또 이어 열지 않게). 알 수 없으면 false. 블로킹이고 예외를 던지지 않으며 외부 명령을 실행하지 않는다. 기본은 모름(false).
+     */
+    default boolean isAlive(ShellEnvironment env, long pid, String started) {
+        return false;
+    }
 }

@@ -299,7 +299,14 @@ final class Assembly {
                 task -> Thread.ofVirtual().name("tanager-startup-command").start(task),
                 state);
         // 다시 켜면 창에서 돌던 대화를 그 창에서 이어 연다(#386). 시작 명령은 창의 첫 셸에만 달리므로 UI 가 셸을 띄우기 전에 단다
-        new ConversationRestorer(state, conversationSources, platform.hostFiles(), startupCommands, scheduler)
+        new ConversationRestorer(
+                        state,
+                        conversationSources,
+                        platform.hostFiles(),
+                        platform.processes(),
+                        startupCommands,
+                        scheduler,
+                        task -> Thread.ofVirtual().name("tanager-resume-check").start(task))
                 .resume(stored.snapshot(), startToolkit(config));
         SessionStarter starter = new SessionStarter(
                 catalog,

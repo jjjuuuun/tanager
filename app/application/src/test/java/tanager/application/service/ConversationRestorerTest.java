@@ -14,6 +14,8 @@ import tanager.application.port.in.StartNotice;
 import tanager.application.port.in.StartNotice.StartupCommandSkipped.Reason;
 import tanager.application.port.in.StartRequest;
 import tanager.application.port.in.StartedSession;
+import tanager.application.port.out.ConversationProcess;
+import tanager.application.port.out.FakeAppProcesses;
 import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.FakePlatformModule;
 import tanager.application.port.out.FakeScheduler;
@@ -87,8 +89,9 @@ class ConversationRestorerTest {
             new StateActor(AppState.initial(WorkHistory.empty(HistoryPolicy.DEFAULT), workspace()), Runnable::run);
     private final List<AppEvent> events = new ArrayList<>();
     private final StartupCommands commands = new StartupCommands(scheduler, io, state);
+    private final FakeAppProcesses processes = new FakeAppProcesses();
     private final ConversationRestorer restorer =
-            new ConversationRestorer(state, List.of(source), hostFiles, commands, scheduler);
+            new ConversationRestorer(state, List.of(source), hostFiles, processes, commands, scheduler, io);
     private final SessionStarter starter = new SessionStarter(
             new ProfileCatalog(platform),
             config,
@@ -329,5 +332,113 @@ class ConversationRestorerTest {
 
         // then
         assertThat(platform.launchPanes()).containsExactly(P2);
+    }
+
+    // ---- 리뷰 반영(#396) ----
+
+    @Test
+    @DisplayName("그 대화가 이미 다른 곳(다른 Tanager · 터미널)에서 살아 돌면 쓰지 않고 알리며 그 창의 대화를 지운다")
+    void runningElsewhereSkipped() {
+        // given
+        source.processes(UBUNTU, List.of(new ConversationProcess(ID, 77, "900")));
+        processes.alive(UBUNTU, 77, "900");
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when
+        stream.emit(osc7(FOLDER) + "$ ");
+        io.runAll();
+
+        // then
+        assertThat(stream.written()).isEmpty();
+        assertThat(notices(P1)).containsExactly(skipped(Reason.CONVERSATION_RUNNING));
+        assertThat(state.snapshot().paneConversations().byPane()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("끝난 프로세스의 기록 파일만 남았으면(살아 있지 않음) 이어 연다")
+    void staleProcessRecordResumes() {
+        // given
+        source.processes(UBUNTU, List.of(new ConversationProcess(ID, 77, "900")));
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when
+        stream.emit(osc7(FOLDER) + "$ ");
+        io.runAll();
+
+        // then
+        assertThat(written(stream)).containsExactly(RESUME);
+    }
+
+    @Test
+    @DisplayName("확인은 달 때 I/O 실행기에서 미리 한다 — 쓸 때는 다시 훑지 않고 그 결과만 쓴다")
+    void checksAheadOfWriting() {
+        // given: 달자마자 미리 확인이 돈다
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        io.runAll();
+        assertThat(source.recordChecks()).containsExactly(ID);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when: 그 뒤에 기록이 지워져도 쓸 때는 다시 보지 않는다
+        source.missing(ID);
+        stream.emit(osc7(FOLDER) + "$ ");
+        io.runAll();
+
+        // then
+        assertThat(written(stream)).containsExactly(RESUME);
+        assertThat(source.recordChecks()).containsExactly(ID);
+    }
+
+    @Test
+    @DisplayName("미리 확인이 예외를 던지면 이어서 해 본다 — claude 가 알린다")
+    void failedCheckStillResumes() {
+        // given
+        source.recordFailure(new IllegalStateException("공급자 버그"));
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when
+        stream.emit(osc7(FOLDER) + "$ ");
+        io.runAll();
+
+        // then
+        assertThat(written(stream)).containsExactly(RESUME);
+        assertThat(notices(P1)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("셸이 제때 경로를 알리지 않으면(TIMED_OUT — 재부팅 직후 WSL) 알리되 대화를 기다림으로 남겨 다음 시작 때 다시 이어 연다")
+    void timedOutKeepsConversation() {
+        // given
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when
+        scheduler.advance(StartupCommands.FIRST_REPORT_TIMEOUT);
+        io.runAll();
+
+        // then
+        assertThat(stream.written()).isEmpty();
+        assertThat(notices(P1)).containsExactly(skipped(Reason.TIMED_OUT));
+        assertThat(state.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, C1));
+        assertThat(state.snapshot().paneConversations().waiting(P1)).isTrue();
+    }
+
+    @Test
+    @DisplayName("셸이 첫 프롬프트 전에 끝나면(SHELL_EXITED) 알리되 대화를 기다림으로 남긴다")
+    void shellExitedKeepsConversation() {
+        // given
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        ScriptedTerminalStream stream = start(P1);
+
+        // when
+        stream.exit(1);
+        io.runAll();
+
+        // then
+        assertThat(stream.written()).isEmpty();
+        assertThat(notices(P1)).containsExactly(skipped(Reason.SHELL_EXITED));
+        assertThat(state.snapshot().paneConversations().waiting(P1)).isTrue();
     }
 }

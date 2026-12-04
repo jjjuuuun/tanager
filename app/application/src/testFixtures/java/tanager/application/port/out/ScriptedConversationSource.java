@@ -30,6 +30,7 @@ public final class ScriptedConversationSource implements ConversationSource {
     private Optional<RuntimeException> processesFailure = Optional.empty();
     private final Set<ConversationId> missing = new HashSet<>();
     private final List<ConversationId> recordChecks = new ArrayList<>();
+    private Optional<RuntimeException> recordFailure = Optional.empty();
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -108,10 +109,19 @@ public final class ScriptedConversationSource implements ConversationSource {
         return this;
     }
 
+    /** {@link #hasRecord} 가 이 예외를 던진다(공급자 버그 흉내, #386). */
+    public synchronized ScriptedConversationSource recordFailure(RuntimeException failure) {
+        this.recordFailure = Optional.of(Objects.requireNonNull(failure, "failure"));
+        return this;
+    }
+
     @Override
     public synchronized boolean hasRecord(ConversationQuery query, ConversationId id) {
         recordChecks.add(Objects.requireNonNull(id, "id"));
         Objects.requireNonNull(query, "query");
+        if (recordFailure.isPresent()) {
+            throw recordFailure.get();
+        }
         return !missing.contains(id);
     }
 
