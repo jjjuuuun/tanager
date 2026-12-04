@@ -37,6 +37,16 @@ class ConversationIdTest {
         assertThat(ConversationId.parse(raw)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"-", "--help", "-c", "--dangerously-skip-permissions"})
+    @DisplayName("- 로 시작하면 거절한다 — claude --resume <id> 에 옵션으로 들어가지 않게(#386)")
+    void rejectsLeadingDash(String raw) {
+        // given / when / then
+        assertThatThrownBy(() -> new ConversationId(raw)).isInstanceOf(IllegalArgumentException.class);
+        assertThat(ConversationId.parse(raw)).isEmpty();
+        assertThat(ConversationId.parse("_" + raw)).isPresent();
+    }
+
     @Test
     @DisplayName("129자는 거절한다")
     void rejectsTooLong() {
