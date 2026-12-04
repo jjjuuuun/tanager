@@ -6,7 +6,9 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.AppEvent;
@@ -19,10 +21,14 @@ import tanager.application.state.AppState;
 import tanager.application.state.HistoryLoaded;
 import tanager.application.state.HistoryStore;
 import tanager.application.state.ManualExecutor;
+import tanager.application.state.RunningConversationsChecked;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.Orientation;
@@ -433,5 +439,22 @@ class WorkspaceSaverTest {
         assertThat(rig.repository.saves()).hasSize(2);
         assertThat(rig.notices())
                 .containsExactly(new AppEvent.StoreNotice(new AppEvent.StoreProblem.SaveFailed(error)));
+    }
+
+    @Test
+    @DisplayName("창에서 도는 대화가 바뀌면 1초 뒤 그 창의 대화를 함께 저장한다(#386)")
+    void paneConversationIsSaved() {
+        // given
+        Rig rig = new Rig();
+        ConversationRef talk = new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1"));
+
+        // when
+        rig.actor.submit(new RunningConversationsChecked(Set.of(talk), Set.of(P1), Map.of(P1, talk)));
+        rig.settle();
+        rig.advance(SECOND);
+
+        // then
+        assertThat(rig.repository.saves()).hasSize(1);
+        assertThat(rig.repository.saves().getFirst().conversations()).isEqualTo(Map.of(P1, talk));
     }
 }

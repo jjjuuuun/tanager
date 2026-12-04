@@ -201,7 +201,9 @@ final class ConfigSections {
                         providers(s.get("providers")).orElse(defaults.providers()),
                         bool(s.get("importClaudeProjects"), "toolkit.importClaudeProjects")
                                 .orElse(defaults.importClaudeProjects()),
-                        paths(s.get("paths"))))
+                        paths(s.get("paths")),
+                        bool(s.get("resumeOnRestore"), "toolkit.resumeOnRestore")
+                                .orElse(defaults.resumeOnRestore())))
                 .orElse(defaults);
     }
 

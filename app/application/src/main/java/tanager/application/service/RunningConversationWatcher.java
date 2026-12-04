@@ -3,9 +3,11 @@ package tanager.application.service;
 import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -19,7 +21,6 @@ import tanager.application.port.out.ConversationQuery;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.Scheduler;
-import tanager.application.port.out.ShellHome;
 import tanager.application.state.AppState;
 import tanager.application.state.RunningConversationsChecked;
 import tanager.application.state.StateActor;
@@ -28,7 +29,10 @@ import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.SessionLeaf;
 import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.session.LiveSession;
 import tanager.domain.session.LiveSessions;
+import tanager.domain.session.SessionState;
+import tanager.domain.shared.PaneId;
 
 /**
  * 가져온 대화 중 지금 이 앱의 창에서 실행 중인 것을 찾아 상태에 알린다(#322 — 사이드바 대화 줄의 초록 점).
@@ -38,7 +42,10 @@ import tanager.domain.session.LiveSessions;
  *       VM 을 깨우지 않고 홈도 새로 묻지 않는다(대화를 읽을 때 기억한 값을 쓴다 — {@code wsl.exe} 를 더 부르지 않는다, NFR-10).
  *   <li>어떻게: 도구가 적어 둔 프로세스({@link ConversationSource#processes})를 하나씩 {@link AppProcesses#runsInPane} 로 확인한다. 도구가
  *       적은 상태 글자(busy · idle)는 믿지 않는다 — 프로세스가 끝난 뒤에도 남는다.
- *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다.
+ *   <li>어느 창: 프로세스가 어느 창의 셸에서 시작됐는지 {@link AppProcesses#paneOf} 로 보고 창별 대화({@code PaneConversations})를 갱신한다
+ *       (#386 — 다시 켤 때 그 창에서 이어 연다). 판정하는 창은 그 환경에서 셸이 실행 중인 창이다.
+ *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다. 앱을 끝낼 때는
+ *       {@link #stop()} 으로 멈춘다 — 셸이 끝나는 중의 확인이 창별 대화를 지우지 않게.
  * </ul>
  *
  * <p>예약 · 진행 중은 {@link #monitor} 로 지킨다. 출력 포트 일정을 조율하는 가변 상태라 규칙 8 의 예외로 application 에 둔다(ADR-0013 과 같은
@@ -63,6 +70,7 @@ public final class RunningConversationWatcher {
     private boolean checking;
     private boolean again;
     private Set<ShellEnvironment> lastOpen = Set.of();
+    private boolean stopped;
 
     /**
      * 만들면서 {@code state} 의 이벤트를 구독한다.
@@ -104,8 +112,30 @@ public final class RunningConversationWatcher {
         }
     }
 
+    /**
+     * 더는 확인하지 않는다(앱 종료, #386). 예약을 거두고, 진행 중인 확인의 결과는 버린다. 셸을 끝내기 전에 불러야 끝나는 셸의 대화를 "끝남"으로 보지 않는다.
+     */
+    public void stop() {
+        synchronized (monitor) {
+            stopped = true;
+            again = false;
+            timer.ifPresent(Cancellable::cancel);
+            timer = Optional.empty();
+        }
+    }
+
+    /** {@link #stop} 을 불렀는가. */
+    public boolean isStopped() {
+        synchronized (monitor) {
+            return stopped;
+        }
+    }
+
     private void request() {
         synchronized (monitor) {
+            if (stopped) {
+                return;
+            }
             if (checking) {
                 again = true;
                 return;
@@ -124,12 +154,13 @@ public final class RunningConversationWatcher {
             AppState current = state.snapshot();
             List<Target> targets = targets(current);
             watching = !targets.isEmpty();
-            Set<ConversationRef> running = new HashSet<>();
+            Found found = new Found();
             for (Target target : targets) {
-                running.addAll(running(target));
+                look(target, shells(current.sessions(), target.env()), found);
             }
-            if (!running.equals(current.running())) {
-                state.submit(new RunningConversationsChecked(running));
+            boolean changed = !found.running.equals(current.running()) || !found.judged.isEmpty();
+            if (changed && !stopped()) {
+                state.submit(new RunningConversationsChecked(found.running, found.judged, found.seen));
             }
         } catch (RuntimeException e) {
             // 공급자 · 플랫폼 구현의 버그 — 이번 확인만 버리고 다음 주기에 다시 해 본다
@@ -139,13 +170,19 @@ public final class RunningConversationWatcher {
         }
     }
 
+    private boolean stopped() {
+        synchronized (monitor) {
+            return stopped;
+        }
+    }
+
     private void finished(boolean watching) {
         boolean repeat;
         synchronized (monitor) {
-            repeat = again;
+            repeat = again && !stopped;
             again = false;
             checking = repeat;
-            if (!repeat && watching) {
+            if (!repeat && watching && !stopped) {
                 timer = Optional.of(scheduler.schedule(INTERVAL, this::request));
             }
         }
@@ -184,25 +221,45 @@ public final class RunningConversationWatcher {
         return open;
     }
 
-    private Set<ConversationRef> running(Target target) {
-        ShellEnvironment env = target.env();
-        ConversationSource source = target.source();
-        Optional<ShellHome> home = hostFiles.home(env, source.variables()).value();
-        if (home.isEmpty()) {
-            return Set.of();
-        }
-        ConversationQuery query = new ConversationQuery(
-                env,
-                home.get().home(),
-                home.get().variables(),
-                target.config().toolkit().pathsFor(source.source(), env),
-                hostFiles::hostPath);
-        Set<ConversationRef> running = new HashSet<>();
-        for (ConversationProcess process : source.processes(query)) {
-            if (processes.runsInPane(env, process.pid(), process.started())) {
-                running.add(new ConversationRef(source.source(), process.id()));
+    /** 확인 한 번에 찾은 것. 확인 스레드 안에서만 쓴다. */
+    private static final class Found {
+        final Set<ConversationRef> running = new HashSet<>();
+        final Set<PaneId> judged = new HashSet<>();
+        final Map<PaneId, ConversationRef> seen = new HashMap<>();
+    }
+
+    // 그 환경에서 셸이 실행 중인 창 → 셸 pid
+    private static Map<PaneId, Long> shells(LiveSessions sessions, ShellEnvironment env) {
+        Map<PaneId, Long> shells = new HashMap<>();
+        for (LiveSession live : sessions.byPane().values()) {
+            if (live.session().profile().env().equals(env)
+                    && live.session().state() instanceof SessionState.Running(long pid, var cwd)) {
+                shells.put(live.pane(), pid);
             }
         }
-        return running;
+        return shells;
+    }
+
+    private void look(Target target, Map<PaneId, Long> shells, Found found) {
+        ShellEnvironment env = target.env();
+        ConversationSource source = target.source();
+        Optional<ConversationQuery> query =
+                ConversationQueries.of(hostFiles, source, env, target.config().toolkit());
+        if (query.isEmpty()) {
+            return;
+        }
+        List<ConversationProcess> recorded = source.processes(query.get());
+        // 기록을 읽은 뒤에야 그 환경의 창을 판정한 것이다 — 홈을 모르면 판정하지 않는다
+        found.judged.addAll(shells.keySet());
+        for (ConversationProcess process : recorded) {
+            ConversationRef ref = new ConversationRef(source.source(), process.id());
+            Optional<PaneId> pane = processes.paneOf(env, process.pid(), process.started(), shells);
+            if (pane.isPresent()) {
+                found.running.add(ref);
+                found.seen.put(pane.get(), ref);
+            } else if (processes.runsInPane(env, process.pid(), process.started())) {
+                found.running.add(ref);
+            }
+        }
     }
 }

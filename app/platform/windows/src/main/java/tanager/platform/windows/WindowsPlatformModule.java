@@ -29,6 +29,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.PaneId;
 
 /** Windows 계열(10 · 11). WSL · PowerShell 5.1 · cmd · Git Bash 는 이 모듈이 맡는다(M2~). */
 public final class WindowsPlatformModule implements PlatformModule {
@@ -160,6 +161,16 @@ public final class WindowsPlatformModule implements PlatformModule {
     public LaunchCommand launchCommand(ShellProfile profile, WorkingDir dir, Integration integration) {
         Objects.requireNonNull(integration, "integration");
         return WindowsLaunchCommands.of(profile, dir, userProfile, wslenv, prompt, integration);
+    }
+
+    /** WSL 셸에는 창 표시를 더한다({@link WindowsLaunchCommands#withPane}, #386). */
+    @Override
+    public LaunchCommand launchCommand(ShellProfile profile, WorkingDir dir, Integration integration, PaneId pane) {
+        Objects.requireNonNull(pane, "pane");
+        return WindowsLaunchCommands.withPane(
+                launchCommand(profile, dir, integration),
+                profile.env(),
+                WindowsAppProcesses.paneToken(ProcessHandle.current().pid(), pane));
     }
 
     @Override

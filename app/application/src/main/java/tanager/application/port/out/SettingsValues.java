@@ -197,6 +197,9 @@ public final class SettingsValues {
         table.put(
                 ConfigPath.of("toolkit", "importClaudeProjects"),
                 c -> new JsonValue.Bool(c.toolkit().importClaudeProjects()));
+        table.put(
+                ConfigPath.of("toolkit", "resumeOnRestore"),
+                c -> new JsonValue.Bool(c.toolkit().resumeOnRestore()));
         return Map.copyOf(table);
     }
 

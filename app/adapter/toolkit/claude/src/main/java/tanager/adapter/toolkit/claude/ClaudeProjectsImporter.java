@@ -148,6 +148,46 @@ public final class ClaudeProjectsImporter implements ConversationSource {
                 query.env(), Optional.of(query.home()), query.variables(), query.paths(), query.host(), Files::exists);
     }
 
+    /**
+     * {@code projects/<아무 폴더>/<id>.jsonl} 이 하나라도 있으면 있다(#386). {@code claude --resume <id>} 는 지금 폴더 · 워크트리를 먼저 보고 없으면
+     * 다른 모든 프로젝트에서 찾으므로(Claude Code CLI 문서, v2.1.223+) 폴더를 가리지 않는다. 위치를 모르거나 읽다 실패하면 true — 이어서 해 보고 claude
+     * 가 알리게 한다. projects 폴더 자체가 없으면 false.
+     */
+    @Override
+    public boolean hasRecord(ConversationQuery query, ConversationId id) {
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(id, "id");
+        Optional<Location> projects = locationsOf(query).projectsDir();
+        if (projects.isEmpty()) {
+            return true;
+        }
+        return hasTranscript(projects.get().host(), id.value() + EXTENSION);
+    }
+
+    // ID 는 [A-Za-z0-9_-] 라 파일 이름으로 써도 폴더를 벗어나지 않는다
+    private static boolean hasTranscript(Path projects, String name) {
+        try {
+            if (Files.notExists(projects)) {
+                return false;
+            }
+            // 폴더인지 따로 묻지 않는다 — \\wsl.localhost 위에서는 항목마다 왕복이다. 파일이면 그 아래 이름이 없을 뿐이다
+            try (DirectoryStream<Path> folders = Files.newDirectoryStream(projects)) {
+                for (Path folder : folders) {
+                    if (Files.isRegularFile(folder.resolve(name))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        } catch (IOException | RuntimeException e) {
+            LOG.log(
+                    Level.WARNING,
+                    "이어 열 대화 기록을 찾지 못했다(이어서 해 본다): {0}",
+                    e.getClass().getSimpleName());
+            return true;
+        }
+    }
+
     @Override
     public ShellLine resume(ConversationId id) {
         return new ShellLine("claude --resume " + id.value());

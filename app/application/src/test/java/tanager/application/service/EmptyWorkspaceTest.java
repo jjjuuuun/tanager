@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,9 +19,12 @@ import tanager.application.port.out.OpenPlacement;
 import tanager.application.state.AppState;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.PathTranslator;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.history.WslMount;
@@ -154,6 +158,34 @@ class EmptyWorkspaceTest {
                 .containsExactly(
                         new AppEvent.LastPaneClosed(),
                         new AppEvent.SessionsChanged(current().sessions()));
+    }
+
+    @Test
+    @DisplayName("claude 가 돌던 마지막 창을 닫으면 그 창의 대화를 지운다 — 다음 시작 때 이어 열지 않는다(#386)")
+    void closingLastPaneDropsItsConversation() {
+        // given: p1 에서 대화 c1 이 돌고 있다
+        ConversationRef talk = new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1"));
+        state.submit(current -> new Transition<>(
+                        current.withPaneConversations(
+                                current.paneConversations().observe(Set.of(P1), Map.of(P1, talk))),
+                        List.of(),
+                        true))
+                .toCompletableFuture()
+                .join();
+
+        // when
+        err(panes.close(P1));
+
+        // then
+        assertThat(current().paneConversations().byPane()).isEmpty();
+        assertThat(events).contains(new AppEvent.PaneConversationsChanged(Map.of()));
+        assertThat(WorkspaceSnapshot.capture(
+                                current().workspace(),
+                                current().sessions(),
+                                current().window(),
+                                current().paneConversations().byPane())
+                        .conversations())
+                .isEmpty();
     }
 
     @Test

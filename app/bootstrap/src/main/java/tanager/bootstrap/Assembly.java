@@ -43,6 +43,7 @@ import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
+import tanager.application.port.out.HistoryLoadNotice;
 import tanager.application.port.out.HistoryStoreError;
 import tanager.application.port.out.Integration;
 import tanager.application.port.out.LoadedHistory;
@@ -55,6 +56,7 @@ import tanager.application.port.out.SettingsContributor;
 import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolDataSource;
+import tanager.application.port.out.ToolkitConfig;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
 import tanager.application.port.out.UsageSource;
@@ -63,6 +65,7 @@ import tanager.application.service.AppearanceWatcher;
 import tanager.application.service.ArtifactQueryService;
 import tanager.application.service.ColorSchemeLibrary;
 import tanager.application.service.ConversationImporter;
+import tanager.application.service.ConversationRestorer;
 import tanager.application.service.ConversationResumer;
 import tanager.application.service.CoreSettings;
 import tanager.application.service.DefaultProfileMemory;
@@ -137,6 +140,7 @@ final class Assembly {
     private final ToolDataQueryService toolData;
     private final ConversationImporter conversations;
     private final ConversationResumer resumer;
+    private final RunningConversationWatcher runningConversations;
     private final SettingsRegistry settingsRegistry;
     private final ColorSchemesUseCase colorSchemes;
     private final ShellExecutablesUseCase executables;
@@ -165,6 +169,7 @@ final class Assembly {
             ToolDataQueryService toolData,
             ConversationImporter conversations,
             ConversationResumer resumer,
+            RunningConversationWatcher runningConversations,
             SettingsRegistry settingsRegistry,
             ColorSchemesUseCase colorSchemes,
             ShellExecutablesUseCase executables) {
@@ -190,6 +195,7 @@ final class Assembly {
         this.toolData = toolData;
         this.conversations = conversations;
         this.resumer = resumer;
+        this.runningConversations = runningConversations;
         this.settingsRegistry = settingsRegistry;
         this.colorSchemes = colorSchemes;
         this.executables = executables;
@@ -271,7 +277,7 @@ final class Assembly {
                 task -> Thread.ofVirtual().name("tanager-conversations").start(task),
                 InstantSource.system());
         // 사이드바의 실행 중인 대화 표시(#322). 세션이 있는 동안 5초마다 가상 스레드에서 작은 파일만 읽는다 — wsl.exe 를 부르지 않는다
-        new RunningConversationWatcher(
+        RunningConversationWatcher runningConversations = new RunningConversationWatcher(
                 state,
                 conversationSources,
                 platform.hostFiles(),
@@ -293,6 +299,21 @@ final class Assembly {
                 scheduler,
                 task -> Thread.ofVirtual().name("tanager-startup-command").start(task),
                 state);
+        // 다시 켜면 창에서 돌던 대화를 그 창에서 이어 연다(#386). 시작 명령은 창의 첫 셸에만 달리므로 UI 가 셸을 띄우기 전에 단다.
+        // 다른 인스턴스가 저장소를 쥐고 있으면 그 인스턴스가 같은 대화를 이미 이어 열었으므로 달지 않는다
+        if (!stored.lockedElsewhere()) {
+            new ConversationRestorer(
+                            state,
+                            conversationSources,
+                            platform.hostFiles(),
+                            platform.processes(),
+                            startupCommands,
+                            scheduler,
+                            task -> Thread.ofVirtual()
+                                    .name("tanager-resume-check")
+                                    .start(task))
+                    .resume(stored.snapshot(), startToolkit(config));
+        }
         SessionStarter starter = new SessionStarter(
                 catalog,
                 config,
@@ -377,9 +398,15 @@ final class Assembly {
                 toolData,
                 conversations,
                 resumer,
+                runningConversations,
                 collectSettings(platform.shellExecutables().tools()),
                 new ColorSchemeLibrary(new JsonColorSchemeStore(appData.resolve(SCHEMES_DIR))),
                 executables);
+    }
+
+    // 시작 때의 도구함 설정(이어 열기 켬 여부). 읽지 못하면 기본값 — 셸을 띄울 때 같은 파일을 다시 읽고 알린다
+    private static ToolkitConfig startToolkit(JsonConfigRepository config) {
+        return config.load().fold(loaded -> loaded.config().toolkit(), error -> ToolkitConfig.defaults());
     }
 
     /** 사용자 설정 파일(config.json, ADR-0009). 시작 언어(#302)도 조립 전에 여기서 읽는다. */
@@ -574,11 +601,18 @@ final class Assembly {
         state.submit(new WorkspaceLoaded(stored.notices()));
     }
 
+    /** 실행 중 대화 감시가 돌고 있는가(종료 훅이 맨 먼저 멈춘다, #386). */
+    boolean watchingConversations() {
+        return !runningConversations.isStopped();
+    }
+
     /**
-     * 앱을 끝낼 때 한 번 부른다(ADR-0011 · 0012): 설정 감시를 끊고 → 상태 실행기를 닫고 남은 명령을 처리한 뒤 → 미저장 이력 · 작업 공간을 바로 저장(합쳐
+     * 앱을 끝낼 때 한 번 부른다(ADR-0011 · 0012): 실행 중 대화 감시를 멈추고(#386) → 설정 감시를 끊고 → 상태 실행기를 닫고 남은 명령을 처리한 뒤 → 미저장 이력 · 작업 공간을 바로 저장(합쳐
      * 최대 2초) → 저장소를 닫는다(잠금을 푼다). 저장하지 못했으면 저장소를 닫지 않는다. 이 뒤의 명령은 실패한 응답을 받는다.
      */
     void shutdown() {
+        // 셸이 끝나는 중의 확인이 창별 대화를 지우지 않게 맨 먼저 멈춘다(#386) — UI 는 모든 창에 닫기를 보낸 직후 이 훅을 부른다
+        runningConversations.stop();
         watchingSettings.cancel();
         // 리소스 수집 예약을 먼저 버린다 — 종료 중에 wsl.exe 를 띄우지 않게
         monitorScheduler.close();
@@ -630,9 +664,16 @@ final class Assembly {
         }
     }
 
-    /** 시작 때 state.json 에서 읽은 것. 이력 쪽은 상태에 넣을 명령(불러옴 · 실패)이다. */
+    /**
+     * 시작 때 state.json 에서 읽은 것. 이력 쪽은 상태에 넣을 명령(불러옴 · 실패)이다.
+     *
+     * @param lockedElsewhere 다른 인스턴스가 저장소를 쥐고 있어 읽기 전용으로 열었다(#386 — 이어 열지 않는다)
+     */
     private record StoredState(
-            Command<Boolean> history, Optional<WorkspaceSnapshot> snapshot, List<WorkspaceLoadNotice> notices) {}
+            Command<Boolean> history,
+            Optional<WorkspaceSnapshot> snapshot,
+            List<WorkspaceLoadNotice> notices,
+            boolean lockedElsewhere) {}
 
     // 블로킹 I/O 라 가상 스레드에서. 문서는 한 번만 읽는다 — 작업 공간 · 이력 두 부분을 차례로 꺼낸다(ADR-0013 개정 #178)
     private static CompletableFuture<StoredState> readState(JsonStateRepository store, Consumer<StartupPhase> startup) {
@@ -661,9 +702,13 @@ final class Assembly {
             LOG.log(System.Logger.Level.ERROR, "작업 공간 불러오기 실패", e);
         }
         Command<Boolean> history;
+        boolean lockedElsewhere = false;
         try {
             history = switch (store.load()) {
-                case Result.Ok<LoadedHistory, HistoryStoreError>(LoadedHistory result) -> new HistoryLoaded(result);
+                case Result.Ok<LoadedHistory, HistoryStoreError>(LoadedHistory result) -> {
+                    lockedElsewhere = result.notices().contains(new HistoryLoadNotice.LockedByOtherInstance());
+                    yield new HistoryLoaded(result);
+                }
                 case Result.Err<LoadedHistory, HistoryStoreError>(HistoryStoreError error) ->
                     new HistoryLoadFailed(error);
             };
@@ -671,7 +716,7 @@ final class Assembly {
             LOG.log(System.Logger.Level.ERROR, "이력 불러오기 실패", e);
             history = new HistoryLoadFailed(new HistoryStoreError.Io(e.toString()));
         }
-        return new StoredState(history, snapshot, notices);
+        return new StoredState(history, snapshot, notices, lockedElsewhere);
     }
 
     private static boolean rejected(Throwable failure) {

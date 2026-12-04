@@ -5,7 +5,8 @@ import java.util.Optional;
 
 /**
  * AI 도구의 대화 하나를 가리키는 ID. 명령줄({@code claude --resume <id>})에 그대로 들어가므로 엄격하다 — 따옴표 · 공백 · 경로 구분자가 끼면
- * 셸 명령으로 주입된다. 불변식: {@code [A-Za-z0-9_-]{1,128}}.
+ * 셸 명령으로 주입된다. {@code -} 로 시작하면 명령의 옵션이 되므로 첫 글자는 {@code -} 가 아니다(#386). 불변식:
+ * {@code [A-Za-z0-9_][A-Za-z0-9_-]{0,127}}.
  */
 public record ConversationId(String value) {
 
@@ -15,7 +16,7 @@ public record ConversationId(String value) {
     public ConversationId {
         Objects.requireNonNull(value, "value");
         if (!isValid(value)) {
-            throw new IllegalArgumentException("대화 ID 형식이 틀렸다([A-Za-z0-9_-]{1,128})");
+            throw new IllegalArgumentException("대화 ID 형식이 틀렸다([A-Za-z0-9_][A-Za-z0-9_-]{0,127})");
         }
     }
 
@@ -26,7 +27,7 @@ public record ConversationId(String value) {
     }
 
     private static boolean isValid(String s) {
-        if (s.isEmpty() || s.length() > MAX_LENGTH) {
+        if (s.isEmpty() || s.length() > MAX_LENGTH || s.charAt(0) == '-') {
             return false;
         }
         for (int i = 0; i < s.length(); i++) {

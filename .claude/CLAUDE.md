@@ -49,7 +49,7 @@ git config core.autocrlf false        # 줄바꿈은 .gitattributes 가 결정
 `LayoutNode`(sealed: `Split(orientation, ratio, first, second)` | `Leaf(paneId)`)는 불변이며 split/close/resize/swap 은 새 트리를 반환하는 순수 함수다. 포커스 이동은 `LayoutGeometry.rects(tree, bounds)` 로 사각형을 계산해 방향 기준 가장 가까운 창을 고른다. 마우스 조작도 판정(경계선 위치 `dividers`, 놓을 곳 `dropZone`, 드래그 비율 `ratioAt`)은 `LayoutGeometry` 순수 함수가 하고, 키보드와 같은 유스케이스를 부른다. UI 는 트리를 그리고 미리보기만 하며 상태를 갖지 않는다. 드래그 중에는 셸 크기를 바꾸지 않고 놓을 때 한 번만 바꾼다.
 
 **복원**
-`state.json`(스키마 버전 포함)에 이력 + 탭/레이아웃 + 창(pane)별 프로파일·마지막 cwd + 창 위치를 저장한다. 시작 시 레이아웃을 그대로 만들고 각 창을 마지막 cwd 에서 새 셸로 띄운다(프로세스 자체는 복원하지 않는다). 경로가 사라졌으면 홈에서 띄우고 알림.
+`state.json`(스키마 버전 포함)에 이력 + 탭/레이아웃 + 창(pane)별 프로파일·마지막 cwd + 창 위치를 저장한다. 시작 시 레이아웃을 그대로 만들고 각 창을 마지막 cwd 에서 새 셸로 띄운다(프로세스 자체는 복원하지 않는다). 경로가 사라졌으면 홈에서 띄우고 알림. 예외로 닫을 때 창에서 돌던 Claude 대화(창 명세의 `conversation`, schemaVersion 3)는 그 셸에 `claude --resume <id>` 를 입력해 이어 연다 — `RunningConversationWatcher` 가 `AppProcesses.paneOf` 로 창을 알아내 `PaneConversations` 에 모으고, 시작 때 `ConversationRestorer` 가 `StartupCommands` 로 단다(#386, 설정 `toolkit.resumeOnRestore`).
 
 **도구함(toolkit)**
 사이드바에서 폴더·세션을 선택 → `QueryToolkitUseCase(WorkspacePath)` → `ServiceLoader` 로 찾은 `ToolkitProvider` 들(application `port.out` 의 SPI, ADR-0019 — 지금은 `app/adapter/toolkit/claude` 하나)이 그 경로의 프로젝트 범위(경로와 상위 디렉터리의 `.claude/`, `CLAUDE.md`, `.mcp.json`)와 해당 **환경의 홈**(WSL 세션이면 `\\wsl.localhost\<배포판>\home\<user>\.claude`, Windows 면 `%USERPROFILE%\.claude`)의 사용자 범위를 읽어 `ToolkitItem` 목록을 돌려준다. 읽기 전용이며 비밀값은 마스킹. 앱이 읽을 경로와 환경의 홈은 `PlatformModule.hostFiles()`(`hostPath` · `home`, #205)가 준다(`paths()` 는 셸 cwd 변환). Claude 대화 기록은 별도 SPI `ConversationSource`(ADR-0020)가 읽는다.

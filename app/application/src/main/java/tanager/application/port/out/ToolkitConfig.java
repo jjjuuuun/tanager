@@ -16,14 +16,23 @@ import tanager.domain.toolkit.ProviderId;
  * @param providers 도구함에 쓸 공급자 id(파일 순서)
  * @param importClaudeProjects Claude Code 작업 이력 · 대화 목록을 가져오는가(FR-TK-09)
  * @param paths 공급자별 위치 지정({@code toolkit.paths}, #251). 없는 공급자는 기본 위치를 쓴다
+ * @param resumeOnRestore 앱을 다시 켜면 창에서 돌던 대화를 이어 여는가({@code toolkit.resumeOnRestore}, #386)
  */
 public record ToolkitConfig(
-        List<String> providers, boolean importClaudeProjects, Map<ProviderId, ProviderPaths> paths) {
+        List<String> providers,
+        boolean importClaudeProjects,
+        Map<ProviderId, ProviderPaths> paths,
+        boolean resumeOnRestore) {
     private static final ToolkitConfig DEFAULTS = new ToolkitConfig(List.of(), true);
 
-    /** 위치 지정이 없는 설정. */
+    /** 위치 지정이 없고 이어 열기가 켜진 설정. */
     public ToolkitConfig(List<String> providers, boolean importClaudeProjects) {
         this(providers, importClaudeProjects, Map.of());
+    }
+
+    /** 이어 열기가 켜진 설정. */
+    public ToolkitConfig(List<String> providers, boolean importClaudeProjects, Map<ProviderId, ProviderPaths> paths) {
+        this(providers, importClaudeProjects, paths, true);
     }
 
     public ToolkitConfig {
@@ -44,6 +53,14 @@ public record ToolkitConfig(
         return chosen && (importClaudeProjects || !source.equals(VisitSource.CLAUDE_CODE));
     }
 
+    /**
+     * 다시 켤 때 그 출처의 대화를 이어 여는가(#386). 그 출처의 대화를 가져와야 하고({@link #importsConversations}) — 실행 중 대화를 같은 기록으로
+     * 찾는다 — {@code resumeOnRestore} 가 켜져 있어야 한다.
+     */
+    public boolean resumesConversations(VisitSource source) {
+        return resumeOnRestore && importsConversations(source);
+    }
+
     /** 그 공급자가 그 환경에서 쓸 위치 지정(환경별이 이긴다). 없으면 빈 맵 — 공급자의 기본 위치다. */
     public Map<String, PathSetting> pathsFor(ProviderId provider, ShellEnvironment env) {
         return paths.getOrDefault(Objects.requireNonNull(provider, "provider"), ProviderPaths.none())
@@ -61,7 +78,7 @@ public record ToolkitConfig(
         return Map.of();
     }
 
-    /** SDD §9.3 의 기본값: 등록된 공급자 모두, 대화 가져오기 켬, 위치 지정 없음. */
+    /** SDD §9.3 의 기본값: 등록된 공급자 모두, 대화 가져오기 켬, 위치 지정 없음, 이어 열기 켬. */
     public static ToolkitConfig defaults() {
         return DEFAULTS;
     }

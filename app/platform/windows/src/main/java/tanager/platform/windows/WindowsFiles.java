@@ -19,4 +19,7 @@ interface WindowsFiles {
      * 못하면 false. 비밀값이 있을 수 있는 파일용이다 — 내용을 문자열로 만들지 않고 읽은 버퍼를 지우며 로그를 남기지 않는다({@link EntryScan}).
      */
     boolean hasEntry(String windowsPath, String prefix);
+
+    /** {@link #hasEntry} 와 같되 항목이 정확히 {@code entry} 여야 한다({@link EntryScan#hasWholeEntry}, #386). */
+    boolean hasWholeEntry(String windowsPath, String entry);
 }

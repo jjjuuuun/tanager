@@ -53,6 +53,15 @@ final class NioWindowsFiles implements WindowsFiles {
 
     // 다이렉트 버퍼: 힙 버퍼로 읽으면 JDK 가 지우지 않는 임시 다이렉트 버퍼를 거친다
     @Override
+    public boolean hasWholeEntry(String windowsPath, String entry) {
+        try (FileChannel in = FileChannel.open(Path.of(windowsPath), StandardOpenOption.READ)) {
+            return EntryScan.hasWholeEntry(in, entry, ByteBuffer.allocateDirect(ENTRY_BUFFER), MAX_ENTRY_BYTES);
+        } catch (IOException | InvalidPathException | SecurityException e) {
+            return false;
+        }
+    }
+
+    @Override
     public boolean hasEntry(String windowsPath, String prefix) {
         try (FileChannel in = FileChannel.open(Path.of(windowsPath), StandardOpenOption.READ)) {
             return EntryScan.hasEntry(in, prefix, ByteBuffer.allocateDirect(ENTRY_BUFFER), MAX_ENTRY_BYTES);

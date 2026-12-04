@@ -43,6 +43,14 @@ public interface ConversationSource {
         return List.of();
     }
 
+    /**
+     * 그 대화의 기록이 아직 있어 이어서 할 수 있는가(#386 — 복원 때 이어 열기 전에 본다). 블로킹이고 예외를 던지지 않는다. 확인할 수 없으면(읽기 오류 ·
+     * 위치를 모름) true — 이어서 해 보고 도구가 알리게 한다. 기본은 true.
+     */
+    default boolean hasRecord(ConversationQuery query, ConversationId id) {
+        return true;
+    }
+
     /** 그 대화를 이어서 하는 명령(예: {@code claude --resume <id>}). Enter 는 넣지 않는다. */
     ShellLine resume(ConversationId id);
 

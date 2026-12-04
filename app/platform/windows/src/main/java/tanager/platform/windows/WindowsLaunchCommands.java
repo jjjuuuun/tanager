@@ -1,6 +1,7 @@
 package tanager.platform.windows;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -227,9 +228,36 @@ final class WindowsLaunchCommands {
     }
 
     private static boolean isRcEntry(String entry) {
+        return isEntryOf(entry, RC_VARIABLE);
+    }
+
+    private static boolean isEntryOf(String entry, String variable) {
         int flags = entry.indexOf('/');
         String name = flags < 0 ? entry : entry.substring(0, flags);
-        return name.equalsIgnoreCase(RC_VARIABLE);
+        return name.equalsIgnoreCase(variable);
+    }
+
+    /**
+     * WSL 셸 명령에 창 표시 {@code TANAGER_PANE=<token>} 을 더한다(#386) — 리눅스 쪽 프로세스가 어느 창의 것인지 {@code /proc/<pid>/environ} 로
+     * 알게. 셸 통합이 있어 {@code WSLENV} 를 넘기는 명령에만 더하고, {@code WSLENV} 맨 뒤에 {@code TANAGER_PANE/u}(Windows → WSL 만)를
+     * 하나만 둔다(물려받은 같은 이름 항목은 지운다). 그 밖의 명령은 그대로다.
+     */
+    static LaunchCommand withPane(LaunchCommand command, ShellEnvironment env, String token) {
+        String wslenv = command.environment().get(WSLENV);
+        if (!(env instanceof ShellEnvironment.Wsl) || wslenv == null) {
+            return command;
+        }
+        List<String> entries = new ArrayList<>();
+        for (String entry : wslenv.split(WSLENV_SEPARATOR, -1)) {
+            if (!entry.isEmpty() && !isEntryOf(entry, WindowsAppProcesses.PANE_VARIABLE)) {
+                entries.add(entry);
+            }
+        }
+        entries.add(WindowsAppProcesses.PANE_VARIABLE + "/u");
+        Map<String, String> environment = new HashMap<>(command.environment());
+        environment.put(WSLENV, String.join(WSLENV_SEPARATOR, entries));
+        environment.put(WindowsAppProcesses.PANE_VARIABLE, token);
+        return new LaunchCommand(command.argv(), command.workingDirectory(), environment, command.envNames());
     }
 
     private static String pathOr(WorkingDir dir, String home) {

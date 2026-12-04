@@ -122,6 +122,7 @@ class SettingsValuesTest {
     void toolkit() {
         assertThat(value("toolkit", "providers")).contains(new JsonValue.Array(List.of(text("claude-code"))));
         assertThat(value("toolkit", "importClaudeProjects")).contains(new JsonValue.Bool(false));
+        assertThat(value("toolkit", "resumeOnRestore")).contains(new JsonValue.Bool(true));
         assertThat(value("toolkit", "paths", "claude-code", "userDir")).contains(text("D:\\cfg"));
         assertThat(value("toolkit", "paths", "claude-code", "extraProjectDirs"))
                 .contains(new JsonValue.Array(List.of(text("/a"), text("/b"))));

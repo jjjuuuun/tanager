@@ -489,6 +489,22 @@ class JsonConfigSectionsTest {
     }
 
     @Test
+    @DisplayName("toolkit.resumeOnRestore 를 읽고, 없으면 켬 · true · false 가 아니면 켬이고 형식 경고를 낸다(#386)")
+    void resumeOnRestore() throws IOException {
+        // when
+        LoadedConfig off = load("{ \"toolkit\": { \"resumeOnRestore\": false } }");
+        LoadedConfig absent = load("{ \"toolkit\": { } }");
+        LoadedConfig wrong = load("{ \"toolkit\": { \"resumeOnRestore\": \"no\" } }");
+
+        // then
+        assertThat(off.config().toolkit().resumeOnRestore()).isFalse();
+        assertThat(off.warnings()).isEmpty();
+        assertThat(absent.config().toolkit().resumeOnRestore()).isTrue();
+        assertThat(wrong.config().toolkit().resumeOnRestore()).isTrue();
+        assertThat(wrong.warnings()).containsExactly(ignored("toolkit.resumeOnRestore", IgnoredReason.NOT_BOOLEAN));
+    }
+
+    @Test
     @DisplayName("toolkit 이 객체가 아니면 기본값이고 형식 경고를 낸다")
     void toolkitNotObjectFallsBack() throws IOException {
         // when
