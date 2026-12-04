@@ -204,8 +204,8 @@ final class ConfigSections {
                         paths(s.get("paths")),
                         bool(s.get("resumeOnRestore"), "toolkit.resumeOnRestore")
                                 .orElse(defaults.resumeOnRestore()),
-                        bool(s.get("autoConnectUsage"), "toolkit.autoConnectUsage")
-                                .orElse(defaults.autoConnectUsage())))
+                        // 사용자 파일을 쓰는 스위치라 잘못 적었으면 끈다(#390). 없으면 기본(켬)
+                        autoConnectUsage(s.get("autoConnectUsage"), defaults.autoConnectUsage())))
                 .orElse(defaults);
     }
 
@@ -553,5 +553,9 @@ final class ConfigSections {
 
     private void ignore(String key, IgnoredReason reason) {
         warnings.add(new ConfigWarning.IgnoredValue(key, reason));
+    }
+
+    private boolean autoConnectUsage(JsonNode node, boolean absent) {
+        return node == null ? absent : bool(node, "toolkit.autoConnectUsage").orElse(false);
     }
 }
