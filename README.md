@@ -5,13 +5,13 @@
 **English** | [한국어](README.ko.md)
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.2.1-blue)](https://github.com/jjjuuuun/tanager/releases)
+[![Release](https://img.shields.io/badge/release-v1.2.2-blue)](https://github.com/jjjuuuun/tanager/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1**, **cmd** and **Git Bash** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
 
 > [!NOTE]
-> **Latest release: v1.2.1**, which keeps your Korean/English input state after a screen capture. New in 1.2.0: Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
+> **Latest release: v1.2.2**: Korean input no longer comes back in full-width mode after a screen capture, and the usage card opens with a click and shows reset times as a weekday and time. New in 1.2.0: Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
 
 ## Why Tanager?
 
@@ -95,9 +95,9 @@ All of these only read files and never change your Claude Code settings.
 - **Past conversations**: folders where you used Claude Code show a speech-bubble icon with the number of conversations, and the 20 most recent ones directly under the folder (**Show more** adds 20). Double-click one, or choose **Resume**, to open a new pane in that folder and run `claude --resume <id>`. The folder menu has **claude --continue here**. Only the working directory, the start of the first message and the file time are read, and they are kept in memory only. A green dot marks a conversation that is running in a Tanager pane now; Tanager checks every 5 seconds, using only the conversation ID, process number and start time that Claude Code saves for each process, and whether the process was started from a Tanager pane. In WSL, conversations in a tmux server or an editor started from a Tanager pane get a dot too.
 - **Artifacts** (on the rail): what Claude made in the folder you selected, or in the folder of the focused pane. **Files made and changed** lists the files of each conversation (named as in the folder tree), including those of subagents; files made by running commands are not included. **Temporary files** and **Subagent work folders** show what is left over. Double-click to open, right-click to copy the path. Files that could run when opened, such as `.bat` or `.py`, open their folder instead. Conversations are read only while this view is shown, and only paths are kept, in memory. Select a conversation in the folder tree to see only its files.
 - **Claude data** (on the rail): how much space Claude Code data takes, conversations largest first. **Local** has the **Conversation history**, **Rewind snapshots** and **Session environment** of the folder (or conversation) you selected; **Global** has what cannot be tied to any folder. Sizes only; nothing can be deleted from here, and other folders in `~/.claude` are not counted.
-- **Usage** (icon at the bottom of the rail): the colour shows the higher of your 5-hour and weekly Claude Code usage. Point at it for the percentages, the reset times and how old the values are. To connect it:
-  1. Point at the icon and choose **How to connect…**. For WSL, open a terminal of that distro first.
-  2. If you have no status line script, save the script shown there and add `statusLine` to your Claude Code settings. If you already use one, add the one line shown there.
+- **Usage** (icon at the bottom of the rail): the colour shows the higher of your 5-hour and weekly Claude Code usage. Click it for the percentages, when each resets (such as `resets Thu 18:40`) and how old the values are; click outside the card to close it. ↻ reads the values again. To connect it:
+  1. Click the icon, then the plug icon next to ↻ (**How to connect**). For WSL, open a terminal of that distro first.
+  2. If `settings.json` of that environment already has `statusLine`, add the one line shown there to the script it runs. If not, save the script shown there and add `statusLine` (keep your other settings).
   3. The values appear after Claude Code gives its first answer, and change only while Claude Code is working.
 
   The script saves only the usage values to `tanager-usage.json` in your Claude Code user folder (usually `~/.claude`). If you already save them to another file, set it in **Settings › Claude Code locations › Usage file**. Tanager does not read your sign-in.
@@ -259,7 +259,8 @@ The full rules (in Korean) are in [`.claude/rules/git.md`](.claude/rules/git.md)
 | v0.5.0 | Restore, tabs, settings, themes, resource monitor — with a preview of the toolkit and Claude Code conversations ✅ |
 | v1.0.0 | Toolkit panel and Claude Code conversations, menu bar, settings window, command palette, shell picker, stabilisation ✅ |
 | v1.1.0 | Usability polish — toolkit in the sidebar, resizable sidebar, one-line status bar, empty screen, settings saved with Save / Apply, language setting ✅ |
-| **v1.2.0** | More shells and Claude Code views — Git Bash, shell program files, standard keys for Claude Code, simpler folder tree, Local / Global toolkit, usage icon, Artifacts and Claude data ✅ |
+| v1.2.0 | More shells and Claude Code views — Git Bash, shell program files, standard keys for Claude Code, simpler folder tree, Local / Global toolkit, usage icon, Artifacts and Claude data ✅ |
+| **v1.2.2** | Korean input and usage polish — no full-width input after a screen capture, usage card that opens with a click ✅ |
 | v2.0.0 | macOS (next, planned) |
 
 ## License
