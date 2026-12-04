@@ -146,6 +146,47 @@ class PaneControllerTest {
     }
 
     @Test
+    @DisplayName("끌어 놓은 파일은 이 창의 셸 형식 경로로 바꿔 셸에 넣는다 — Enter 없이(#384)")
+    void pasteFilesTypesPathsForThisShell() {
+        // given
+        startAndConnect();
+        host.filesText = "\"C:\\my docs\\b.txt\"";
+        List<java.nio.file.Path> files = List.of(java.nio.file.Path.of("C:\\my docs\\b.txt"));
+
+        // when
+        onEdt(() -> {
+            controller.pasteFiles(files);
+            return null;
+        });
+        drain();
+
+        // then
+        assertThat(host.filesAsked).containsExactly(new FilesAsked(files, PaneFixtures.CMD));
+        assertThat(sessions.streams.getFirst().written())
+                .extracting(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .containsExactly("\"C:\\my docs\\b.txt\"");
+    }
+
+    @Test
+    @DisplayName("셸이 끝난 창에는 끌어 놓은 파일을 넣지 않는다(#384)")
+    void pasteFilesIgnoredAfterExit() {
+        // given
+        startAndConnect();
+        sessions.streams.getFirst().exit(0);
+        drain();
+
+        // when
+        onEdt(() -> {
+            controller.pasteFiles(List.of(java.nio.file.Path.of("C:\\a.txt")));
+            return null;
+        });
+        drain();
+
+        // then
+        assertThat(sessions.streams.getFirst().written()).isEmpty();
+    }
+
+    @Test
     @DisplayName("사이드바의 재시작은 끝난 창에서 Enter 와 같이 끝난 세션으로 restart 를 부른다(#92)")
     void restartFromSidebarRestartsExitedSession() {
         // given
@@ -1129,6 +1170,8 @@ class PaneControllerTest {
         }
     }
 
+    private record FilesAsked(List<java.nio.file.Path> files, ShellProfile shell) {}
+
     private static final class RecordingHost implements PaneController.Host {
         volatile boolean focused = true;
         final List<Component> menuInvokers = new CopyOnWriteArrayList<>();
@@ -1159,6 +1202,14 @@ class PaneControllerTest {
         }
 
         final List<String> notices = new CopyOnWriteArrayList<>();
+        final List<FilesAsked> filesAsked = new CopyOnWriteArrayList<>();
+        volatile String filesText = "";
+
+        @Override
+        public Optional<String> filesText(List<java.nio.file.Path> files, ShellProfile shell) {
+            filesAsked.add(new FilesAsked(files, shell));
+            return Optional.of(filesText);
+        }
 
         @Override
         public void viewChanged(TabTitle.Auto tabTitle, String status) {}

@@ -1,5 +1,6 @@
 package tanager.ui.terminal;
 
+import com.jediterm.terminal.TerminalCopyPasteHandler;
 import com.jediterm.terminal.TerminalDisplay;
 import com.jediterm.terminal.TerminalStarter;
 import com.jediterm.terminal.TextStyle;
@@ -25,9 +26,12 @@ import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.text.AttributedString;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.JScrollBar;
 import tanager.application.port.out.TerminalSize;
@@ -181,6 +185,22 @@ public final class TanagerTermWidget extends JediTermWidget {
                 .map(size -> TerminalSizes.of(size.getColumns(), size.getRows()));
     }
 
+    /**
+     * 붙여넣기에서 클립보드에 글자가 없고 파일 목록이 있으면 넣을 글자(#384). 창이 셸을 띄울 때 그 셸 형식으로 바꾸는 함수를 단다. EDT 에서 부른다.
+     */
+    public void pasteFilesAs(Function<List<Path>, Optional<String>> format) {
+        ((BundledBoldPanel) getTerminalPanel()).paste.filesAs(format);
+    }
+
+    /**
+     * {@code text} 를 붙여넣기로 보낼 글자(#384 — 끌어 놓은 경로). 안쪽 프로그램이 bracketed paste 를 켰으면 JediTerm 의 붙여넣기처럼 시작 ·
+     * 끝 표시로 감싼다 — 그래야 Claude Code 같은 프로그램이 친 글자가 아니라 붙여넣은 글자로 받는다.
+     */
+    public String pasted(String text) {
+        Objects.requireNonNull(text, "text");
+        return ((BundledBoldPanel) getTerminalPanel()).bracketedPaste ? "\u001b[200~" + text + "\u001b[201~" : text;
+    }
+
     /** JediTerm 의 찾기 결과 표시용 스크롤바 대신 테마(FlatLaf)가 그리는 기본 스크롤바. */
     @Override
     protected JScrollBar createScrollBar() {
@@ -212,11 +232,29 @@ public final class TanagerTermWidget extends JediTermWidget {
         // 선택하면 복사(EDT 전용). 클립보드는 위젯 생성자가 상위 생성자 뒤에 넣는다
         private Supplier<Clipboard> clipboard;
         private boolean dragSelecting;
+        // 상위 생성자 안(createCopyPasteHandler)에서 넣는다 — 초기값을 두면 상위 생성자 뒤에 덮인다
+        private FilePasteHandler paste;
+        // 안쪽 프로그램이 켠 bracketed paste(에뮬레이터 스레드가 바꾼다). JediTerm 의 값은 private 이다
+        private volatile boolean bracketedPaste;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
             this.settings = settings;
             pickBold();
+        }
+
+        // 상위 생성자 안에서 불린다 — 글자가 없을 때 탐색기에서 복사한 파일을 경로로 붙여넣는다(#384)
+        @Override
+        protected TerminalCopyPasteHandler createCopyPasteHandler() {
+            paste = new FilePasteHandler(Toolkit.getDefaultToolkit()::getSystemClipboard);
+            return paste;
+        }
+
+        // 에뮬레이터 스레드가 부른다
+        @Override
+        public void setBracketedPasteMode(boolean enabled) {
+            super.setBracketedPasteMode(enabled);
+            bracketedPaste = enabled;
         }
 
         /** 바뀐 글꼴 · 줄 높이로 칸 크기를 다시 잰다. 열 · 행이 달라졌으면 JediTerm 이 셸에 resize 를 한 번 보낸다. */

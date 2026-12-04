@@ -16,8 +16,10 @@ import java.awt.dnd.DropTargetDropEvent;
 import java.awt.dnd.DropTargetEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -63,7 +65,7 @@ import tanager.ui.theme.ThemeColors;
  * <p>끌어다 놓기(#151, FR-LAY-12 · 13): 창의 머리줄 손잡이({@link #addDragHandle})를 {@value PaneDrags#THRESHOLD_PX}px 넘게 끌면 점 아래
  * 다른 창의 놓을 곳(상 · 하 · 좌 · 우 · 가운데)을 같은 층에 반투명으로 보이고, 놓으면 {@code Drops.movePane} 을 한 번 부른다. Esc 는 {@link
  * #cancelDrag}. 줌한 동안에는 끌 수 없다. 사이드바 폴더는 Swing 끌어다 놓기로 이 컴포넌트에 오고({@link FolderDrops}) 같은 미리보기를 쓴 뒤
- * {@code Drops.openFolder} 를 부른다.
+ * {@code Drops.openFolder} 를 부른다. 탐색기에서 끈 파일도 같은 길로 와서 점 아래 창 전체를 보인 뒤 {@code Drops.pasteFiles} 를 부른다(#384).
  */
 public final class LayoutView {
     /** 경계선을 잡는 띠 폭(px). 크기 테마 토큰이 없어 상수로 둔다 — 창 사이 간격(6px)과 같아 터미널 글자를 거의 가리지 않으면서 잡기 쉽다. */
@@ -83,14 +85,24 @@ public final class LayoutView {
      *
      * @param movePane 머리줄을 끌어 다른 창의 놓을 곳에 놓았다 — 끈 창과 놓을 곳
      * @param openFolder 사이드바 폴더를 창의 놓을 곳에 놓았다 — 그 경로와 놓을 곳
+     * @param pasteFiles 탐색기에서 파일을 창 위에 놓았다(#384) — 그 창과 파일들(호스트 경로, 받은 순서)
      */
-    public record Drops(BiConsumer<PaneId, DropZone> movePane, BiConsumer<WorkspacePath, DropZone> openFolder) {
+    public record Drops(
+            BiConsumer<PaneId, DropZone> movePane,
+            BiConsumer<WorkspacePath, DropZone> openFolder,
+            BiConsumer<PaneId, List<Path>> pasteFiles) {
         /** 아무것도 하지 않는다(끌어다 놓기를 쓰지 않는 곳 · 테스트). */
         public static final Drops NONE = new Drops((pane, zone) -> {}, (path, zone) -> {});
 
         public Drops {
             Objects.requireNonNull(movePane, "movePane");
             Objects.requireNonNull(openFolder, "openFolder");
+            Objects.requireNonNull(pasteFiles, "pasteFiles");
+        }
+
+        /** 탐색기 파일은 받지 않는다. */
+        public Drops(BiConsumer<PaneId, DropZone> movePane, BiConsumer<WorkspacePath, DropZone> openFolder) {
+            this(movePane, openFolder, (pane, files) -> {});
         }
     }
 
@@ -332,7 +344,29 @@ public final class LayoutView {
 
     /** 사이드바 폴더를 ({@code x}, {@code y}) 위로 끄는 중(창 영역 좌표). 창 위면 놓을 곳을 보이고 true. */
     boolean hoverFolder(int x, int y) {
-        Optional<DropZone> next = PaneDrags.folderZone(tree, zoomed, area(), gap, x, y);
+        return hover(PaneDrags.folderZone(tree, zoomed, area(), gap, x, y));
+    }
+
+    /** 탐색기 파일을 ({@code x}, {@code y}) 위로 끄는 중(#384). 창 위면 경로가 들어갈 그 창 전체를 보이고 true. */
+    boolean hoverFiles(int x, int y) {
+        return hover(filesZone(x, y));
+    }
+
+    /** 탐색기 파일을 ({@code x}, {@code y}) 에 놓았다(#384). 창 위면 {@code Drops.pasteFiles} 를 한 번 부르고 true. */
+    boolean dropFiles(List<Path> files, int x, int y) {
+        List<Path> dropped = List.copyOf(files);
+        Optional<DropZone> zone = filesZone(x, y);
+        endFolderHover();
+        zone.ifPresent(z -> drops.pasteFiles().accept(z.target(), dropped));
+        return zone.isPresent();
+    }
+
+    // 파일은 창을 나누지 않고 점 아래 창에 넣는다 — 가운데(그 창 전체)로 보인다
+    private Optional<DropZone> filesZone(int x, int y) {
+        return PaneDrags.folderZone(tree, zoomed, area(), gap, x, y).map(zone -> new DropZone.Center(zone.target()));
+    }
+
+    private boolean hover(Optional<DropZone> next) {
         if (!next.equals(folderZone)) {
             folderZone = next;
             layer.repaint();

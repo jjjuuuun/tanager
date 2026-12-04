@@ -26,6 +26,7 @@ import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.PasteFilesUseCase;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolDataUseCase;
@@ -100,6 +101,7 @@ public final class SwingUi {
      * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
      * @param toolData Claude 데이터 화면의 조회(FR-TK-13, #330). 화면이 보이는 동안에만 묻는다
+     * @param filePaste 탐색기에서 복사하거나 끌어 놓은 파일을 창의 셸 형식 경로로(FR-SES-05, #384)
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
      * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
@@ -130,6 +132,7 @@ public final class SwingUi {
             WatchUsageUseCase usage,
             QueryArtifactsUseCase artifacts,
             QueryToolDataUseCase toolData,
+            PasteFilesUseCase filePaste,
             ApplyThemeUseCase appearance,
             UiLanguage startLanguage,
             Workspace initial,
@@ -232,6 +235,7 @@ public final class SwingUi {
                     usage,
                     artifacts,
                     toolData,
+                    filePaste,
                     onShutdown,
                     terminal,
                     motion,
