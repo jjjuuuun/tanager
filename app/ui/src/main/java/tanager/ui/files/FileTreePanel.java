@@ -251,7 +251,7 @@ public final class FileTreePanel {
         rebuild();
         boolean waiting = reading && shown.isEmpty();
         placeholder.setText(waiting ? statusText : "");
-        placeholder.setVisible(waiting);
+        placeholder.setVisible(waiting && !statusText.isEmpty());
         status.setText(waiting ? "" : statusText);
         if (reading) {
             spin.start();

@@ -9,6 +9,9 @@ import java.util.Objects;
  * 글자만 보인다. 순수 — 시각은 부르는 쪽이 준다. 글자 · 색은 그리는 쪽이 단계에 맞춰 고른다.
  */
 public final class Loading {
+    /** 이보다 빨리 끝나면 읽는 중 글자를 보이지 않는다 — 깜빡임 방지(도구함의 진행 표시와 같은 150ms, NFR-07). */
+    public static final Duration SHOW_AFTER = Duration.ofMillis(150);
+
     /** 이만큼 지나면 '아직 읽는 중'으로 바꾼다. */
     public static final Duration SLOW_AFTER = Duration.ofSeconds(10);
 

@@ -24,8 +24,8 @@ import tanager.ui.toolkit.ToolkitTarget;
  * 산출물 · Claude 데이터 화면의 조회 흐름(FR-TK-12 · 13, #330 · #353). 대상({@link ScopeTarget})을 따라가되 화면이 <b>보이는 동안에만</b> 읽는다 — 기록이
  * 수 GB 일 수 있다. 다 읽은 대상은 ↻ 로만 다시 읽고, 대상이 바뀌거나 화면이 가려지면 읽기를 멈춘다. EDT 에서만 쓴다.
  *
- * <p>읽는 동안 '불러오는 중…'을, {@link Loading#SLOW_AFTER} 를 넘기면 '아직 읽는 중…'을 보인다(#387). ↻ 로 다시 읽으면 보고를 기다리지 않고
- * 바로 읽는 중으로 그린다.
+ * <p>읽는 동안 '불러오는 중…'을, {@link Loading#SLOW_AFTER} 를 넘기면 '아직 읽는 중…'을 보인다(#387). 새 대상은 {@link
+ * Loading#SHOW_AFTER} 안에 끝나면 글자를 보이지 않는다(깜빡임 방지). ↻ 로 다시 읽으면 줄이 있어 보고를 기다리지 않고 바로 읽는 중으로 그린다.
  *
  * @param <R> 조회 보고
  */
@@ -70,6 +70,8 @@ public final class FileTreeController<R> {
     // 읽기마다 올린다 — 이전 읽기의 '아직 읽는 중' 타이머를 가린다
     private long generation;
     private boolean slow;
+    // 읽는 중 글자를 보여도 되는가 — 새 대상은 SHOW_AFTER 뒤, ↻ 는 바로
+    private boolean announced;
 
     private FileTreeController(Screen<R> screen, FileTreePanel panel, InstantSource clock, ZoneId zone, Delay delay) {
         this.screen = screen;
@@ -144,7 +146,8 @@ public final class FileTreeController<R> {
         asleep = false;
         long asked = ++generation;
         slow = false;
-        if (!read.equals(Optional.of(scope))) {
+        announced = read.equals(Optional.of(scope));
+        if (!announced) {
             // 다른 대상의 줄을 남기지 않는다
             last = Optional.empty();
             panel.show(List.of(), loadingText(), true);
@@ -152,6 +155,7 @@ public final class FileTreeController<R> {
             // ↻ — 지난 줄은 두고 바로 읽는 중으로
             last.ifPresent(report -> render(scope, report, Progress.READING));
         }
+        delay.after(Loading.SHOW_AFTER, () -> announce(asked, scope));
         delay.after(Loading.SLOW_AFTER, () -> slowed(asked, scope));
         head(scope);
         // 다 읽은 보고가 query 안에서 바로 올 수 있다 — running 을 먼저 정하지 않으면 끝난 조회가 도는 것으로 남는다
@@ -189,10 +193,26 @@ public final class FileTreeController<R> {
             return;
         }
         slow = true;
+        redraw(scope);
+    }
+
+    // 아직 그 읽기가 도는 중이면 읽는 중 글자를 보인다
+    private void announce(long asked, ConversationScope scope) {
+        if (asked != generation || running.isEmpty()) {
+            return;
+        }
+        announced = true;
+        redraw(scope);
+    }
+
+    private void redraw(ConversationScope scope) {
         last.ifPresentOrElse(report -> render(scope, report), () -> panel.show(List.of(), loadingText(), true));
     }
 
     private String loadingText() {
+        if (!announced) {
+            return "";
+        }
         return (slow ? Msg.LOADING_SLOW : Msg.LOADING_LIST).text();
     }
 

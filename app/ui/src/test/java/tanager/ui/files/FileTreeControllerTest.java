@@ -263,13 +263,25 @@ class FileTreeControllerTest {
         // when
         controller.signal(new Signal.Selected(A));
 
-        // then
-        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+        // then — 150ms 전에는 깜빡이지 않게 글자가 없다(↻ 는 돈다)
+        assertThat(panel.placeholderText()).isEmpty();
         assertThat(panel.statusText()).isEmpty();
         assertThat(panel.reading()).isTrue();
 
-        // when — 아직 아무것도 찾지 못한 부분 보고
+        // when — 아직 아무것도 찾지 못한 부분 보고가 150ms 안에 온다
         query.listener.accept(new ArtifactReport(A, List.of(), false));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+
+        // when
+        delay.advance(Duration.ofMillis(150));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(panel.statusText()).isEmpty();
+
+        // when
         delay.advance(Duration.ofSeconds(10));
 
         // then
@@ -289,6 +301,25 @@ class FileTreeControllerTest {
         // then
         assertThat(panel.placeholderText()).isEmpty();
         assertThat(panel.statusText()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("150ms 안에 다 읽으면 '불러오는 중…'은 한 번도 보이지 않는다 — 깜빡임 방지(#387)")
+    void fastReadNeverFlashesLoading() {
+        // given
+        controller.shown(true);
+        List<String> seen = new ArrayList<>();
+
+        // when
+        controller.signal(new Signal.Selected(A));
+        seen.add(panel.placeholderText());
+        query.listener.accept(new ArtifactReport(A, List.of(), true));
+        delay.advance(Duration.ofSeconds(30));
+        seen.add(panel.placeholderText());
+
+        // then
+        assertThat(seen).containsOnly("");
+        assertThat(panel.statusText()).isEqualTo("이 폴더에서 Claude 가 만든 것을 찾지 못했다");
     }
 
     @Test
