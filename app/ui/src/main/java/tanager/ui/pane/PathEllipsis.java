@@ -12,13 +12,13 @@ import java.util.List;
  *   <li>루트와 마지막 폴더가 함께 들어가지 않으면 {@code …/마지막}, 그마저 넘치면 마지막 폴더의 끝을 {@code …} 로 자른다.
  * </ul>
  */
-final class PathEllipsis {
-    static final String ELLIPSIS = "…";
+public final class PathEllipsis {
+    public static final String ELLIPSIS = "…";
 
     private PathEllipsis() {}
 
     /** {@code path} 를 {@code width} 코드 포인트 이하로 줄인 글자. */
-    static String fit(String path, int width) {
+    public static String fit(String path, int width) {
         if (width < 1) {
             throw new IllegalArgumentException("폭은 1 이상이어야 한다: " + width);
         }

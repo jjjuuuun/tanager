@@ -2,6 +2,7 @@ package tanager.ui.chrome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Component;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -68,6 +69,22 @@ class ActivityRailTest {
         assertThat(rail.button(SidebarView.FOLDERS).isFocusable()).isFalse();
         assertThat(rail.themeButton().getToolTipText()).isEqualTo("테마");
         assertThat(rail.usageButton().getToolTipText()).isEqualTo("Claude Code 사용률");
+    }
+
+    @Test
+    @DisplayName("레일 아래쪽 묶음은 위에서부터 알림 → 사용률 → 테마다 — 알림 아이콘은 늘 있고 포커스를 받지 않는다(#391)")
+    void bottomGroupOrder() {
+        // given
+        ActivityRail rail = rail();
+        List<Component> children = List.of(rail.component().getComponents());
+
+        // then
+        int notice = children.indexOf(rail.noticeButton());
+        assertThat(notice).isPositive();
+        assertThat(children.indexOf(rail.usageButton())).isEqualTo(notice + 1);
+        assertThat(children.indexOf(rail.themeButton())).isEqualTo(notice + 2);
+        assertThat(children.getLast()).isSameAs(rail.themeButton());
+        assertThat(rail.noticeButton().isFocusable()).isFalse();
     }
 
     @Test
