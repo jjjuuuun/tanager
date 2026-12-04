@@ -15,6 +15,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Loading;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
 
@@ -73,7 +74,7 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
                 return line;
             }
             case SidebarItem.Decoration.ClaudeUse claude -> trailing(claudeUse(claude.conversations()));
-            case SidebarItem.Decoration.Loading loading -> trailing(loadingIcon(loading.look()));
+            case SidebarItem.Decoration.Pending pending -> trailing(loadingIcon(pending.look()));
             case SidebarItem.Decoration.None _ -> {}
         }
         return this;
@@ -84,7 +85,7 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
         return ConversationIcon.claudeUse(conversations, small, getFontMetrics(small));
     }
 
-    private Icon loadingIcon(tanager.ui.motion.Loading.Look look) {
+    private Icon loadingIcon(Loading.Look look) {
         if (look.spins()) {
             return LoadingIcon.spinning(turn.getAsDouble());
         }

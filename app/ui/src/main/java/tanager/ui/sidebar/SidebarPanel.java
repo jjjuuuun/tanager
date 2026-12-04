@@ -63,8 +63,8 @@ import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Delay;
 import tanager.ui.motion.Loading;
+import tanager.ui.motion.Loop;
 import tanager.ui.motion.Motion;
-import tanager.ui.motion.Spin;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
@@ -130,7 +130,7 @@ public final class SidebarPanel {
     private Supplier<Motion> motion = () -> new Motion(Duration.ZERO, false);
     private Delay delay = Delay.NEVER;
     private ConversationReads reads = ConversationReads.NONE;
-    private final Spin spin;
+    private final Loop spin;
     private double turn;
     // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
     private boolean restoring;
@@ -164,16 +164,10 @@ public final class SidebarPanel {
         // 줄 높이를 고정하고 큰 모델로 두어 줄 폭을 늘 지금 트리 폭으로 다시 잰다 — 폭을 바꿔도 말줄임 · 오른쪽 날짜가 따라간다
         tree.setRowHeight(ROW_HEIGHT);
         tree.setLargeModel(true);
-        this.spin = new Spin(() -> motion.get(), new Spin.Face() {
-            @Override
-            public void turn(double fraction) {
-                turn = fraction;
-                tree.repaint();
-            }
-
-            // 애니메이션을 끄면 도는 대신 글자로 그린다 — 강조할 것이 없다
-            @Override
-            public void highlight(boolean on) {}
+        // 애니메이션을 끄면 Loop 는 돌지 않고 렌더러가 글자로 그린다
+        this.spin = new Loop(() -> motion.get(), fraction -> {
+            turn = fraction;
+            tree.repaint();
         });
         tree.setCellRenderer(new SidebarRenderer(() -> turn));
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
@@ -741,6 +735,11 @@ public final class SidebarPanel {
     }
 
     /** 트리(테스트용). */
+    /** 준비 중 원호가 도는 중인가(테스트용). */
+    boolean loadingTurning() {
+        return spin.running();
+    }
+
     JTree tree() {
         return tree;
     }
@@ -844,30 +843,31 @@ public final class SidebarPanel {
                                 pinned.missing()));
             }
         }
-        boolean anyLoading = false;
+        boolean spinning = false;
         for (EnvironmentNode env : next.environments()) {
             Optional<Loading.Look> loading = loadingIn(env.env());
-            anyLoading |= loading.isPresent();
+            spinning |= loading.map(Loading.Look::spins).orElse(false);
             DefaultMutableTreeNode envNode = add(
                     root,
                     new SidebarItem(
                             new NodeKey.Environment(env.env()),
                             SidebarText.environment(env.env()),
                             Optional.empty(),
-                            loading.map(look -> SidebarText.loadingTooltip(Optional.empty(), look.stage())),
+                            loading.map(look ->
+                                    SidebarText.loadingTooltip(SidebarText.environment(env.env()), look.stage())),
                             SidebarItem.Kind.ENVIRONMENT,
                             false,
                             Optional.of(new MenuTarget.Environment(env.env(), showHidden)),
                             false,
                             false,
-                            loading.<SidebarItem.Decoration>map(SidebarItem.Decoration.Loading::new)
+                            loading.<SidebarItem.Decoration>map(SidebarItem.Decoration.Pending::new)
                                     .orElseGet(SidebarItem.Decoration.None::new)));
             addAll(envNode, env.children(), searching, loading);
         }
-        if (anyLoading) {
+        if (spinning) {
             spin.start();
         } else {
-            spin.finish();
+            spin.stop();
         }
     }
 
@@ -882,7 +882,7 @@ public final class SidebarPanel {
                     Optional<Loading.Look> waiting = claude ? loading : Optional.empty();
                     String plain = SidebarText.claudeTooltip(
                             SidebarText.folderTooltip(folder.path(), folder.visit(), zone, folder.missing()), claude);
-                    String tooltip = waiting.map(look -> SidebarText.loadingTooltip(Optional.of(plain), look.stage()))
+                    String tooltip = waiting.map(look -> SidebarText.loadingTooltip(plain, look.stage()))
                             .orElse(plain);
                     DefaultMutableTreeNode node = add(
                             parent,
@@ -909,7 +909,7 @@ public final class SidebarPanel {
     private static SidebarItem.Decoration decoration(
             boolean claude, Optional<Loading.Look> waiting, int conversations) {
         if (waiting.isPresent()) {
-            return new SidebarItem.Decoration.Loading(waiting.get());
+            return new SidebarItem.Decoration.Pending(waiting.get());
         }
         return claude ? new SidebarItem.Decoration.ClaudeUse(conversations) : new SidebarItem.Decoration.None();
     }

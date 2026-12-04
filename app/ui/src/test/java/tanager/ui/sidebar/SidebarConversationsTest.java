@@ -529,7 +529,6 @@ class SidebarConversationsTest {
         assertThat(exported).containsExactly(false);
     }
 
-    /** 이어서 하기 요청을 적어 둔다. */
     @Test
     @DisplayName("대화를 처음 읽는 환경이면 그 환경 줄과 Claude 폴더 줄에 준비 중 표시가 돌고(셸만 쓴 폴더는 없다), 다 읽으면 대화 수로 바뀐다(#387)")
     void firstReadShowsLoadingThenCount() {
@@ -545,13 +544,16 @@ class SidebarConversationsTest {
 
         // then
         SidebarItem.Decoration reading =
-                new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.READING, true));
+                new SidebarItem.Decoration.Pending(new Loading.Look(Loading.Stage.READING, true));
         assertThat(onEdt(() -> item(panel.tree(), "a").decoration())).isEqualTo(reading);
         assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").decoration())).isEqualTo(reading);
         assertThat(onEdt(() -> item(panel.tree(), "b").decoration())).isEqualTo(new SidebarItem.Decoration.None());
         assertThat(onEdt(() -> item(panel.tree(), "a").tooltip().orElseThrow()))
-                .endsWith(Msg.SIDEBAR_LOADING_TIP.text());
-        assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").tooltip())).contains(Msg.SIDEBAR_LOADING_TIP.text());
+                .startsWith("/home/me/a")
+                .endsWith(Msg.SIDEBAR_LOADING_TIP.text("x").substring(1));
+        assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").tooltip()))
+                .contains(Msg.SIDEBAR_LOADING_TIP.text("WSL · Ubuntu"));
+        assertThat(onEdt(panel::loadingTurning)).isTrue();
 
         // when
         talks.set(List.of(talk("c1", 1, Optional.of("로그인 고치기")), talk("c2", 2, Optional.of("문서 정리"))));
@@ -565,6 +567,7 @@ class SidebarConversationsTest {
                 .isEqualTo(new SidebarItem.Decoration.ClaudeUse(2));
         assertThat(onEdt(() -> item(panel.tree(), "WSL · Ubuntu").decoration()))
                 .isEqualTo(new SidebarItem.Decoration.None());
+        assertThat(onEdt(panel::loadingTurning)).isFalse();
     }
 
     @Test
@@ -587,9 +590,10 @@ class SidebarConversationsTest {
 
         // then
         assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
-                .isEqualTo(new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.SLOW, true)));
+                .isEqualTo(new SidebarItem.Decoration.Pending(new Loading.Look(Loading.Stage.SLOW, true)));
         assertThat(onEdt(() -> item(panel.tree(), "a").tooltip().orElseThrow()))
-                .endsWith(Msg.SIDEBAR_LOADING_SLOW_TIP.text());
+                .startsWith("/home/me/a")
+                .endsWith(Msg.SIDEBAR_LOADING_SLOW_TIP.text("x").substring(1));
     }
 
     @Test
@@ -607,9 +611,10 @@ class SidebarConversationsTest {
 
         // then
         assertThat(onEdt(() -> item(panel.tree(), "a").decoration()))
-                .isEqualTo(new SidebarItem.Decoration.Loading(new Loading.Look(Loading.Stage.READING, false)));
+                .isEqualTo(new SidebarItem.Decoration.Pending(new Loading.Look(Loading.Stage.READING, false)));
         assertThat(onEdt(() -> drawnLoading(panel.tree(), "a"))).contains(Msg.SIDEBAR_LOADING.text());
         assertThat(onEdt(() -> drawnLoading(panel.tree(), "WSL · Ubuntu"))).contains(Msg.SIDEBAR_LOADING.text());
+        assertThat(onEdt(panel::loadingTurning)).isFalse();
     }
 
     @Test
@@ -627,6 +632,29 @@ class SidebarConversationsTest {
 
         // then
         assertThat(onEdt(() -> drawnLoading(panel.tree(), "a"))).contains("");
+        assertThat(onEdt(panel::loadingTurning)).isTrue();
+    }
+
+    @Test
+    @DisplayName("한 읽기가 끝나자마자 다른 환경의 읽기가 시작돼도 원호는 계속 돈다(#387)")
+    void nextReadKeepsTurning() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // when
+        onEdt(() -> {
+            panel.conversationReads(ConversationReads.NONE);
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(panel::loadingTurning)).isTrue();
     }
 
     // 렌더러가 그 줄에 붙인 준비 중 표시의 글자(도는 모양이면 빈 글자). 표시가 없으면 empty
@@ -641,6 +669,7 @@ class SidebarConversationsTest {
         return Optional.empty();
     }
 
+    /** 이어서 하기 요청을 적어 둔다. */
     private static final class RecordingConversations implements SidebarConversations {
         final List<String> calls = new ArrayList<>();
 

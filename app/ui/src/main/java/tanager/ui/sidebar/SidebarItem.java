@@ -2,6 +2,7 @@ package tanager.ui.sidebar;
 
 import java.util.Objects;
 import java.util.Optional;
+import tanager.ui.motion.Loading;
 
 /**
  * 사이드바 트리 노드 하나가 보일 모양(JTree 노드의 사용자 객체).
@@ -55,8 +56,8 @@ record SidebarItem(
         }
 
         /** 환경 · Claude 폴더의 대화를 처음 읽는 중(#387) — 돌거나(애니메이션을 끄면) 글자. */
-        record Loading(tanager.ui.motion.Loading.Look look) implements Decoration {
-            public Loading {
+        record Pending(Loading.Look look) implements Decoration {
+            public Pending {
                 Objects.requireNonNull(look, "look");
             }
         }

@@ -67,13 +67,12 @@ final class SidebarText {
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
     }
 
-    /** 대화를 처음 읽는 중인 줄의 툴팁: 원래 툴팁 뒤에 " · 대화 불러오는 중…"(10초가 넘으면 "아직 대화를 읽는 중…"), 없으면 그것만(#387). */
-    static String loadingTooltip(Optional<String> tooltip, Loading.Stage stage) {
-        String loading = switch (stage) {
-            case READING -> Msg.SIDEBAR_LOADING_TIP.text();
-            case SLOW -> Msg.SIDEBAR_LOADING_SLOW_TIP.text();
+    /** 대화를 처음 읽는 중인 줄의 툴팁: 원래 툴팁(환경 줄은 환경 이름) 뒤에 " · 대화 불러오는 중…", 10초가 넘으면 " · 아직 대화를 읽는 중…"(#387). */
+    static String loadingTooltip(String tooltip, Loading.Stage stage) {
+        return switch (stage) {
+            case READING -> Msg.SIDEBAR_LOADING_TIP.text(tooltip);
+            case SLOW -> Msg.SIDEBAR_LOADING_SLOW_TIP.text(tooltip);
         };
-        return tooltip.map(text -> text + " · " + loading).orElse(loading);
     }
 
     /** 별칭(보조 글자). */
