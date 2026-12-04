@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import tanager.application.port.out.ModeKeepingReplace;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.UsageLink;
@@ -58,12 +61,55 @@ class UsageLinkWriterTest {
     }
 
     private ProviderQuery windowsQuery() {
+        return windowsQuery("C:\\Users\\me");
+    }
+
+    private ProviderQuery windowsQuery(String home) {
         return new ProviderQuery(
                 WIN,
-                WorkspacePath.of(WIN, "C:\\Users\\me").value().orElseThrow(),
+                WorkspacePath.of(WIN, home).value().orElseThrow(),
                 Map.of(),
                 Map.of(),
                 path -> Optional.of(root.resolve(String.join("/", path.segments()))));
+    }
+
+    private ProviderQuery query(ModeKeepingReplace replace) {
+        ProviderQuery plain = query();
+        return new ProviderQuery(plain.env(), plain.home(), plain.variables(), plain.paths(), plain.host(), replace);
+    }
+
+    private Path host(WorkspacePath path) {
+        return root.resolve(String.join("/", path.segments()));
+    }
+
+    /** 그 환경 안에서 바꾸는 척 — 받은 경로를 남기고, 정한 답이 true 면 임시 파일을 옮긴다. */
+    private final class InsideReplace implements ModeKeepingReplace {
+        private final boolean succeeds;
+        private final List<List<String>> calls = new java.util.ArrayList<>();
+
+        InsideReplace(boolean succeeds) {
+            this.succeeds = succeeds;
+        }
+
+        @Override
+        public boolean handles(WorkspacePath target) {
+            return true;
+        }
+
+        @Override
+        public boolean replace(WorkspacePath target, WorkspacePath temp) {
+            calls.add(List.of(target.path(), temp.path()));
+            if (!succeeds) {
+                return false;
+            }
+            try {
+                Files.move(
+                        host(temp), host(target), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return true;
+            } catch (IOException e) {
+                return false;
+            }
+        }
     }
 
     private static void write(Path file, String text) throws IOException {
@@ -101,8 +147,9 @@ class UsageLinkWriterTest {
         assertThat(claude.resolve("tanager-statusline.sh"))
                 .hasContent(UsageScripts.bashScript(USAGE).strip());
         assertThat(Files.readString(settings))
-                .isEqualTo(UsageLinks.withStatusLine(before, UsageScripts.bashCommand(OUR_SCRIPT))
-                        .orElseThrow());
+                .isEqualTo("{\n  \"model\": \"opus\",\n  \"env\": {\n    \"TOKEN\": \"secret\"\n  },\n"
+                        + "  \"statusLine\": {\n    \"type\": \"command\",\n"
+                        + "    \"command\": \"bash '/home/me/.claude/tanager-statusline.sh'\"\n  }\n}\n");
         assertThat(Files.readString(settings)).startsWith("{\n  \"model\": \"opus\",\n  \"env\": {\n");
         assertThat(source.link(query())).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.CONNECTED));
         // 임시 파일이 남지 않는다
@@ -121,9 +168,9 @@ class UsageLinkWriterTest {
         // then
         assertThat(link.state()).isEqualTo(UsageLinkState.CONNECTED);
         assertThat(link.changed()).isTrue();
-        assertThat(settings)
-                .hasContent(UsageScripts.settings(UsageScripts.bashCommand(OUR_SCRIPT))
-                        .strip());
+        assertThat(Files.readString(settings))
+                .isEqualTo("{\n  \"statusLine\": {\n    \"type\": \"command\",\n"
+                        + "    \"command\": \"bash '/home/me/.claude/tanager-statusline.sh'\"\n  }\n}\n");
     }
 
     @Test
@@ -143,12 +190,12 @@ class UsageLinkWriterTest {
         assertThat(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8))
                 .isEqualTo(UsageScripts.powerShellScript("C:/Users/me/.claude/tanager-usage.json"));
         assertThat(UsageLinks.statusLine(Files.readString(windowsClaude.resolve("settings.json"))))
-                .contains(new UsageLinks.StatusLine.Command(
-                        UsageScripts.powerShellCommand("C:/Users/me/.claude/tanager-statusline.ps1")));
+                .contains(new UsageLinks.StatusLine.Command("powershell -NoProfile -ExecutionPolicy RemoteSigned"
+                        + " -File 'C:/Users/me/.claude/tanager-statusline.ps1'"));
     }
 
     @Test
-    @DisplayName("statusLine 이 기존 스크립트를 부르면: 그 스크립트에 한 줄만 더하고 settings.json 은 바꾸지 않는다. 실행 권한은 그대로다")
+    @DisplayName("statusLine 이 기존 스크립트를 부르면: 그 스크립트에 한 줄만 더하고 settings.json 은 바꾸지 않는다. 임시 파일 → 원자적 바꿔치기이고 실행 권한은 그대로다")
     void editsExistingScript() throws IOException {
         // given
         String settingsText = "{\"statusLine\": {\"type\": \"command\", \"command\": \"~/.claude/statusline.sh\"}}";
@@ -156,10 +203,11 @@ class UsageLinkWriterTest {
         Path script = claude.resolve("statusline.sh");
         String mine = "#!/bin/bash\ninput=$(cat)\necho \"$input\" | jq -r .model.display_name\n";
         write(script, mine);
+        // 바로 실행하는 리눅스 스크립트라 권한을 지킬 수 있어야 고친다 — 권한이 없는 곳(Windows)은 directScriptNeedsMode 가 본다
         boolean posix = FileSystems.getDefault().supportedFileAttributeViews().contains("posix");
-        if (posix) {
-            Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-x---"));
-        }
+        Assumptions.assumeTrue(posix, "POSIX 권한이 있는 파일시스템이 아니다");
+        Files.setPosixFilePermissions(script, PosixFilePermissions.fromString("rwxr-x---"));
+        Object inode = Files.readAttributes(script, BasicFileAttributes.class).fileKey();
 
         // when
         UsageLink link = source.connect(query());
@@ -167,20 +215,201 @@ class UsageLinkWriterTest {
         // then
         assertThat(link).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
         assertThat(Files.readString(script))
-                .isEqualTo(
-                        UsageLinks.withLine(mine, UsageSetup.Shell.BASH, USAGE).orElseThrow());
+                .startsWith("#!/bin/bash\ninput=$(cat)\ntanager_limits=$(printf '%s' \"$input\" | tr -d '\\r\\n'")
+                .contains("'/home/me/.claude/tanager-usage.json'")
+                .endsWith("\necho \"$input\" | jq -r .model.display_name\n");
+        assertThat(Files.readString(script).lines()).hasSize(4);
         assertThat(Files.readString(settings)).isEqualTo(settingsText);
         assertThat(Files.getLastModifiedTime(settings).toInstant()).isEqualTo(BEFORE);
         assertThat(claude.resolve("tanager-statusline.sh")).doesNotExist();
-        if (posix) {
-            assertThat(Files.getPosixFilePermissions(script))
-                    .isEqualTo(Set.of(
-                            PosixFilePermission.OWNER_READ,
-                            PosixFilePermission.OWNER_WRITE,
-                            PosixFilePermission.OWNER_EXECUTE,
-                            PosixFilePermission.GROUP_READ,
-                            PosixFilePermission.GROUP_EXECUTE));
+        if (inode != null) {
+            // 같은 파일을 잘라 다시 쓰지 않고 새 파일로 바꿔치기했다 — 도는 셸이 반쯤 쓴 파일을 읽지 않는다
+            assertThat(Files.readAttributes(script, BasicFileAttributes.class).fileKey())
+                    .isNotEqualTo(inode);
         }
+        assertThat(Files.getPosixFilePermissions(script))
+                .isEqualTo(Set.of(
+                        PosixFilePermission.OWNER_READ,
+                        PosixFilePermission.OWNER_WRITE,
+                        PosixFilePermission.OWNER_EXECUTE,
+                        PosixFilePermission.GROUP_READ,
+                        PosixFilePermission.GROUP_EXECUTE));
+        try (Stream<Path> files = Files.list(claude)) {
+            assertThat(files.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("settings.json", "statusline.sh");
+        }
+    }
+
+    @Test
+    @DisplayName("앱이 권한을 다룰 수 없으면(Windows 에서 WSL 파일) 그 환경 안에서 바꾼다 — 같은 폴더의 임시 파일을 넘기고, settings.json 도 같다")
+    void replacesInsideEnvironment() throws IOException {
+        // given
+        write(settings, "{\"theme\": \"dark\"}");
+        Path ours = claude.resolve("tanager-statusline.sh");
+        write(ours, "#!/usr/bin/env bash\ninput=$(cat)\necho mine\n");
+        InsideReplace inside = new InsideReplace(true);
+        UsageLinkWriter writer = new UsageLinkWriter(target -> {}, file -> false);
+
+        // when
+        UsageLink link = writer.connect(query(inside));
+
+        // then
+        assertThat(link).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
+        assertThat(inside.calls).hasSize(2);
+        assertThat(inside.calls.get(0).get(0)).isEqualTo("/home/me/.claude/tanager-statusline.sh");
+        assertThat(inside.calls.get(0).get(1))
+                .startsWith("/home/me/.claude/.tanager-statusline.sh.")
+                .endsWith(".tanager.tmp");
+        assertThat(inside.calls.get(1).get(0)).isEqualTo("/home/me/.claude/settings.json");
+        assertThat(Files.readString(ours)).contains("tanager_limits=");
+        assertThat(Files.readString(settings)).contains("\"statusLine\"");
+        try (Stream<Path> files = Files.list(claude)) {
+            assertThat(files.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("settings.json", "tanager-statusline.sh");
+        }
+    }
+
+    @Test
+    @DisplayName("그 환경 안에서 바꾸기가 실패하면 FAILED — 원래 파일은 그대로고 임시 파일은 남지 않는다")
+    void insideReplaceFailure() throws IOException {
+        // given
+        String settingsText = "{\"statusLine\": {\"type\": \"command\", \"command\": \"~/.claude/statusline.sh\"}}";
+        write(settings, settingsText);
+        Path script = claude.resolve("statusline.sh");
+        write(script, "#!/bin/bash\ninput=$(cat)\necho a\n");
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink link = new UsageLinkWriter(target -> {}, file -> false).connect(query(new InsideReplace(false)));
+
+        // then
+        assertThat(link).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.FAILED));
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("권한을 지킬 방법이 없으면: 바로 실행하는 리눅스 스크립트는 안내만(EXECUTABLE_SCRIPT), 해석기로 부르는 스크립트는 바꿔치기한다")
+    void directScriptNeedsMode() throws IOException {
+        // given
+        Path script = claude.resolve("statusline.sh");
+        write(script, "#!/bin/bash\ninput=$(cat)\necho a\n");
+        UsageLinkWriter writer = new UsageLinkWriter(target -> {}, file -> false);
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"~/.claude/statusline.sh\"}}");
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink direct = writer.connect(query());
+
+        // then
+        assertThat(direct).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.EXECUTABLE_SCRIPT));
+        assertThat(writer.inspect(query())).isEqualTo(direct);
+        assertThat(snapshot()).isEqualTo(before);
+
+        // when
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash ~/.claude/statusline.sh\"}}");
+        UsageLink viaBash = writer.connect(query());
+
+        // then
+        assertThat(viaBash).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
+        assertThat(Files.readString(script)).contains("tanager_limits=");
+    }
+
+    @Test
+    @DisplayName("홈 · 사용자 폴더 밖의 스크립트(/usr/local/bin 등)는 고치지 않고 SCRIPT_OUTSIDE. 사용자 폴더(CLAUDE_CONFIG_DIR) 안은 고친다")
+    void scriptOutsideHome() throws IOException {
+        // given
+        Path shared = Files.createDirectories(root.resolve("usr/local/bin")).resolve("statusline.sh");
+        write(shared, "#!/bin/bash\ninput=$(cat)\necho a\n");
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"/usr/local/bin/statusline.sh\"}}");
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink outside = source.connect(query());
+
+        // then
+        assertThat(outside).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.SCRIPT_OUTSIDE));
+        assertThat(snapshot()).isEqualTo(before);
+
+        // given
+        Path moved = Files.createDirectories(root.resolve("data/claude"));
+        write(
+                moved.resolve("settings.json"),
+                "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash /data/claude/s.sh\"}}");
+        write(moved.resolve("s.sh"), "input=$(cat)\necho a\n");
+
+        // when
+        UsageLink inUserDir = source.connect(ClaudeUsageSourceTest.query(
+                root, Map.<String, PathSetting>of(), Map.of("CLAUDE_CONFIG_DIR", "/data/claude")));
+
+        // then
+        assertThat(inUserDir).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
+    }
+
+    @Test
+    @DisplayName("가리키는 곳이 없는 링크도 읽지 않고 LINKED_FILE — 깨진 JSON 이나 쓰기 실패로 오판하지 않는다")
+    void danglingLink() throws IOException {
+        // given
+        try {
+            Files.createSymbolicLink(settings, root.resolve("nowhere/settings.json"));
+        } catch (UnsupportedOperationException | IOException e) {
+            Assumptions.abort("심볼릭 링크를 만들 수 없다: " + e.getClass().getSimpleName());
+        }
+
+        // when · then
+        assertThat(source.connect(query())).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.LINKED_FILE));
+        assertThat(Files.isSymbolicLink(settings)).isTrue();
+    }
+
+    @Test
+    @DisplayName("BOM 없는 PowerShell 스크립트에 한글 경로 줄을 넣을 때: 원래 ASCII 뿐이면 BOM 을 붙이고, 다른 글자가 있으면 안내만(SCRIPT_ENCODING)")
+    void powerShellEncoding() throws IOException {
+        // given
+        Path dir = Files.createDirectories(root.resolve("Users/준/.claude"));
+        Path script = dir.resolve("s.ps1");
+        write(
+                dir.resolve("settings.json"),
+                "{\"statusLine\": {\"type\": \"command\", \"command\": "
+                        + "\"powershell -NoProfile -File C:/Users/준/.claude/s.ps1\"}}");
+        String ascii =
+                "$input_json = $input | Out-String | ConvertFrom-Json\nWrite-Output $input_json.model.display_name\n";
+        write(script, ascii);
+
+        // when
+        UsageLink plain = source.connect(windowsQuery("C:\\Users\\준"));
+
+        // then
+        assertThat(plain).isEqualTo(new UsageLink(WIN, UsageLinkState.CONNECTED, true));
+        byte[] bytes = Files.readAllBytes(script);
+        assertThat(bytes).startsWith(0xEF, 0xBB, 0xBF);
+        assertThat(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8))
+                .contains("'C:/Users/준/.claude/tanager-usage.json'");
+
+        // given
+        write(script, "# 내 상태줄\n" + ascii);
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink korean = source.connect(windowsQuery("C:\\Users\\준"));
+
+        // then
+        assertThat(korean).isEqualTo(UsageLink.of(WIN, UsageLinkState.SCRIPT_ENCODING));
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("Windows 사용자 폴더 경로에 작은따옴표가 있으면 명령에 안전하게 넣을 수 없다 — 안내만(UNQUOTABLE_PATH)")
+    void quoteInPath() throws IOException {
+        // given
+        Files.createDirectories(root.resolve("Users/o'neil/.claude"));
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink link = source.connect(windowsQuery("C:\\Users\\o'neil"));
+
+        // then
+        assertThat(link).isEqualTo(UsageLink.of(WIN, UsageLinkState.UNQUOTABLE_PATH));
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(root.resolve("Users/o'neil/.claude/settings.json")).doesNotExist();
     }
 
     @Test

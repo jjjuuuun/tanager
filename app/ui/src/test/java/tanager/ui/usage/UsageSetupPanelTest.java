@@ -127,7 +127,7 @@ class UsageSetupPanelTest {
         panel.choose(1);
 
         // then
-        assertThat(panel.shownText()).contains("연결 안 됨 — statusLine 의 command 가 스크립트 파일이 아니라 명령이다");
+        assertThat(panel.shownText()).contains("연결 안 됨 — statusLine 의 command 가 스크립트 파일 하나를 부르는 모양이 아니다");
     }
 
     @Test

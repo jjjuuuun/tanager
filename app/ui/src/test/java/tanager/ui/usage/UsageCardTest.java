@@ -249,7 +249,7 @@ class UsageCardTest {
         assertThat(notices)
                 .containsExactly(
                         "Claude Code 사용률을 자동으로 연결했다 — Windows",
-                        "WSL · Ubuntu 의 Claude Code settings.json 이 올바른 JSON 이 아니라 사용률을 연결하지 않았다",
-                        "WSL · Ubuntu 의 Claude Code 사용률을 연결하지 못했다 — 연결 방법을 본다");
+                        "WSL · Ubuntu 의 Claude Code settings.json 을 읽을 수 없어(올바른 JSON · UTF-8 이 아님) 사용률을 연결하지 않았다",
+                        "WSL · Ubuntu 의 Claude Code 사용률을 연결하지 못했다(파일을 쓰지 못함) — 사용률 아이콘의 연결 방법을 본다");
     }
 }
