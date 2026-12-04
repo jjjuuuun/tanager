@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.AppEvent;
@@ -28,6 +29,7 @@ import tanager.application.port.out.ToolkitConfig;
 import tanager.application.state.AppState;
 import tanager.application.state.FakeClock;
 import tanager.application.state.ManualExecutor;
+import tanager.application.state.RunningConversationsChecked;
 import tanager.application.state.StateActor;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ConversationRef;
@@ -407,9 +409,14 @@ class ConversationRestorerTest {
         assertThat(notices(P1)).isEmpty();
     }
 
+    /** 실행 중 확인 한 번: 창 p1 을 판정했는데 대화가 보이지 않았다. */
+    private void checkedWithoutConversation() {
+        state.submit(new RunningConversationsChecked(Set.of(), Set.of(P1), Map.of()));
+    }
+
     @Test
-    @DisplayName("셸이 제때 경로를 알리지 않으면(TIMED_OUT — 재부팅 직후 WSL) 알리되 대화를 기다림으로 남겨 다음 시작 때 다시 이어 연다")
-    void timedOutKeepsConversation() {
+    @DisplayName("셸이 제때 경로를 알리지 않으면(TIMED_OUT — 재부팅 직후 WSL) 알리고 기다림을 풀되 대화는 남긴다 — 곧바로 닫으면 다음 시작 때 다시 이어 연다")
+    void timedOutSettlesAndKeepsUntilChecked() {
         // given
         restorer.resume(stored(Map.of(P1, C1)), ON);
         ScriptedTerminalStream stream = start(P1);
@@ -418,16 +425,36 @@ class ConversationRestorerTest {
         scheduler.advance(StartupCommands.FIRST_REPORT_TIMEOUT);
         io.runAll();
 
-        // then
+        // then: 기다림은 풀렸지만 대화는 남아 이때 닫으면 저장된다
         assertThat(stream.written()).isEmpty();
         assertThat(notices(P1)).containsExactly(skipped(Reason.TIMED_OUT));
+        assertThat(state.snapshot().paneConversations().waiting(P1)).isFalse();
         assertThat(state.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, C1));
-        assertThat(state.snapshot().paneConversations().waiting(P1)).isTrue();
     }
 
     @Test
-    @DisplayName("셸이 첫 프롬프트 전에 끝나면(SHELL_EXITED) 알리되 대화를 기다림으로 남긴다")
-    void shellExitedKeepsConversation() {
+    @DisplayName("TIMED_OUT 뒤 앱을 계속 쓰면 실행 중 확인 한 번으로는 남고, 연달아 두 번 안 보이면 지운다 — 원인이 늘 그대로여도 매 시작 알림이 반복되지 않는다")
+    void timedOutForgottenAfterTwoChecks() {
+        // given
+        restorer.resume(stored(Map.of(P1, C1)), ON);
+        start(P1);
+        scheduler.advance(StartupCommands.FIRST_REPORT_TIMEOUT);
+        io.runAll();
+
+        // when
+        checkedWithoutConversation();
+        Map<PaneId, ConversationRef> afterOne =
+                state.snapshot().paneConversations().byPane();
+        checkedWithoutConversation();
+
+        // then
+        assertThat(afterOne).isEqualTo(Map.of(P1, C1));
+        assertThat(state.snapshot().paneConversations().byPane()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("셸이 첫 프롬프트 전에 끝나면(SHELL_EXITED) 알리고 기다림을 풀되 대화는 남긴다 — 실행 중 확인에 맡긴다")
+    void shellExitedSettles() {
         // given
         restorer.resume(stored(Map.of(P1, C1)), ON);
         ScriptedTerminalStream stream = start(P1);
@@ -439,6 +466,7 @@ class ConversationRestorerTest {
         // then
         assertThat(stream.written()).isEmpty();
         assertThat(notices(P1)).containsExactly(skipped(Reason.SHELL_EXITED));
-        assertThat(state.snapshot().paneConversations().waiting(P1)).isTrue();
+        assertThat(state.snapshot().paneConversations().waiting(P1)).isFalse();
+        assertThat(state.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, C1));
     }
 }

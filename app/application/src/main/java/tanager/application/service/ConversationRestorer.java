@@ -42,7 +42,8 @@ import tanager.domain.workspace.WorkspaceSnapshot;
  *       동안 사용자가 친 글자와 명령이 섞이지 않게. 결과가 {@link #VERDICT_WAIT} 안에 나오지 않으면 그냥 쓴다(claude 가 알린다).
  *   <li>쓰지 않는 경우: 기록이 없거나({@code CONVERSATION_MISSING}) 이미 돌거나({@code CONVERSATION_RUNNING}), 경로가 사라져 다른 곳에서 떴으면
  *       ({@code PATH_MISMATCH}) 쓰지 않고 알리며 그 창의 대화를 지운다. 셸이 제때 알리지 않았거나({@code TIMED_OUT} — 재부팅 직후 WSL 콜드
- *       부트) 먼저 끝났으면({@code SHELL_EXITED}) 알리되 대화를 기다림으로 남겨 다음 시작 때 다시 이어 연다.
+ *       부트) 먼저 끝났으면({@code SHELL_EXITED}) 알리고 기다림만 푼다 — 곧바로 닫으면 대화가 남아 다음 시작 때 다시 이어
+ *       열고, 계속 쓰면 실행 중 확인이 연달아 두 번 못 볼 때 지워 매 시작 같은 알림이 반복되지 않는다.
  *   <li>창별 대화: 이어 열 창에 그 대화를 기다림으로 심는다 — claude 가 뜨기 전에 앱을 닫아도 다음에 다시 이어 연다. 썼으면 {@link #SETTLE} 뒤
  *       기다림을 풀어 실행 중 확인이 정하게 한다(이어 열기가 실패해 claude 가 끝났으면 지워진다).
  * </ul>
@@ -216,15 +217,13 @@ public final class ConversationRestorer {
             scheduler.schedule(SETTLE, () -> change(current -> current.settle(pane)));
         }
 
-        // 셸 쪽 사정(늦음 · 끝남)이면 기다림으로 남겨 다음 시작 때 다시 이어 연다
+        // 셸 쪽 사정(늦음 · 끝남)이면 지우지 않고 기다림만 풀어 실행 중 확인에 맡긴다 — 곧바로 닫으면 남아 다음 시작 때 다시 이어 열고,
+        // 계속 쓰면 연달아 두 번 안 보일 때(5초 주기라 10초 넘게 뒤) 지워져 원인이 그대로여도 매 시작 알림이 반복되지 않는다
         @Override
         public void skipped(Reason reason) {
-            boolean retry = switch (reason) {
-                case TIMED_OUT, SHELL_EXITED -> true;
-                case PATH_MISMATCH, CONVERSATION_MISSING, CONVERSATION_RUNNING -> false;
-            };
-            if (!retry) {
-                change(current -> current.drop(pane));
+            switch (reason) {
+                case TIMED_OUT, SHELL_EXITED -> change(current -> current.settle(pane));
+                case PATH_MISMATCH, CONVERSATION_MISSING, CONVERSATION_RUNNING -> change(current -> current.drop(pane));
             }
         }
     }
