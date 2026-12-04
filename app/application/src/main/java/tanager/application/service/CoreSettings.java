@@ -133,7 +133,14 @@ public final class CoreSettings implements SettingsContributor {
                                         TerminalConfig.MIN_SCROLLBACK,
                                         TerminalConfig.MAX_SCROLLBACK,
                                         Optional.of(UNIT_LINES)),
-                                "scrollback")),
+                                "scrollback"),
+                        field(
+                                ConfigPath.of("terminal", "copyOnSelect"),
+                                new FieldType.Bool(),
+                                "copy",
+                                "clipboard",
+                                "select",
+                                "mouse")),
                 section("shell", 40, shellFields(tools)),
                 section(
                         "toolkit",

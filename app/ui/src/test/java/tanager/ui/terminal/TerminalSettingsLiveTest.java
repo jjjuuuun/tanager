@@ -91,6 +91,30 @@ class TerminalSettingsLiveTest {
     }
 
     @Test
+    @DisplayName("선택하면 복사는 기본 켬이고 설정을 따라 바뀌며, 위젯에 알릴 변경은 없다(#388)")
+    void copyOnSelectFollowsConfig() {
+        // given
+        assertThat(settings.copyOnMouseSelect()).isTrue();
+
+        // when
+        settings.apply(new TerminalConfig("D2Coding", 14, 1.2, 10_000, TerminalConfig.ColorSchemes.defaults(), false));
+
+        // then
+        assertThat(settings.copyOnMouseSelect()).isFalse();
+        assertThat(changes).isEmpty();
+    }
+
+    @Test
+    @DisplayName("JediTerm 의 copyOnSelect 는 설정과 상관없이 끈다 — JediTerm 은 끄는 동안 매번 복사하고 리눅스에서는 X11 선택 영역에 넣는다(#388)")
+    void jediTermCopyOnSelectStaysOff() {
+        // given
+        assertThat(settings.copyOnMouseSelect()).isTrue();
+
+        // then
+        assertThat(settings.copyOnSelect()).isFalse();
+    }
+
+    @Test
     @DisplayName("고른 글꼴을 쓸 수 없으면 경고를 돌려주고 번들 글꼴을 그 크기로 쓴다")
     void fallbackKeepsBundledFont() {
         // given
