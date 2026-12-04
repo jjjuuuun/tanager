@@ -11,8 +11,10 @@ import java.util.Objects;
  * @param lineHeight 줄 높이 배수
  * @param scrollback 화면 밖으로 보관할 줄 수
  * @param colorScheme 테마마다 쓸 터미널 색 구성표({@code terminal.colorScheme}, #274)
+ * @param copyOnSelect 마우스로 선택을 끝내면 바로 클립보드에 복사하는가({@code terminal.copyOnSelect}, #388)
  */
-public record TerminalConfig(String font, int size, double lineHeight, int scrollback, ColorSchemes colorScheme) {
+public record TerminalConfig(
+        String font, int size, double lineHeight, int scrollback, ColorSchemes colorScheme, boolean copyOnSelect) {
     public static final int MIN_SIZE = 8;
     public static final int MAX_SIZE = 32;
     public static final double MIN_LINE_HEIGHT = 1.0;
@@ -33,12 +35,12 @@ public record TerminalConfig(String font, int size, double lineHeight, int scrol
         Objects.requireNonNull(colorScheme, "colorScheme");
     }
 
-    /** 색 구성표는 기본값인 설정. */
+    /** 색 구성표 · 선택하면 복사(켬)는 기본값인 설정. */
     public TerminalConfig(String font, int size, double lineHeight, int scrollback) {
-        this(font, size, lineHeight, scrollback, ColorSchemes.defaults());
+        this(font, size, lineHeight, scrollback, ColorSchemes.defaults(), true);
     }
 
-    /** SDD §9.3 의 기본값: D2Coding · 14 · 1.2 · 10000 · Soft Midnight / Soft Paper. */
+    /** SDD §9.3 의 기본값: D2Coding · 14 · 1.2 · 10000 · Soft Midnight / Soft Paper · 선택하면 복사 켬. */
     public static TerminalConfig defaults() {
         return DEFAULTS;
     }

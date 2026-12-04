@@ -168,6 +168,9 @@ public final class SettingsValues {
                 ConfigPath.of("terminal", "colorScheme", "light"),
                 c -> text(c.terminal().colorScheme().light()));
         table.put(
+                ConfigPath.of("terminal", "copyOnSelect"),
+                c -> new JsonValue.Bool(c.terminal().copyOnSelect()));
+        table.put(
                 ConfigPath.of("history", "maxEntries"),
                 c -> new JsonValue.Int(c.history().maxEntries()));
         table.put(ConfigPath.of("history", "exclude"), c -> texts(c.history().exclude()));

@@ -115,7 +115,8 @@ final class ConfigSections {
                                 TerminalConfig.MIN_SCROLLBACK,
                                 TerminalConfig.MAX_SCROLLBACK,
                                 defaults.scrollback()),
-                        colorSchemes(s.get("colorScheme"))))
+                        colorSchemes(s.get("colorScheme")),
+                        bool(s.get("copyOnSelect"), "terminal.copyOnSelect").orElse(defaults.copyOnSelect())))
                 .orElse(defaults);
     }
 

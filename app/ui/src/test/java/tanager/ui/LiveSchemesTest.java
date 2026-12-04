@@ -36,7 +36,8 @@ class LiveSchemesTest {
 
     private static TerminalConfig terminalWith(ColorSchemes chosen) {
         TerminalConfig base = TerminalConfig.defaults();
-        return new TerminalConfig(base.font(), base.size(), base.lineHeight(), base.scrollback(), chosen);
+        return new TerminalConfig(
+                base.font(), base.size(), base.lineHeight(), base.scrollback(), chosen, base.copyOnSelect());
     }
 
     @BeforeEach

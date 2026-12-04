@@ -43,7 +43,8 @@ class SettingsValuesTest {
 
     private static final AppConfig CHANGED = config(
             new AppearanceConfig(ThemeMode.DARK, AnimationMode.OFF, UiLanguage.KO),
-            new TerminalConfig("Consolas", 16, 1.5, 500, new TerminalConfig.ColorSchemes("soft-paper", "soft-paper")),
+            new TerminalConfig(
+                    "Consolas", 16, 1.5, 500, new TerminalConfig.ColorSchemes("soft-paper", "soft-paper"), false),
             new MonitorConfig(false, 3, EnumSet.of(MonitorItem.CPU, MonitorItem.WSL), 0.5, 5, 0.6, 0.7),
             new KeyConfig(Optional.of("ctrl B"), Map.of("pane.splitRight", "ctrl shift D")));
 
@@ -67,7 +68,7 @@ class SettingsValuesTest {
     }
 
     @Test
-    @DisplayName("터미널 값은 글자 · 정수 · 실수 · 구성표 id 다")
+    @DisplayName("터미널 값은 글자 · 정수 · 실수 · 구성표 id · 선택하면 복사(#388)다")
     void terminal() {
         assertThat(value("terminal", "font")).contains(text("Consolas"));
         assertThat(value("terminal", "size")).contains(new JsonValue.Int(16));
@@ -75,6 +76,7 @@ class SettingsValuesTest {
         assertThat(value("terminal", "scrollback")).contains(new JsonValue.Int(500));
         assertThat(value("terminal", "colorScheme", "dark")).contains(text("soft-paper"));
         assertThat(value("terminal", "colorScheme", "light")).contains(text("soft-paper"));
+        assertThat(value("terminal", "copyOnSelect")).contains(new JsonValue.Bool(false));
     }
 
     @Test

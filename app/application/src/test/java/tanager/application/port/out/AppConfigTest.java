@@ -75,6 +75,18 @@ class AppConfigTest {
     }
 
     @Test
+    @DisplayName("터미널 기본값은 선택하면 복사가 켜져 있다(#388)")
+    void terminalCopiesOnSelectByDefault() {
+        // when
+        TerminalConfig defaults = TerminalConfig.defaults();
+
+        // then
+        assertThat(defaults.copyOnSelect()).isTrue();
+        assertThat(new TerminalConfig("D2Coding", 14, 1.2, 10_000).copyOnSelect())
+                .isTrue();
+    }
+
+    @Test
     @DisplayName("도구함 기본값은 공급자 목록이 비어(등록된 공급자 모두) 있고 대화 가져오기가 켜져 있다")
     void toolkitDefaultsAllProvidersAndImport() {
         // when

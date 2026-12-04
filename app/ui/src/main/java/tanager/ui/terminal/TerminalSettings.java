@@ -165,6 +165,11 @@ public final class TerminalSettings extends DefaultSettingsProvider {
         return fonts;
     }
 
+    /** 마우스로 선택을 끝내면 바로 클립보드에 복사하는가(#388). 위젯이 놓을 때 · 단어 · 줄을 고를 때마다 읽는다. */
+    boolean copyOnMouseSelect() {
+        return config.copyOnSelect();
+    }
+
     /** 화면 밖으로 남길 줄 수. 넘치는 줄은 위젯이 버린다. */
     int scrollback() {
         return config.scrollback();
@@ -204,6 +209,13 @@ public final class TerminalSettings extends DefaultSettingsProvider {
     @Override
     public boolean useAntialiasing() {
         return true;
+    }
+
+    // JediTerm 의 선택하면 복사는 끌기 도중 움직일 때마다 복사하고(Windows 클립보드 기록에 중간 선택이 쌓인다) 리눅스에서는 X11 선택
+    // 영역에 넣는다 — 위젯이 놓을 때 한 번 시스템 클립보드에 넣는다(#388, copyOnMouseSelect)
+    @Override
+    public boolean copyOnSelect() {
+        return false;
     }
 
     @Override
