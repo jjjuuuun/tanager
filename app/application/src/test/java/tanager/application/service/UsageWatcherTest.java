@@ -17,6 +17,7 @@ import tanager.application.port.out.FakeHostFiles;
 import tanager.application.port.out.FakeScheduler;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.LoadedConfig;
+import tanager.application.port.out.ModeKeepingReplace;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderPaths;
 import tanager.application.port.out.ProviderQuery;
@@ -577,5 +578,31 @@ class UsageWatcherTest {
 
         // then
         assertThat(off.join()).extracting(UsageSetup::link).first().isEqualTo(UsageLinkState.OFF);
+    }
+
+    @Test
+    @DisplayName("공급자가 받는 쿼리에는 플랫폼의 '그 환경 안에서 권한을 지키며 바꾸기'가 들어 있다(#390)")
+    void queryCarriesModeKeepingReplace() {
+        // given
+        ModeKeepingReplace inside = new ModeKeepingReplace() {
+            @Override
+            public boolean handles(WorkspacePath target) {
+                return true;
+            }
+
+            @Override
+            public boolean replace(WorkspacePath target, WorkspacePath temp) {
+                return true;
+            }
+        };
+        hostFiles.withModeKeepingReplace(inside);
+
+        // when
+        ready();
+
+        // then
+        assertThat(source.queries())
+                .isNotEmpty()
+                .allSatisfy(query -> assertThat(query.replace()).isSameAs(inside));
     }
 }

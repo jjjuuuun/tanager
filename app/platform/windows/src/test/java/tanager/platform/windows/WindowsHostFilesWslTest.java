@@ -60,7 +60,7 @@ class WindowsHostFilesWslTest {
         assertThat(home.error()).contains(new HomeError.NotRunnable(env));
     }
 
-    private static String firstDistro() {
+    static String firstDistro() {
         Optional<String> fromEnv =
                 Optional.ofNullable(System.getenv("TANAGER_TEST_WSL_DISTRO")).filter(name -> !name.isBlank());
         if (fromEnv.isPresent()) {
