@@ -26,7 +26,8 @@ import tanager.domain.toolkit.ToolkitWarning;
 
 /**
  * 한 번의 scan 또는 지문 재기에서 읽기 클래스들이 파일에 닿는 유일한 통로. 본 폴더 · 파일과 그 수정 시각을 지문 입력으로 적고, 같은 실제 폴더를 두 번
- * 들어가지 않게 한다. 지문 재기({@link #stamping})는 같은 길을 걷되 파일 내용을 읽지 않는다 — 그래서 scan 과 지문의 입력이 늘 같다.
+ * 들어가지 않게 한다. 지문 재기({@link #stamping})는 같은 길을 걷되 파일 내용을 읽지 않는다 — 길을 정하는 작은 파일만 {@link #peek} 로 읽는다.
+ * 그래서 scan 과 지문의 입력이 늘 같다.
  *
  * <p>한 스레드에서 한 번만 쓰고 버린다.
  */
@@ -38,25 +39,27 @@ final class Collector {
         T parse(InputStream in) throws IOException;
     }
 
-    private final Optional<FileOpener> opener;
+    private final FileOpener opener;
+    private final boolean scanning;
     private final Map<Path, Optional<Instant>> inputs = new LinkedHashMap<>();
     private final Set<Path> entered = new HashSet<>();
     private final List<ToolkitItem> items = new ArrayList<>();
     private final List<ToolkitWarning> warnings = new ArrayList<>();
     private final Set<ToolkitKind> exclusive = EnumSet.noneOf(ToolkitKind.class);
 
-    private Collector(Optional<FileOpener> opener) {
-        this.opener = opener;
+    private Collector(FileOpener opener, boolean scanning) {
+        this.opener = Objects.requireNonNull(opener, "opener");
+        this.scanning = scanning;
     }
 
     /** 파일 내용까지 읽어 항목 · 경고를 모은다. */
     static Collector scanning(FileOpener opener) {
-        return new Collector(Optional.of(Objects.requireNonNull(opener, "opener")));
+        return new Collector(opener, true);
     }
 
-    /** 폴더 목록과 수정 시각만 잰다. */
-    static Collector stamping() {
-        return new Collector(Optional.empty());
+    /** 폴더 목록과 수정 시각만 잰다. 내용은 {@link #peek} 로 길을 정하는 작은 파일만 읽는다. */
+    static Collector stamping(FileOpener opener) {
+        return new Collector(opener, false);
     }
 
     /** 폴더의 항목(이름 순). 폴더를 지문 입력으로 적는다 — 없는 폴더도(새로 생기면 지문이 바뀐다). */
@@ -121,13 +124,29 @@ final class Collector {
     /** 파일 내용을 {@code parser} 로 읽는다. 파일을 지문 입력으로 적는다. 지문 재기 중이거나 일반 파일이 아니면 empty, 읽지 못하면 {@code Unreadable} 경고를 싣고 empty. */
     <T> Optional<T> read(Location file, Parser<T> parser) {
         note(file.host());
-        if (opener.isEmpty() || !Files.isRegularFile(file.host())) {
+        if (!scanning || !Files.isRegularFile(file.host())) {
             return Optional.empty();
         }
-        try (InputStream in = opener.get().open(file.host())) {
+        try (InputStream in = opener.open(file.host())) {
             return Optional.of(parser.parse(in));
         } catch (IOException e) {
             warn(new ToolkitWarning.Unreadable(new SourceRef(file.env())));
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 다음에 볼 곳을 정하는 작은 파일(git 의 {@code .git} 파일 등)을 앞 {@code maxBytes} 바이트만 읽는다. 지문 재기 중에도 읽는다 — 그래야 지문이
+     * scan 과 같은 길을 걷는다. 파일을 지문 입력으로 적는다. 일반 파일이 아니거나 읽지 못하면 경고 없이 empty — 항목이 아니라 길잡이다.
+     */
+    <T> Optional<T> peek(Location file, int maxBytes, Parser<T> parser) {
+        note(file.host());
+        if (!Files.isRegularFile(file.host())) {
+            return Optional.empty();
+        }
+        try (InputStream in = new BoundedInputStream(opener.open(file.host()), maxBytes)) {
+            return Optional.of(parser.parse(in));
+        } catch (IOException e) {
             return Optional.empty();
         }
     }
@@ -136,6 +155,26 @@ final class Collector {
     boolean exists(Path path) {
         note(path);
         return Files.exists(path);
+    }
+
+    /** {@link #present} 의 답. */
+    enum Presence {
+        MISSING,
+        FILE,
+        DIRECTORY
+    }
+
+    /**
+     * 그 경로가 있는지 · 무엇인지. 폴더는 수정 시각이 아니라 "있음"만 지문 입력으로 적는다 — 안이 자주 바뀌는 폴더(git 의 {@code .git/})
+     * 때문에 지문이 깨지지 않게. 파일과 없음은 {@link #exists} 처럼 시각을 적는다.
+     */
+    Presence present(Path path) {
+        if (Files.isDirectory(path)) {
+            inputs.putIfAbsent(path, Optional.of(Instant.EPOCH));
+            return Presence.DIRECTORY;
+        }
+        note(path);
+        return Files.isRegularFile(path) ? Presence.FILE : Presence.MISSING;
     }
 
     /** 파일과 상관없는 경고(설정한 위치를 쓰지 못함 등). 지문 재기 중에는 버린다. */
@@ -179,7 +218,7 @@ final class Collector {
     }
 
     private void warn(ToolkitWarning warning) {
-        if (opener.isPresent()) {
+        if (scanning) {
             warnings.add(warning);
         }
     }

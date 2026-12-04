@@ -24,7 +24,7 @@ import tanager.domain.history.WorkspacePath;
 final class ClaudeFiles {
     private static final String JSONL = ".jsonl";
     /** Claude Code 는 폴더 이름이 이보다 길면 자르고 뒤에 해시를 붙인다. */
-    private static final int MAX_NAME = 200;
+    static final int MAX_NAME = 200;
 
     private ClaudeFiles() {}
 
@@ -119,11 +119,25 @@ final class ClaudeFiles {
     }
 
     /**
-     * Claude Code 가 경로로 만드는 폴더 이름인가 — 영문 · 숫자 밖의 글자를 모두 {@code -} 로 바꾼 것이다. 되돌릴 수는 없어 후보를 고르는 데만 쓰고,
+     * Claude Code 가 경로로 만드는 폴더 이름(자르기 전) — 영문 · 숫자 밖의 UTF-16 단위를 하나씩 {@code -} 로 바꾼다. Claude Code(JS, 정규식에
+     * {@code u} 플래그 없음)처럼 서로게이트 쌍(이모지 등)은 {@code --} 가 된다 — Java 정규식은 코드 포인트 단위라 쓰지 않는다.
+     */
+    static String encoded(String path) {
+        StringBuilder out = new StringBuilder(path.length());
+        for (int i = 0; i < path.length(); i++) {
+            char c = path.charAt(i);
+            boolean plain = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+            out.append(plain ? c : '-');
+        }
+        return out.toString();
+    }
+
+    /**
+     * Claude Code 가 경로로 만드는 폴더 이름인가 — {@link #encoded} 를 앞 {@link #MAX_NAME} UTF-16 단위로 자른 것이다. 되돌릴 수는 없어 후보를 고르는 데만 쓰고,
      * 확인은 기록 안의 cwd 로 한다(ADR-0020). 드라이브 글자의 대소문자가 다른 폴더도 있어 대소문자를 가리지 않는다.
      */
     static boolean names(String folderName, String path) {
-        String encoded = path.replaceAll("[^A-Za-z0-9]", "-").toLowerCase(Locale.ROOT);
+        String encoded = encoded(path).toLowerCase(Locale.ROOT);
         String actual = folderName.toLowerCase(Locale.ROOT);
         return encoded.length() <= MAX_NAME
                 ? actual.equals(encoded)

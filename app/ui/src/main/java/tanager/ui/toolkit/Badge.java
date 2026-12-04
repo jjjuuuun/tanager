@@ -2,6 +2,7 @@ package tanager.ui.toolkit;
 
 import java.util.Optional;
 import tanager.domain.toolkit.ToolkitItem;
+import tanager.domain.toolkit.ToolkitKind;
 import tanager.ui.i18n.Msg;
 
 /**
@@ -14,6 +15,8 @@ public enum Badge {
     LOCAL(Optional.of(Msg.TOOLKIT_BADGE_LOCAL)),
     PARENT(Optional.of(Msg.TOOLKIT_BADGE_PARENT)),
     MANAGED(Optional.of(Msg.TOOLKIT_BADGE_MANAGED)),
+    /** 도구가 스스로 쌓은 메모리(#379) — 범위보다 "사람이 쓰지 않았다"가 더 알릴 일이다. */
+    AUTO(Optional.of(Msg.TOOLKIT_BADGE_AUTO)),
     SHADOWED(Optional.of(Msg.TOOLKIT_BADGE_SHADOWED));
 
     private final Optional<Msg> label;
@@ -31,6 +34,9 @@ public enum Badge {
     public static Badge of(ToolkitItem item) {
         if (item.shadowed()) {
             return SHADOWED;
+        }
+        if (item.kind() == ToolkitKind.AUTO_MEMORY) {
+            return AUTO;
         }
         return switch (item.scope()) {
             case PROJECT, USER -> NONE;

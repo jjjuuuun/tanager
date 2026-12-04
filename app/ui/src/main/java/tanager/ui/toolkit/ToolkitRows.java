@@ -13,8 +13,11 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import tanager.domain.toolkit.Attribute;
+import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolkitItem;
+import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitView;
 
 /**
@@ -23,7 +26,7 @@ import tanager.domain.toolkit.ToolkitView;
  * <ul>
  *   <li>맨 위는 범위 그룹({@link ToolkitGroup}) Local · Global, 그 안에 종류 섹션(#324). 항목이 있는 그룹 · 섹션만, 순서대로. 머리에 (거른 뒤의)
  *       항목 수.
- *   <li>섹션 안은 이름순(대소문자 무시). 가려진 항목은 가린 항목이 같은 그룹 · 섹션에 보이면 그 바로 아래에 붙는다.
+ *   <li>섹션 안은 이름순(대소문자 무시)이고 자동 메모리는 끝에 모은다(#379). 가려진 항목은 가린 항목이 같은 그룹 · 섹션에 보이면 그 바로 아래에 붙는다.
  *   <li>접은 그룹 · 섹션은 머리만. 거르는 동안은 접은 것도 편다(맞은 항목이 숨지 않게).
  *   <li>거르기는 이름 · 설명에 대소문자 없이 들어 있는지. 맞는 것이 없으면 {@link Row.NoMatch} 한 줄.
  * </ul>
@@ -31,6 +34,13 @@ import tanager.domain.toolkit.ToolkitView;
 public final class ToolkitRows {
     private static final Comparator<ToolkitItem> BY_NAME =
             Comparator.comparing(ToolkitItem::name, String.CASE_INSENSITIVE_ORDER);
+    // 자동 메모리는 수십 개일 수 있어 사람이 쓴 메모리 · 규칙 사이에 섞지 않고 섹션 끝에 모은다. 그 안에서는 세션 시작 때 읽히는
+    // 목록 파일(load=index)이 맨 앞이다(#379)
+    private static final Comparator<ToolkitItem> IN_SECTION = Comparator.comparing(
+                    (ToolkitItem item) -> item.kind() == ToolkitKind.AUTO_MEMORY)
+            .thenComparing(item -> !(item.kind() == ToolkitKind.AUTO_MEMORY && isIndex(item)))
+            .thenComparing(BY_NAME);
+    private static final Attribute INDEX = new Attribute("load", new AttributeValue.Plain("index"));
 
     private ToolkitRows() {}
 
@@ -206,11 +216,15 @@ public final class ToolkitRows {
                         .orElse(false);
     }
 
-    // 이름순, 그다음 가려진 항목을 가린 항목 바로 아래로 옮긴다(가린 항목이 이 목록에 있을 때만)
+    private static boolean isIndex(ToolkitItem item) {
+        return item.attributes().contains(INDEX);
+    }
+
+    // 이름순(자동 메모리는 끝에), 그다음 가려진 항목을 가린 항목 바로 아래로 옮긴다(가린 항목이 이 목록에 있을 때만)
     private static List<ToolkitItem> ordered(
             List<ToolkitItem> items, Function<ToolkitItem, Optional<ToolkitItem>> winnerOf) {
         List<ToolkitItem> sorted = new ArrayList<>(items);
-        sorted.sort(BY_NAME);
+        sorted.sort(IN_SECTION);
         Map<ToolkitItem, List<ToolkitItem>> attached = new HashMap<>();
         List<ToolkitItem> placed = new ArrayList<>();
         for (ToolkitItem item : sorted) {

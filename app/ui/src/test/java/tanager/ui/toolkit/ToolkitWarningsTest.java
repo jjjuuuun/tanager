@@ -42,4 +42,15 @@ class ToolkitWarningsTest {
         // then
         assertThat(texts).hasSameSizeAs(Problem.values());
     }
+
+    @Test
+    @DisplayName("항목이 많아 일부만 읽었으면 폴더와 몇 개 중 몇 개인지 알린다(#379)")
+    void truncatedTellsHowMany() {
+        // when
+        String text = ToolkitWarnings.text(new ToolkitWarning.Truncated(
+                new SourceRef(Items.path("/home/me/.claude/projects/-w/memory")), 200, 230));
+
+        // then
+        assertThat(text).contains("memory").contains("200").contains("230");
+    }
 }

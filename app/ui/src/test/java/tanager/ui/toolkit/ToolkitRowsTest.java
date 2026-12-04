@@ -12,6 +12,8 @@ import java.util.Set;
 import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.domain.toolkit.Attribute;
+import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
@@ -83,6 +85,53 @@ class ToolkitRowsTest {
         assertThat(Badge.PARENT.label()).contains("상위");
         assertThat(Badge.MANAGED.label()).contains("조직");
         assertThat(Badge.SHADOWED.label()).contains("가려짐");
+    }
+
+    @Test
+    @DisplayName("자동 메모리는 범위와 상관없이 자동 배지다(#379)")
+    void autoMemoryBadge() {
+        // then
+        assertThat(Badge.of(item(ToolkitKind.AUTO_MEMORY, "a", ToolkitScope.LOCAL)))
+                .isEqualTo(Badge.AUTO);
+        assertThat(Badge.AUTO.label()).contains("자동");
+    }
+
+    @Test
+    @DisplayName("메모리 섹션에서 자동 메모리는 다른 메모리 · 규칙 뒤에 목록 파일부터, 그다음 이름순으로 모인다(#379)")
+    void autoMemoryGroupedAtEndOfSection() {
+        // given
+        ToolkitItem index = item(ToolkitKind.AUTO_MEMORY, "MEMORY.md", ToolkitScope.LOCAL);
+        index = new ToolkitItem(
+                index.provider(),
+                index.kind(),
+                index.name(),
+                index.scope(),
+                index.description(),
+                index.source(),
+                List.of(new Attribute("load", new AttributeValue.Plain("index"))),
+                false);
+        ToolkitView view = view(
+                index,
+                item(ToolkitKind.MEMORY, "CLAUDE.md", ToolkitScope.PROJECT),
+                item(ToolkitKind.AUTO_MEMORY, "zeta", ToolkitScope.LOCAL),
+                item(ToolkitKind.AUTO_MEMORY, "alpha", ToolkitScope.LOCAL),
+                item(ToolkitKind.RULE, "style.md", ToolkitScope.PROJECT),
+                item(ToolkitKind.MEMORY, "CLAUDE.local.md", ToolkitScope.LOCAL));
+
+        // when
+        List<Row> rows = ToolkitRows.of(view, state(), NO_WINNER);
+
+        // then — 목록 파일(load=index)이 자동 메모리 맨 앞
+        assertThat(names(rows))
+                .containsExactly(
+                        "[LOCAL] 6",
+                        "# MEMORY 6",
+                        "CLAUDE.local.md",
+                        "CLAUDE.md",
+                        "style.md",
+                        "MEMORY.md",
+                        "alpha",
+                        "zeta");
     }
 
     @Test
