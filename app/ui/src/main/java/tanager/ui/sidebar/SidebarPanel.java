@@ -3,6 +3,7 @@ package tanager.ui.sidebar;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -10,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +51,7 @@ import tanager.domain.history.Alias;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryTree;
+import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.PinnedEntry;
 import tanager.domain.history.ShellEnvironment;
@@ -164,10 +167,10 @@ public final class SidebarPanel {
         // 줄 높이를 고정하고 큰 모델로 두어 줄 폭을 늘 지금 트리 폭으로 다시 잰다 — 폭을 바꿔도 말줄임 · 오른쪽 날짜가 따라간다
         tree.setRowHeight(ROW_HEIGHT);
         tree.setLargeModel(true);
-        // 애니메이션을 끄면 Loop 는 돌지 않고 렌더러가 글자로 그린다
+        // 애니메이션을 끄면 Loop 는 돌지 않고 렌더러가 글자로 그린다. 보이는 준비 중 줄만 다시 그린다
         this.spin = new Loop(() -> motion.get(), fraction -> {
             turn = fraction;
-            tree.repaint();
+            repaintPending();
         });
         tree.setCellRenderer(new SidebarRenderer(() -> turn));
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
@@ -418,14 +421,16 @@ public final class SidebarPanel {
 
     /** 대화를 처음 읽는 중인 것이 바뀌었다(#387). 다시 그리고, 10초가 지날 때 한 번 더 그린다. EDT 에서 부른다. */
     public void conversationReads(ConversationReads next) {
-        this.reads = Objects.requireNonNull(next, "next");
+        Objects.requireNonNull(next, "next");
         Instant now = clock.instant();
-        for (Instant since : next.loading().values()) {
-            Duration left = Loading.untilSlow(since, now);
-            if (!left.isZero()) {
+        // 새로 시작한 읽기에만 건다 — 같은 값을 다시 받아도 타이머가 늘지 않게
+        for (Map.Entry<ImportOrigin, Instant> entry : next.loading().entrySet()) {
+            Duration left = Loading.untilSlow(entry.getValue(), now);
+            if (!entry.getValue().equals(reads.loading().get(entry.getKey())) && !left.isZero()) {
                 delay.after(left, this::requestRefresh);
             }
         }
+        this.reads = next;
         requestRefresh();
     }
 
@@ -652,7 +657,7 @@ public final class SidebarPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 Optional.ofNullable(tree.getSelectionPath()).ifPresent(path -> {
-                    java.awt.Rectangle bounds = tree.getPathBounds(path);
+                    Rectangle bounds = tree.getPathBounds(path);
                     showMenu(path, bounds.x, bounds.y + bounds.height);
                 });
             }
@@ -734,12 +739,38 @@ public final class SidebarPanel {
                 .map(SidebarItem.class::cast);
     }
 
-    /** 트리(테스트용). */
     /** 준비 중 원호가 도는 중인가(테스트용). */
     boolean loadingTurning() {
         return spin.running();
     }
 
+    /** 준비 중 표시가 붙은 줄 번호(위에서 아래로). */
+    List<Integer> pendingRows() {
+        List<Integer> rows = new ArrayList<>();
+        for (int row = 0; row < tree.getRowCount(); row++) {
+            Object node = ((DefaultMutableTreeNode) tree.getPathForRow(row).getLastPathComponent()).getUserObject();
+            if (node instanceof SidebarItem item && item.decoration() instanceof SidebarItem.Decoration.Pending) {
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    // 원호 한 프레임: 화면에 없으면 건너뛰고, 보이는 준비 중 줄의 칸만 다시 그린다
+    private void repaintPending() {
+        if (!tree.isShowing()) {
+            return;
+        }
+        Rectangle visible = tree.getVisibleRect();
+        for (int row : pendingRows()) {
+            Rectangle bounds = tree.getRowBounds(row);
+            if (bounds != null && bounds.intersects(visible)) {
+                tree.repaint(bounds);
+            }
+        }
+    }
+
+    /** 트리(테스트용). */
     JTree tree() {
         return tree;
     }

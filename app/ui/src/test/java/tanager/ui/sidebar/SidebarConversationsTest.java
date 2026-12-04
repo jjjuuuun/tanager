@@ -657,6 +657,45 @@ class SidebarConversationsTest {
         assertThat(onEdt(panel::loadingTurning)).isTrue();
     }
 
+    @Test
+    @DisplayName("원호가 돌 때 다시 그릴 줄은 준비 중 표시가 붙은 줄뿐이다 — 트리 전체가 아니다(#387)")
+    void onlyPendingRowsRepaint() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+
+        // when
+        List<String> rows = onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            List<String> labels = new ArrayList<>();
+            for (int row : panel.pendingRows()) {
+                labels.add(itemAt(panel.tree(), row).label());
+            }
+            return labels;
+        });
+
+        // then
+        assertThat(rows).containsExactly("WSL · Ubuntu", "a");
+    }
+
+    @Test
+    @DisplayName("같은 읽기를 다시 알려도 '아직 읽는 중' 타이머는 origin 마다 한 번만 건다(#387)")
+    void slowTimerOncePerRead() {
+        // given
+        history.set(claudeHistory());
+        SidebarPanel panel = loadingPanel(ON);
+
+        // when
+        onEdt(() -> {
+            panel.conversationReads(readingUbuntu(NOW));
+            panel.conversationReads(readingUbuntu(NOW));
+            return null;
+        });
+
+        // then
+        assertThat(delay.pending()).isEqualTo(1);
+    }
+
     // 렌더러가 그 줄에 붙인 준비 중 표시의 글자(도는 모양이면 빈 글자). 표시가 없으면 empty
     private static Optional<String> drawnLoading(JTree tree, String label) {
         TreePath path = pathOf(tree, label);

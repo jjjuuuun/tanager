@@ -18,6 +18,11 @@ public final class ManualDelay implements Delay {
         due.add(new Due(now + delay.toNanos(), task));
     }
 
+    /** 걸려 있고 아직 부르지 않은 일 수. */
+    public int pending() {
+        return due.size();
+    }
+
     /** {@code amount} 만큼 시간을 보낸다. */
     public void advance(Duration amount) {
         long until = now + amount.toNanos();
