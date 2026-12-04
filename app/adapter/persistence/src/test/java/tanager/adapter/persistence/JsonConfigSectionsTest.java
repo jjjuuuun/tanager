@@ -505,6 +505,21 @@ class JsonConfigSectionsTest {
     }
 
     @Test
+    @DisplayName("toolkit.autoConnectUsage 는 없으면 켬이고, false 면 끔, true · false 가 아니면 켬 + 형식 경고(#390)")
+    void autoConnectUsage() throws IOException {
+        // when · then
+        assertThat(load("{ \"toolkit\": {} }").config().toolkit().autoConnectUsage())
+                .isTrue();
+        LoadedConfig off = load("{ \"toolkit\": { \"autoConnectUsage\": false } }");
+        assertThat(off.config().toolkit())
+                .isEqualTo(new ToolkitConfig(List.of(), true, java.util.Map.of(), true, false));
+        assertThat(off.warnings()).isEmpty();
+        LoadedConfig bad = load("{ \"toolkit\": { \"autoConnectUsage\": \"no\" } }");
+        assertThat(bad.config().toolkit().autoConnectUsage()).isTrue();
+        assertThat(bad.warnings()).containsExactly(ignored("toolkit.autoConnectUsage", IgnoredReason.NOT_BOOLEAN));
+    }
+
+    @Test
     @DisplayName("toolkit 이 객체가 아니면 기본값이고 형식 경고를 낸다")
     void toolkitNotObjectFallsBack() throws IOException {
         // when

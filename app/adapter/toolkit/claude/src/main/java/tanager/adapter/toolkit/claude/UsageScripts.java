@@ -17,7 +17,12 @@ final class UsageScripts {
 
     /** 이미 입력을 {@code $input} 에 읽은 bash 스크립트에 더할 한 줄. {@code set -euo pipefail} 아래서도 스크립트를 끝내지 않는다. */
     static String bashLine(String file) {
-        return "tanager_limits=$(printf '%s' \"$input\" | tr -d '\\r\\n'"
+        return bashLine(file, "input");
+    }
+
+    /** 이미 입력을 {@code $<variable>} 에 읽은 bash 스크립트에 더할 한 줄(#390 — 자동 연결이 그 스크립트의 변수 이름을 쓴다). */
+    static String bashLine(String file, String variable) {
+        return "tanager_limits=$(printf '%s' \"$" + variable + "\" | tr -d '\\r\\n'"
                 + " | grep -o '\"rate_limits\" *: *{[^{}]*\\({[^{}]*}[^{}]*\\)*}' || true);"
                 + " if [ -n \"$tanager_limits\" ]; then printf '{%s}\\n' \"$tanager_limits\" > " + bashQuote(file)
                 + "; fi";
@@ -33,8 +38,14 @@ final class UsageScripts {
 
     /** 이미 입력을 {@code $input_json} 에 읽은 PowerShell 스크립트에 더할 한 줄(공식 예제의 변수 이름). */
     static String powerShellLine(String file) {
-        return "if ($input_json.rate_limits) { [IO.File]::WriteAllText(" + powerShellQuote(file)
-                + ", (@{ rate_limits = $input_json.rate_limits } | ConvertTo-Json -Depth 5 -Compress)) }";
+        return powerShellLine(file, "input_json");
+    }
+
+    /** 이미 입력을 {@code $<variable>} 에 읽은 PowerShell 스크립트에 더할 한 줄(#390). */
+    static String powerShellLine(String file, String variable) {
+        String json = "$" + variable;
+        return "if (" + json + ".rate_limits) { [IO.File]::WriteAllText(" + powerShellQuote(file)
+                + ", (@{ rate_limits = " + json + ".rate_limits } | ConvertTo-Json -Depth 5 -Compress)) }";
     }
 
     /** 새 PowerShell 상태줄 스크립트. */
@@ -59,11 +70,11 @@ final class UsageScripts {
                 + JSON.writeValueAsString(command) + "\n  }\n}\n";
     }
 
-    private static String bashQuote(String text) {
+    static String bashQuote(String text) {
         return "'" + text.replace("'", "'\\''") + "'";
     }
 
-    private static String powerShellQuote(String text) {
+    static String powerShellQuote(String text) {
         return "'" + text.replace("'", "''") + "'";
     }
 }

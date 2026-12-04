@@ -12,6 +12,8 @@ import java.util.Optional;
 import java.util.Set;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.UsageError;
+import tanager.application.port.out.UsageLink;
+import tanager.application.port.out.UsageLinkState;
 import tanager.application.port.out.UsageSetup;
 import tanager.application.port.out.UsageSource;
 import tanager.domain.history.ShellEnvironment;
@@ -23,13 +25,15 @@ import tanager.domain.toolkit.UsageLimit;
 
 /**
  * Claude Code 의 5시간 · 주간 사용률(FR-TK-11, #326). Claude Code 가 {@code statusLine} 명령에 넘기는 {@code rate_limits} 를 사용자의
- * 스크립트가 남긴 파일만 읽는다 — 로그인 정보({@code .credentials.json}) · {@code ~/.claude.json} · 설정 파일은 읽지도 쓰지도 않는다. 파일 위치는
- * 위치 표의 {@code usageFile}(설정 {@code toolkit.paths.claude-code.usageFile})이다. 읽은 내용은 로그에 남기지 않는다.
+ * 스크립트가 남긴 파일만 읽는다 — 로그인 정보({@code .credentials.json}) · {@code ~/.claude.json} 은 읽지 않는다. 파일 위치는 위치 표의 {@code
+ * usageFile}(설정 {@code toolkit.paths.claude-code.usageFile})이다. 읽은 내용은 로그에 남기지 않는다. 사용자 폴더의 {@code settings.json} ·
+ * 상태줄 스크립트를 쓰는 것은 자동 연결({@link #connect}, #390, ADR-0025)뿐이고 {@link UsageLinkWriter} 가 한다.
  */
 public final class ClaudeUsageSource implements UsageSource {
     private static final System.Logger LOG = System.getLogger(ClaudeUsageSource.class.getName());
 
     private final FileOpener opener;
+    private final UsageLinkWriter links;
 
     /** {@code ServiceLoader} 용. */
     public ClaudeUsageSource() {
@@ -38,6 +42,7 @@ public final class ClaudeUsageSource implements UsageSource {
 
     ClaudeUsageSource(FileOpener opener) {
         this.opener = Objects.requireNonNull(opener, "opener");
+        this.links = new UsageLinkWriter();
     }
 
     @Override
@@ -91,11 +96,33 @@ public final class ClaudeUsageSource implements UsageSource {
         if (locations.userDir().isEmpty() || locations.usageFile().isEmpty()) {
             return List.of();
         }
-        WorkspacePath userDir = locations.userDir().get().env();
-        String usage = slashed(locations.usageFile().get().env());
-        UsageSetup bash = bash(query.env(), userDir, usage);
-        return switch (query.env().family()) {
-            case WINDOWS -> List.of(powerShell(query.env(), userDir, usage), bash);
+        List<UsageSetup> setups = setups(
+                query.env(),
+                locations.userDir().get().env(),
+                slashed(locations.usageFile().get().env()));
+        UsageLinkState state = link(query).state();
+        return setups.stream().map(setup -> setup.withLink(state)).toList();
+    }
+
+    @Override
+    public UsageLink link(ProviderQuery query) {
+        return links.inspect(query);
+    }
+
+    @Override
+    public UsageLink connect(ProviderQuery query) {
+        return links.connect(query);
+    }
+
+    /** 자동 연결이 새로 만들 때 쓰는 방법 — 연결 방법 창의 첫째(Windows 는 PowerShell: Git Bash 가 있든 없든 돈다, 공식 문서). */
+    static UsageSetup recommended(ShellEnvironment env, WorkspacePath userDir, String usage) {
+        return setups(env, userDir, usage).getFirst();
+    }
+
+    private static List<UsageSetup> setups(ShellEnvironment env, WorkspacePath userDir, String usage) {
+        UsageSetup bash = bash(env, userDir, usage);
+        return switch (env.family()) {
+            case WINDOWS -> List.of(powerShell(env, userDir, usage), bash);
             case LINUX, MACOS -> List.of(bash);
         };
     }
@@ -109,7 +136,8 @@ public final class ClaudeUsageSource implements UsageSource {
                 UsageScripts.settings(UsageScripts.bashCommand(script)),
                 script,
                 UsageScripts.bashScript(usage),
-                UsageScripts.bashLine(usage));
+                UsageScripts.bashLine(usage),
+                UsageLinkState.NOT_CONNECTED);
     }
 
     private static UsageSetup powerShell(ShellEnvironment env, WorkspacePath userDir, String usage) {
@@ -121,11 +149,12 @@ public final class ClaudeUsageSource implements UsageSource {
                 UsageScripts.settings(UsageScripts.powerShellCommand(script)),
                 script,
                 UsageScripts.powerShellScript(usage),
-                UsageScripts.powerShellLine(usage));
+                UsageScripts.powerShellLine(usage),
+                UsageLinkState.NOT_CONNECTED);
     }
 
     // Claude Code 는 Windows 에서도 상태줄 명령을 Git Bash 로 돌릴 수 있어 역슬래시를 쓰지 않는다(공식 문서). 리눅스 경로의 구분자는 그대로다
-    private static String slashed(WorkspacePath path) {
+    static String slashed(WorkspacePath path) {
         return switch (path.env().family()) {
             case WINDOWS -> path.path().replace('\\', '/');
             case LINUX, MACOS -> path.path();

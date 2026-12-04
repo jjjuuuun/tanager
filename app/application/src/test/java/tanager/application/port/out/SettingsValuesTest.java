@@ -38,7 +38,9 @@ class SettingsValuesTest {
                                                 new PathSetting.Single("D:\\cfg"),
                                                 "extraProjectDirs",
                                                 new PathSetting.Multiple(List.of("/a", "/b"))),
-                                        Map.of()))));
+                                        Map.of())),
+                        true,
+                        false));
     }
 
     private static final AppConfig CHANGED = config(
@@ -118,11 +120,12 @@ class SettingsValuesTest {
     }
 
     @Test
-    @DisplayName("도구함 — 공급자 목록 · 대화 가져오기 · 모든 환경의 위치 지정")
+    @DisplayName("도구함 — 공급자 목록 · 대화 가져오기 · 사용률 자동 연결 · 모든 환경의 위치 지정")
     void toolkit() {
         assertThat(value("toolkit", "providers")).contains(new JsonValue.Array(List.of(text("claude-code"))));
         assertThat(value("toolkit", "importClaudeProjects")).contains(new JsonValue.Bool(false));
         assertThat(value("toolkit", "resumeOnRestore")).contains(new JsonValue.Bool(true));
+        assertThat(value("toolkit", "autoConnectUsage")).contains(new JsonValue.Bool(false));
         assertThat(value("toolkit", "paths", "claude-code", "userDir")).contains(text("D:\\cfg"));
         assertThat(value("toolkit", "paths", "claude-code", "extraProjectDirs"))
                 .contains(new JsonValue.Array(List.of(text("/a"), text("/b"))));
