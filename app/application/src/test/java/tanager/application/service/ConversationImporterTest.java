@@ -586,6 +586,29 @@ class ConversationImporterTest {
     }
 
     @Test
+    @DisplayName("읽은 결과가 상태에 반영되기 전에는 같은 origin 을 또 읽지 않는다 — 61초 뒤 창 활성화가 끼어들어도(#387)")
+    void noSecondReadBeforeApplied() {
+        // given — 읽었지만 actor 가 아직 반영하지 않았다
+        start();
+        loadHistory();
+        settings(AppConfig.defaults());
+        actor.submit(current -> new Transition<>(
+                current.withEnvironments(List.of(WIN, UBUNTU)),
+                List.of(new AppEvent.EnvironmentsChanged(List.of(WIN, UBUNTU))),
+                true));
+        actorExecutor.runAll();
+        io.runAll();
+
+        // when
+        clock.advance(Duration.ofSeconds(61));
+        importer.refresh();
+        settle();
+
+        // then
+        assertThat(scanned()).containsExactly(WIN);
+    }
+
+    @Test
     @DisplayName("다시 읽기(60초 뒤 창 활성화)는 처음 읽기가 아니라 알리지 않는다(#387)")
     void rereadIsNotReported() {
         // given

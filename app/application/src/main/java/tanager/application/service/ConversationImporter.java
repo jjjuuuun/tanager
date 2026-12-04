@@ -263,7 +263,8 @@ public final class ConversationImporter implements ImportConversationsUseCase {
             answered = true;
         } finally {
             boolean done = answered;
-            applied.whenComplete((_, _) -> settled(read.origin(), done));
+            // 반영하지 못했으면(actor 가 거부 · 명령 예외) 다음에 다시 처음 읽기다. 실행기가 일을 버리면(종료) 진행 중으로 남는다 — 종료 때만이다
+            applied.whenComplete((_, failure) -> settled(read.origin(), done && failure == null));
         }
     }
 
