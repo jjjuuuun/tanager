@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -151,7 +152,7 @@ class PaneControllerTest {
         // given
         startAndConnect();
         host.filesText = "\"C:\\my docs\\b.txt\"";
-        List<java.nio.file.Path> files = List.of(java.nio.file.Path.of("C:\\my docs\\b.txt"));
+        List<Path> files = List.of(Path.of("C:\\my docs\\b.txt"));
 
         // when
         onEdt(() -> {
@@ -177,7 +178,7 @@ class PaneControllerTest {
 
         // when
         onEdt(() -> {
-            controller.pasteFiles(List.of(java.nio.file.Path.of("C:\\a.txt")));
+            controller.pasteFiles(List.of(Path.of("C:\\a.txt")));
             return null;
         });
         drain();
@@ -1170,7 +1171,7 @@ class PaneControllerTest {
         }
     }
 
-    private record FilesAsked(List<java.nio.file.Path> files, ShellProfile shell) {}
+    private record FilesAsked(List<Path> files, ShellProfile shell) {}
 
     private static final class RecordingHost implements PaneController.Host {
         volatile boolean focused = true;
@@ -1206,7 +1207,7 @@ class PaneControllerTest {
         volatile String filesText = "";
 
         @Override
-        public Optional<String> filesText(List<java.nio.file.Path> files, ShellProfile shell) {
+        public Optional<String> filesText(List<Path> files, ShellProfile shell) {
             filesAsked.add(new FilesAsked(files, shell));
             return Optional.of(filesText);
         }

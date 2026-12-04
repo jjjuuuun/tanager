@@ -32,15 +32,15 @@ final class FolderDrops extends TransferHandler {
         }
         Point at = support.getDropLocation().getDropPoint();
         DataFlavor[] flavors = support.getDataFlavors();
-        // 탐색기의 기본 동작은 같은 드라이브면 옮기기다 — 옮기기로 받으면 원본이 사라질 수 있어 복사로만 받는다
         boolean files = isFiles(flavors);
-        if (files && (support.getSourceDropActions() & COPY) == 0) {
+        int fileAction = fileDropAction(support.getSourceDropActions());
+        if (files && fileAction == NONE) {
             view.endFolderHover();
             return false;
         }
         boolean accepted = hover(flavors, at.x, at.y);
         if (accepted && files) {
-            support.setDropAction(COPY);
+            support.setDropAction(fileAction);
         }
         return accepted;
     }
@@ -78,6 +78,14 @@ final class FolderDrops extends TransferHandler {
             return false;
         }
         return view.dropFiles(files, x, y);
+    }
+
+    /**
+     * 탐색기 파일을 받을 동작(#384). 탐색기의 기본 동작은 같은 드라이브면 옮기기라 옮기기로 받으면 원본이 사라질 수 있다 — 끄는 쪽이 어떤 동작을
+     * 골랐든 복사로만 받고, 끄는 쪽이 복사를 주지 않으면 받지 않는다({@link #NONE}).
+     */
+    static int fileDropAction(int sourceActions) {
+        return (sourceActions & COPY) != 0 ? COPY : NONE;
     }
 
     // 폴더 형식이 먼저다(같은 앱 안에서 끈 것)

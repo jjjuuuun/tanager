@@ -24,7 +24,7 @@ final class FilePasteHandler implements TerminalCopyPasteHandler {
 
     private final TerminalCopyPasteHandler text = new DefaultTerminalCopyPasteHandler();
     private final Supplier<Clipboard> clipboard;
-    // 창의 셸이 뜬 뒤에 위젯이 단다 — 그 전에는 파일을 넣지 않는다. EDT 에서 쓰고 읽는다
+    // 창이 위젯을 만들 때 단다. 셸을 모르면(기동 중 · 선택 화면) 그 함수가 empty 라 넣지 않는다. EDT 에서 쓰고 읽는다
     private Function<List<Path>, Optional<String>> files = NO_SHELL;
 
     /** @param clipboard 읽을 클립보드(보통 시스템 클립보드). 부를 때마다 묻는다 */

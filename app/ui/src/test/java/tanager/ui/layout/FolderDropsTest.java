@@ -185,4 +185,17 @@ class FolderDropsTest {
         assertThat(drops.drop(new Files(List.of()), 450, 200)).isFalse();
         assertThat(pastes).isEmpty();
     }
+
+    @Test
+    @DisplayName("탐색기 파일은 복사로만 받는다 — 옮기기를 골라 끌어도 복사, 복사를 주지 않으면 받지 않는다(#384)")
+    void fileDropsAreCopyOnly() {
+        // when · then
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY_OR_MOVE)).isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY | TransferHandler.LINK))
+                .isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY)).isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.MOVE)).isEqualTo(TransferHandler.NONE);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.LINK)).isEqualTo(TransferHandler.NONE);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.NONE)).isEqualTo(TransferHandler.NONE);
+    }
 }
