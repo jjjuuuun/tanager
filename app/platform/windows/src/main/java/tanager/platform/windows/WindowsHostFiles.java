@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -157,7 +158,19 @@ final class WindowsHostFiles implements HostFiles {
                     asking.remove(distro, mine);
                 }
             }
-            Result<Known, HomeError> shared = running.join();
+            Result<Known, HomeError> shared;
+            try {
+                shared = running.join();
+            } catch (CompletionException e) {
+                // 앞 호출이 던진 것을 그대로 — 감싼 예외를 받는 쪽이 모르게 하지 않는다
+                if (e.getCause() instanceof RuntimeException cause) {
+                    throw cause;
+                }
+                if (e.getCause() instanceof Error cause) {
+                    throw cause;
+                }
+                throw e;
+            }
             if (shared.error().isPresent()) {
                 return shared.map(found -> found.answer(names));
             }
