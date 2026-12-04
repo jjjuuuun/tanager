@@ -42,6 +42,7 @@ final class ArtifactNodes {
                 case ArtifactPart.Worktree(StoredItem item) ->
                     worktrees.add(folder(name(item.path()), name(item.path()), item, now, zone));
                 case ArtifactPart.OlderConversations(int count) -> older += count;
+                case ArtifactPart.Changes changes -> {}
             }
         }
         if (older > 0) {

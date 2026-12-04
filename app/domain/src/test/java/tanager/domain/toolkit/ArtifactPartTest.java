@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -45,5 +47,19 @@ class ArtifactPartTest {
         assertThatThrownBy(() -> new StoredItem(FILE, 0, -1, false, Optional.empty()))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new ArtifactPart.OlderConversations(0)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("대화의 파일별 바뀐 줄 요약은 복사해 담는다")
+    void changes() {
+        // given
+        Map<WorkspacePath, ChangeSummary> files = new HashMap<>(Map.of(FILE, ChangeSummary.counted(3, 1)));
+
+        // when
+        ArtifactPart.Changes changes = new ArtifactPart.Changes(new ConversationId("c1"), files);
+        files.clear();
+
+        // then
+        assertThat(changes.files()).containsEntry(FILE, ChangeSummary.counted(3, 1));
     }
 }
