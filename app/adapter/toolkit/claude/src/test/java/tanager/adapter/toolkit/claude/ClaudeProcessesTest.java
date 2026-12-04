@@ -40,13 +40,13 @@ class ClaudeProcessesTest {
         sessions = Files.createDirectories(hostHome.resolve(".claude").resolve("sessions"));
     }
 
+    private ConversationQuery query() {
+        return new ConversationQuery(
+                UBUNTU, HOME, Map.of(), Map.of(), path -> path.equals(HOME) ? Optional.of(hostHome) : Optional.empty());
+    }
+
     private List<ConversationProcess> processes() {
-        return importer.processes(new ConversationQuery(
-                UBUNTU,
-                HOME,
-                Map.of(),
-                Map.of(),
-                path -> path.equals(HOME) ? Optional.of(hostHome) : Optional.empty()));
+        return importer.processes(query());
     }
 
     @Test
@@ -104,5 +104,33 @@ class ClaudeProcessesTest {
 
         // when / then
         assertThat(processes()).isEmpty();
+    }
+
+    // ---- 이어 열 대화의 기록(#386) ----
+
+    @Test
+    @DisplayName("projects/<아무 폴더>/<id>.jsonl 이 있으면 기록이 있다 — 지금 폴더가 아니어도(claude --resume 이 모든 프로젝트에서 찾는다)(#386)")
+    void hasRecordInAnyProject() throws IOException {
+        // given
+        Path other = Files.createDirectories(
+                hostHome.resolve(".claude").resolve("projects").resolve("-home-me-other"));
+        Files.writeString(other.resolve("c-1.jsonl"), "{}\n");
+        Files.createDirectories(other.resolve("c-2"));
+
+        // when / then
+        assertThat(importer.hasRecord(query(), new ConversationId("c-1"))).isTrue();
+        assertThat(importer.hasRecord(query(), new ConversationId("c-2")))
+                .as("같은 이름 폴더는 기록이 아니다")
+                .isFalse();
+        assertThat(importer.hasRecord(query(), new ConversationId("c-3"))).isFalse();
+    }
+
+    @Test
+    @DisplayName("projects/ 가 없으면 기록이 없고, 홈을 앱 경로로 바꿀 수 없으면(위치를 모름) 있다고 본다(#386)")
+    void hasRecordWithoutProjects() {
+        // when / then
+        assertThat(importer.hasRecord(query(), new ConversationId("c-1"))).isFalse();
+        ConversationQuery unknown = new ConversationQuery(UBUNTU, HOME, Map.of(), Map.of(), path -> Optional.empty());
+        assertThat(importer.hasRecord(unknown, new ConversationId("c-1"))).isTrue();
     }
 }
