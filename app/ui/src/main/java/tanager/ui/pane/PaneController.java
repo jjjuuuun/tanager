@@ -148,6 +148,8 @@ public final class PaneController {
 
     private final JLabel header = new JLabel();
     private final JLabel warning = new JLabel(WARNING_MARK);
+    // Claude Code 가 입력을 기다림(#375). 상태가 정하고 메인 창이 awaitingInput 으로 알린다
+    private final AwaitingBadge awaiting = new AwaitingBadge();
     // 머리줄 왼쪽 끌기 손잡이(#151). 머리줄 어디를 끌어도 되지만 끌 수 있다는 표시와 안내를 여기에 둔다
     private final JLabel grip = new JLabel(new HeaderIcon(HeaderIcon.Shape.GRIP, ColorToken.MUTED));
     private final JPanel headerBar = new JPanel(new BorderLayout());
@@ -395,6 +397,16 @@ public final class PaneController {
             case PaneState.Picking _ -> picker.requestFocusInWindow();
             case PaneState.Launching _, PaneState.Running _, PaneState.Closed _ -> widget.requestFocusInWindow();
         }
+    }
+
+    /** Claude Code 가 이 창에서 입력을 기다리면 머리줄에 "입력 대기" 를 보인다(#375). EDT 에서 부른다. */
+    public void awaitingInput(boolean on) {
+        awaiting.show(on);
+    }
+
+    /** 머리줄의 입력 대기 표시(테스트용). */
+    JLabel awaitingBadge() {
+        return awaiting.component();
     }
 
     /** 머리줄 글자(테스트용). */
@@ -685,7 +697,8 @@ public final class PaneController {
         header.addMouseListener(headerMouse);
         warning.addMouseListener(headerMouse);
         grip.addMouseListener(headerMouse);
-        for (JComponent part : List.of(headerBar, header, warning, grip)) {
+        awaiting.component().addMouseListener(headerMouse);
+        for (JComponent part : List.of(headerBar, header, warning, grip, awaiting.component())) {
             part.addMouseListener(hoverMouse);
         }
         // 폭이 바뀌면 경로 줄임을 다시 계산한다
@@ -724,6 +737,7 @@ public final class PaneController {
         // GridBagLayout 은 한 줄로 놓고 세로 가운데에 맞춘다
         JPanel right = new JPanel(new GridBagLayout());
         right.setOpaque(false);
+        right.add(awaiting.component());
         right.add(warning);
         addButton(right, new LayoutAction.Split(Orientation.ROW), HeaderIcon.Shape.SPLIT_RIGHT, Msg.LAYOUT_SPLIT_RIGHT);
         addButton(

@@ -16,6 +16,8 @@ public enum Msg {
     PANE_REJECTED("pane.rejected"),
     PANE_REJECTED_TRANSITION("pane.rejected.transition"),
     PANE_REJECTED_ENVIRONMENT("pane.rejected.environment"),
+    PANE_AWAITING_INPUT("pane.awaitingInput"),
+    PANE_AWAITING_INPUT_TIP("pane.awaitingInput.tip"),
     PICKER_TITLE("picker.title"),
     PICKER_REMEMBER("picker.remember"),
     PICKER_KEYS("picker.keys"),

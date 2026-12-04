@@ -78,10 +78,14 @@ public record LiveSessions(Map<PaneId, LiveSession> byPane, int nextNumber) {
                 .flatMap(live -> live.session()
                         .cwdChanged(path)
                         .value()
-                        .map(moved -> replaced(new LiveSession(pane, live.number(), moved, Optional.of(path)))));
+                        .map(moved -> replaced(
+                                new LiveSession(pane, live.number(), moved, Optional.of(path), live.awaitingInput()))));
     }
 
-    /** {@code pane} 의 셸이 {@code exitCode} 로 끝났다. 모르는 창 · 이미 끝난 창이면 그대로다. 마지막 경로는 유지한다. */
+    /**
+     * {@code pane} 의 셸이 {@code exitCode} 로 끝났다. 모르는 창 · 이미 끝난 창이면 그대로다. 마지막 경로는 유지하고, 입력 기다림은 푼다 — 셸이
+     * 끝났으면 그 안의 Claude Code 도 없다.
+     */
     public LiveSessions exited(PaneId pane, int exitCode) {
         Objects.requireNonNull(pane, "pane");
         return Optional.ofNullable(byPane.get(pane))
@@ -90,6 +94,30 @@ public record LiveSessions(Map<PaneId, LiveSession> byPane, int nextNumber) {
                         .value()
                         .map(ended -> replaced(new LiveSession(pane, live.number(), ended, live.lastReported()))))
                 .orElse(this);
+    }
+
+    /**
+     * {@code pane} 의 Claude Code 가 입력을 기다리는지를 {@code awaiting} 으로 바꾼다(#375). 바뀌었으면 새 값, 아니면 빈 값이다. 변화 없음: 이미 같은
+     * 값 · 모르는 창 · 기다림으로 바꾸려는데 Running 이 아니다.
+     */
+    public Optional<LiveSessions> awaitingInput(PaneId pane, boolean awaiting) {
+        Objects.requireNonNull(pane, "pane");
+        return Optional.ofNullable(byPane.get(pane))
+                .filter(live -> live.awaitingInput() != awaiting)
+                .filter(live -> !awaiting || live.session().state() instanceof SessionState.Running)
+                .map(live ->
+                        replaced(new LiveSession(pane, live.number(), live.session(), live.lastReported(), awaiting)));
+    }
+
+    /** Claude Code 가 입력을 기다리는 창들(#375). */
+    public Set<PaneId> awaitingInput() {
+        Set<PaneId> panes = new HashSet<>();
+        for (LiveSession live : byPane.values()) {
+            if (live.awaitingInput()) {
+                panes.add(live.pane());
+            }
+        }
+        return Set.copyOf(panes);
     }
 
     /** 창이 닫혔다. 그 번호는 다시 쓰지 않는다. */

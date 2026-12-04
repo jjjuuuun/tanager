@@ -85,7 +85,7 @@ public final class TanagerApp {
                         assembly.profiles(),
                         assembly.historyTree(),
                         assembly.historyManager(),
-                        PaneCommands.of(assembly.panes()),
+                        PaneCommands.of(assembly.panes(), assembly.awaitingInput()),
                         assembly.panes(),
                         assembly.settings(),
                         assembly.settingsRegistry(),

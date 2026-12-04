@@ -182,7 +182,7 @@ public final class SessionStarter implements StartSessionUseCase {
                 .map(launched -> tracked(pane, launched, installed, notices, fresh));
     }
 
-    /** 돌려주기 전에 (1) 창의 세션 등록 (2) 시작 명령 · cwd 추적 (3) 종료 등록 순으로 붙인다. */
+    /** 돌려주기 전에 (1) 창의 세션 등록 (2) 시작 명령 · cwd 추적 (3) Claude Code 입력 기다림 판정(#375) (4) 종료 등록 순으로 붙인다. */
     private StartedSession tracked(
             PaneId pane, Launched launched, Integration integration, List<StartNotice> notices, boolean fresh) {
         TerminalSession running = launched.running();
@@ -193,6 +193,7 @@ public final class SessionStarter implements StartSessionUseCase {
         RecordVisitUseCase recorder = fresh ? commands.launched(pane, running, stream, reportsCwd, visits) : visits;
         followCwd(pane, running, stream, integration, notices, recorder);
         long pid = stream.pid();
+        stream.subscribe(new AwaitingInputTracker(pane, pid, state));
         stream.onExit().thenAccept(code -> state.submit(current -> exited(current, pane, pid, code)));
         CompletionStage<TerminalSession> exited = stream.onExit().thenApply(code -> expect(running.exited(code)));
         return new StartedSession(running, stream, exited, notices);

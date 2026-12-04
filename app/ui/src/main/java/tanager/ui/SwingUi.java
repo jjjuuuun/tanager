@@ -43,6 +43,7 @@ import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.UiLanguage;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
@@ -151,6 +152,8 @@ public final class SwingUi {
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
         AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
+        // 창별 대화(#386)는 복원 때 창보다 먼저 올 수 있다 — 기다림 표시(#375)가 대화 줄을 찾을 때 쓴다
+        AtomicReference<Map<PaneId, ConversationRef>> latestPaneConversations = new AtomicReference<>(Map.of());
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -177,8 +180,17 @@ public final class SwingUi {
                 latestTitles.set(ConversationTitles.of(listed));
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
             }
-            if (event instanceof AppEvent.SessionsChanged) {
+            if (event instanceof AppEvent.SessionsChanged(var live)) {
                 Optional.ofNullable(shown.get()).ifPresent(MainWindow::sessionsChanged);
+                // 셸이 끝나거나 창이 닫혀 풀린 기다림(#375)
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(live.awaitingInput()));
+            }
+            if (event instanceof AppEvent.AwaitingInputChanged(var awaiting)) {
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(awaiting));
+            }
+            if (event instanceof AppEvent.PaneConversationsChanged(var byPane)) {
+                latestPaneConversations.set(byPane);
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.paneConversationsChanged(byPane));
             }
             // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
@@ -248,6 +260,7 @@ public final class SwingUi {
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
             window.titlesChanged(latestTitles.get());
+            window.paneConversationsChanged(latestPaneConversations.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,
