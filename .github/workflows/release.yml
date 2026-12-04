@@ -8,10 +8,17 @@ on:
 permissions:
   contents: write
 
+# 같은 태그의 실행은 하나씩만(태그를 다시 올리거나 이벤트가 늦게 와 두 번 시작될 때, v1.2.2 #380)
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   verify-main:
     name: 태그가 main 위에 있는지 확인
     runs-on: ubuntu-latest
+    outputs:
+      exists: ${{ steps.release.outputs.exists }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -24,9 +31,22 @@ jobs:
             echo "::error::태그 $GITHUB_REF_NAME 가 main 의 릴리스 커밋(first-parent)이 아닙니다. dev → main 릴리스 PR 병합 후 main 끝에서 태그하세요."
             exit 1
           }
+      - id: release
+        name: 이미 올라간 Release 인지 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 이미 있으면 패키징 · 올리기를 건너뛴다(실패로 끝내지 않는다). 있는 Release 는 바꾸지 않는다
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Release $GITHUB_REF_NAME 가 이미 있어 건너뜁니다."
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
 
   package-windows:
     needs: verify-main
+    if: needs.verify-main.outputs.exists != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v5
@@ -36,7 +56,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "25"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: 버전 = 태그
         shell: pwsh
         run: echo "TANAGER_VERSION=$($env:GITHUB_REF_NAME.TrimStart('v'))" >> $env:GITHUB_ENV
@@ -63,7 +83,7 @@ jobs:
           if (-not $env:TANAGER_VERSION.Contains('-')) { $files += "Tanager-$env:TANAGER_VERSION-windows-x64.msi" }
           ./.github/scripts/write-checksums.ps1 -Path $files
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-dist
           path: |
@@ -79,7 +99,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: windows-dist
           path: dist
