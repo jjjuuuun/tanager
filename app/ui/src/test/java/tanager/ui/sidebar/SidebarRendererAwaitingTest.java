@@ -1,0 +1,125 @@
+package tanager.ui.sidebar;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.awt.Component;
+import java.awt.Graphics2D;
+import java.awt.Point;
+import java.awt.image.BufferedImage;
+import java.util.Optional;
+import java.util.Set;
+import javax.swing.JTree;
+import javax.swing.LookAndFeel;
+import javax.swing.UIManager;
+import javax.swing.tree.DefaultMutableTreeNode;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
+import tanager.domain.history.VisitSource;
+import tanager.ui.theme.ColorToken;
+import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.ThemeColors;
+
+/** 사이드바 트리의 실행 중 대화 줄: 기다리는 창에서 도는 대화는 초록 점 옆에 경고색 점(#375). */
+class SidebarRendererAwaitingTest {
+    private static final ConversationId ID = new ConversationId("c1");
+    private static final ConversationRef TALK = new ConversationRef(VisitSource.CLAUDE_CODE, ID);
+    private static final int WIDTH = 320;
+    private static final int HEIGHT = 24;
+
+    private LookAndFeel previous;
+
+    @BeforeEach
+    void installTheme() throws Exception {
+        previous = UIManager.getLookAndFeel();
+        UIManager.setLookAndFeel(new SoftDarkLaf());
+    }
+
+    @AfterEach
+    void restoreTheme() throws Exception {
+        UIManager.setLookAndFeel(previous);
+    }
+
+    private static SidebarItem conversation(boolean running) {
+        return new SidebarItem(
+                new NodeKey.Conversation(VisitSource.CLAUDE_CODE, ID),
+                "작업 정리",
+                Optional.empty(),
+                Optional.empty(),
+                SidebarItem.Kind.CONVERSATION,
+                false,
+                Optional.empty(),
+                false,
+                false,
+                new SidebarItem.Decoration.Dated("1h", Optional.empty(), running));
+    }
+
+    private static ConversationLine render(SidebarRenderer renderer, SidebarItem item) {
+        Component c = renderer.getTreeCellRendererComponent(
+                new JTree(), new DefaultMutableTreeNode(item), false, false, true, 0, false);
+        assertThat(c).isInstanceOf(ConversationLine.class);
+        ConversationLine line = (ConversationLine) c;
+        line.setSize(WIDTH, HEIGHT);
+        return line;
+    }
+
+    private static int pixel(ConversationLine line, Point at) {
+        BufferedImage image = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        line.paint(g);
+        g.dispose();
+        return image.getRGB(at.x, at.y) & 0xFFFFFF;
+    }
+
+    private static int rgb(ColorToken token) {
+        return ThemeColors.get(token).getRGB() & 0xFFFFFF;
+    }
+
+    @Test
+    @DisplayName("기다리는 창의 대화는 초록 점 옆에 경고색 점이 있다")
+    void awaitingConversationGetsWarnDot() {
+        // given
+        SidebarRenderer renderer = new SidebarRenderer();
+        renderer.awaiting(Set.of(TALK));
+
+        // when
+        ConversationLine line = render(renderer, conversation(true));
+
+        // then
+        assertThat(pixel(line, line.runningDot())).isEqualTo(rgb(ColorToken.OK));
+        assertThat(pixel(line, line.awaitingDot())).isEqualTo(rgb(ColorToken.WARN));
+    }
+
+    @Test
+    @DisplayName("기다리지 않는 대화에는 경고색 점이 없다")
+    void otherConversationHasNoWarnDot() {
+        // given
+        SidebarRenderer renderer = new SidebarRenderer();
+
+        // when
+        ConversationLine line = render(renderer, conversation(true));
+
+        // then
+        assertThat(pixel(line, line.runningDot())).isEqualTo(rgb(ColorToken.OK));
+        assertThat(pixel(line, line.awaitingDot())).isNotEqualTo(rgb(ColorToken.WARN));
+    }
+
+    @Test
+    @DisplayName("기다림이 풀리면 다음 그리기부터 점이 없다")
+    void clearingRemovesDot() {
+        // given
+        SidebarRenderer renderer = new SidebarRenderer();
+        renderer.awaiting(Set.of(TALK));
+        render(renderer, conversation(true));
+
+        // when
+        renderer.awaiting(Set.of());
+        ConversationLine line = render(renderer, conversation(true));
+
+        // then
+        assertThat(pixel(line, line.awaitingDot())).isNotEqualTo(rgb(ColorToken.WARN));
+    }
+}

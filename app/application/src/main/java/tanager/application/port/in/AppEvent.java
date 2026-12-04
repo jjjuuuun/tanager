@@ -146,6 +146,16 @@ public sealed interface AppEvent {
         }
     }
 
+    /**
+     * Claude Code 가 입력을 기다리는 창이 바뀌었다(#375 — 일을 마침 · 권한 확인). 새 집합 전체를 싣는다 — 창 머리줄 · 탭 · 트리의 대화 줄에 표시한다.
+     * 저장하지 않는다. 셸이 끝나거나 창이 닫혀 풀린 기다림은 {@link SessionsChanged} 의 세션들({@code LiveSessions.awaitingInput()})로 온다.
+     */
+    record AwaitingInputChanged(Set<PaneId> panes) implements AppEvent {
+        public AwaitingInputChanged {
+            panes = Set.copyOf(panes);
+        }
+    }
+
     /** 대화 가져오기에 사용자에게 알릴 일이 생겼다 — 그 origin 은 이번 실행 동안 가져오지 않는다. 상태줄 알림 한 줄. */
     record ImportNotice(ImportProblem problem) implements AppEvent {
         public ImportNotice {

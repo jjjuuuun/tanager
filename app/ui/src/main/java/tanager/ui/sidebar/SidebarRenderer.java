@@ -4,12 +4,14 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.util.Set;
 import javax.swing.JTree;
 import javax.swing.JViewport;
 import javax.swing.SwingConstants;
 import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
+import tanager.domain.history.ConversationRef;
 import tanager.ui.html.Html;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.ThemeColors;
@@ -30,6 +32,13 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     // 이번 줄이 차지할 폭(모르면 음수)과 오른쪽 끝까지 채울지
     private int available = -1;
     private boolean fill;
+    // Claude Code 가 입력을 기다리는 창에서 도는 대화(#375)
+    private Set<ConversationRef> awaiting = Set.of();
+
+    /** 입력을 기다리는 창에서 도는 대화들 — 다음 그리기부터 초록 점 옆에 경고색 점을 찍는다(#375). */
+    void awaiting(Set<ConversationRef> conversations) {
+        awaiting = Set.copyOf(conversations);
+    }
 
     @Override
     public Component getTreeCellRendererComponent(
@@ -57,13 +66,25 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             case SidebarItem.Decoration.Dated dated -> {
                 line.setForeground(getForeground());
                 line.setToolTipText(getToolTipText());
-                line.show(item.label(), dated.date(), dated.highlight(), dated.running(), getFont(), available);
+                line.show(
+                        item.label(),
+                        dated.date(),
+                        dated.highlight(),
+                        dated.running(),
+                        awaits(item.key()),
+                        getFont(),
+                        available);
                 return line;
             }
             case SidebarItem.Decoration.ClaudeUse claude -> trailing(claude.conversations());
             case SidebarItem.Decoration.None _ -> {}
         }
         return this;
+    }
+
+    private boolean awaits(NodeKey key) {
+        return key instanceof NodeKey.Conversation(var source, var id)
+                && awaiting.contains(new ConversationRef(source, id));
     }
 
     // 말풍선 + 대화 수를 글자 뒤 오른쪽 끝에 둔다: 아이콘을 글자 뒤에 놓고 사이 간격으로 오른쪽 끝까지 민다
