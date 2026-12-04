@@ -61,6 +61,7 @@ import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.PasteFilesUseCase;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolDataUseCase;
@@ -247,6 +248,8 @@ final class MainWindow {
     private final Executor background;
     private final Measurement measurement;
     private final Supplier<OsInfo> osInfo;
+    // 탐색기에서 복사하거나 끌어 놓은 파일을 창의 셸 형식 경로로(#384)
+    private final PasteFilesUseCase filePaste;
     private boolean closing;
     // 설정 창(#274) — 비지 않으면 그 섹션을 연다(#302). 조립 전에는 설정 파일을 연다 — 창이 붙으면 settingsWindow 가 바꾼다
     private Consumer<Optional<String>> settingsWindowOpener = section -> openSettingsFile();
@@ -267,6 +270,7 @@ final class MainWindow {
             WatchUsageUseCase usage,
             QueryArtifactsUseCase artifacts,
             QueryToolDataUseCase toolData,
+            PasteFilesUseCase filePaste,
             Runnable onShutdown,
             TerminalSettings settings,
             Supplier<Motion> motion,
@@ -277,6 +281,7 @@ final class MainWindow {
             Measurement measurement,
             Supplier<OsInfo> osInfo) {
         this.osInfo = Objects.requireNonNull(osInfo, "osInfo");
+        this.filePaste = Objects.requireNonNull(filePaste, "filePaste");
         this.workspace = Objects.requireNonNull(initial, "initial");
         // 창을 만들기 전에 — 창마다 측정 고리를 단다(#222)
         this.measurement = Objects.requireNonNull(measurement, "measurement");
@@ -302,7 +307,7 @@ final class MainWindow {
                 GAP,
                 this::paneMinimum,
                 this::resizeTo,
-                new LayoutView.Drops(this::movePane, opener::openAt));
+                new LayoutView.Drops(this::movePane, opener::openAt, this::pasteFiles));
         this.tabBar = new TabBar(new Tabs(), motion);
         this.emptyView = new EmptyView(shell -> openShell(shell, ShellChooser.Target.NEW_TAB));
         emptyView.keysChanged(keys.current());
@@ -1201,6 +1206,15 @@ final class MainWindow {
         }
     }
 
+    // 탐색기에서 파일을 창 위에 놓았다(#384). 경로를 넣고 그 창에서 이어 칠 수 있게 포커스를 옮긴다
+    private void pasteFiles(PaneId pane, List<Path> files) {
+        PaneController target = panes.get(pane);
+        if (!closing && target != null) {
+            target.pasteFiles(files);
+            target.focus();
+        }
+    }
+
     /** 셸 통합이 알린 경로를 그 창에 넘긴다(#82). 모르는 창이면 버린다. EDT 에서 부른다. */
     void cwdChanged(PaneId paneId, WorkspacePath cwd) {
         PaneController pane = panes.get(paneId);
@@ -1397,6 +1411,11 @@ final class MainWindow {
         @Override
         public PaneMeter meter() {
             return measurement.pane(id);
+        }
+
+        @Override
+        public Optional<String> filesText(List<Path> files, ShellProfile shell) {
+            return filePaste.text(files, shell);
         }
 
         @Override

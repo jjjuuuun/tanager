@@ -1,5 +1,6 @@
 package tanager.ui.terminal;
 
+import com.jediterm.terminal.TerminalCopyPasteHandler;
 import com.jediterm.terminal.TerminalDisplay;
 import com.jediterm.terminal.TerminalStarter;
 import com.jediterm.terminal.TextStyle;
@@ -11,6 +12,7 @@ import com.jediterm.terminal.model.StyleState;
 import com.jediterm.terminal.model.TerminalSelection;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.terminal.ui.JediTermWidget;
+import com.jediterm.terminal.ui.TerminalAction;
 import com.jediterm.terminal.ui.TerminalPanel;
 import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
@@ -25,9 +27,12 @@ import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.text.AttributedString;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.swing.JScrollBar;
 import tanager.application.port.out.TerminalSize;
@@ -181,6 +186,41 @@ public final class TanagerTermWidget extends JediTermWidget {
                 .map(size -> TerminalSizes.of(size.getColumns(), size.getRows()));
     }
 
+    /**
+     * 붙여넣기에서 클립보드에 글자가 없고 파일 목록이 있으면 넣을 글자(#384). 창이 셸을 띄울 때 그 셸 형식으로 바꾸는 함수를 단다. EDT 에서 부른다.
+     */
+    public void pasteFilesAs(Function<List<Path>, Optional<String>> format) {
+        ((BundledBoldPanel) getTerminalPanel()).paste.filesAs(format);
+    }
+
+    /**
+     * {@code text} 를 붙여넣기로 셸에 보낸다(#384 — 끌어 놓은 경로). JediTerm 의 붙여넣기 동작이 클립보드 대신 이 글자를 한 번 받아 보낸다 —
+     * 안쪽 프로그램이 켠 bracketed paste · 키 입력과의 순서 · 맨 아래로 스크롤이 붙여넣기와 같다. Enter 는 붙이지 않는다. EDT 에서 부른다.
+     */
+    public void paste(String text) {
+        FilePasteHandler handler = ((BundledBoldPanel) getTerminalPanel()).paste;
+        handler.pasteOnce(Objects.requireNonNull(text, "text"));
+        try {
+            String name = settings.getPasteActionPresentation().getName();
+            KeyEvent none = new KeyEvent(
+                    getTerminalPanel(),
+                    KeyEvent.KEY_PRESSED,
+                    System.currentTimeMillis(),
+                    0,
+                    KeyEvent.VK_UNDEFINED,
+                    KeyEvent.CHAR_UNDEFINED);
+            for (TerminalAction action : getTerminalPanel().getActions()) {
+                if (action.getName().equals(name)) {
+                    action.actionPerformed(none);
+                    return;
+                }
+            }
+        } finally {
+            // 동작을 못 찾았거나 셸이 없어 읽지 않았으면 다음 붙여넣기로 새지 않게
+            handler.clearOnce();
+        }
+    }
+
     /** JediTerm 의 찾기 결과 표시용 스크롤바 대신 테마(FlatLaf)가 그리는 기본 스크롤바. */
     @Override
     protected JScrollBar createScrollBar() {
@@ -212,11 +252,21 @@ public final class TanagerTermWidget extends JediTermWidget {
         // 선택하면 복사(EDT 전용). 클립보드는 위젯 생성자가 상위 생성자 뒤에 넣는다
         private Supplier<Clipboard> clipboard;
         private boolean dragSelecting;
+        // 상위 생성자 안(createCopyPasteHandler)에서 넣는다 — 초기값을 두면 상위 생성자 뒤에 덮인다
+        private FilePasteHandler paste;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
             this.settings = settings;
             pickBold();
+        }
+
+        // 상위 생성자 안에서 불린다 — 글자가 없을 때 탐색기에서 복사한 파일을 경로로 붙여넣는다(#384)
+        @Override
+        protected TerminalCopyPasteHandler createCopyPasteHandler() {
+            // 클립보드 필드는 상위 생성자 뒤에 들어온다 — 붙여넣을 때 읽는다(선택하면 복사와 같은 클립보드)
+            paste = new FilePasteHandler(() -> clipboard.get());
+            return paste;
         }
 
         /** 바뀐 글꼴 · 줄 높이로 칸 크기를 다시 잰다. 열 · 행이 달라졌으면 JediTerm 이 셸에 resize 를 한 번 보낸다. */

@@ -21,6 +21,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.beans.PropertyChangeListener;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -127,6 +128,14 @@ public final class PaneController {
         default PaneMeter meter() {
             return PaneMeter.OFF;
         }
+
+        /**
+         * 탐색기에서 복사하거나 끌어 놓은 파일들({@code files}, 호스트 경로)을 {@code shell} 에 넣을 글자(#384). 넣지 않으면 empty. EDT 에서
+         * 불린다.
+         */
+        default Optional<String> filesText(List<Path> files, ShellProfile shell) {
+            return Optional.empty();
+        }
     }
 
     private final PaneId id;
@@ -188,7 +197,7 @@ public final class PaneController {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.host = Objects.requireNonNull(host, "host");
         this.focusBorder = new Animator(motion, 0, root::emphasis);
-        this.widget = new TanagerTermWidget(settings, host.meter());
+        this.widget = newWidget();
         layoutPane();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusOwner", focusListener);
     }
@@ -294,6 +303,27 @@ public final class PaneController {
     /** 편집 › 붙여넣기(#273): 클립보드를 셸로. 터미널 키(Ctrl+Shift+V)와 같은 동작이다. EDT 에서 부른다. */
     public void paste() {
         terminalAction(Msg.TERMINAL_PASTE.text());
+    }
+
+    /**
+     * 탐색기에서 이 창에 끌어 놓은 파일들(#384)을 이 셸 형식의 경로로 셸에 넣는다 — 붙여넣기와 같은 글자이고 Enter 는 없다. 셸이 실행 중이 아니면
+     * 무시한다. EDT 에서 부른다.
+     */
+    public void pasteFiles(List<Path> files) {
+        if (state instanceof PaneState.Running) {
+            filesText(files).ifPresent(widget::paste);
+        }
+    }
+
+    // 셸마다 새 위젯이다 — 붙여넣기가 지금 셸의 형식으로 파일 경로를 넣게 단다(#384)
+    private TanagerTermWidget newWidget() {
+        TanagerTermWidget created = new TanagerTermWidget(settings, host.meter());
+        created.pasteFilesAs(this::filesText);
+        return created;
+    }
+
+    private Optional<String> filesText(List<Path> files) {
+        return shell().flatMap(shell -> host.filesText(List.copyOf(files), shell));
     }
 
     // JediTerm 이 키로 부르는 동작을 이름으로 찾아 부른다 — 이름은 TerminalSettings 의 동작 이름이다
@@ -461,7 +491,7 @@ public final class PaneController {
         if (widgetConnected) {
             // 끝난 위젯은 다시 쓸 수 없다(ADR-0011) — 새 위젯을 놓고, 크기는 배치가 끝난 다음에 읽는다
             widget.close();
-            widget = new TanagerTermWidget(settings, host.meter());
+            widget = newWidget();
             widgetConnected = false;
             render();
         }

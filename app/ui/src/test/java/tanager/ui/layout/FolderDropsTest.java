@@ -5,6 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.datatransfer.DataFlavor;
 import java.awt.datatransfer.StringSelection;
 import java.awt.datatransfer.Transferable;
+import java.awt.datatransfer.UnsupportedFlavorException;
+import java.io.File;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,7 +42,31 @@ class FolderDropsTest {
 
     private record Open(WorkspacePath path, DropZone zone) {}
 
+    private record Paste(PaneId pane, List<Path> files) {}
+
     private final List<Open> opens = new ArrayList<>();
+    private final List<Paste> pastes = new ArrayList<>();
+
+    /** 탐색기에서 끈 파일 목록. */
+    private record Files(List<File> files) implements Transferable {
+        @Override
+        public DataFlavor[] getTransferDataFlavors() {
+            return new DataFlavor[] {DataFlavor.javaFileListFlavor};
+        }
+
+        @Override
+        public boolean isDataFlavorSupported(DataFlavor flavor) {
+            return DataFlavor.javaFileListFlavor.equals(flavor);
+        }
+
+        @Override
+        public Object getTransferData(DataFlavor flavor) throws UnsupportedFlavorException {
+            if (!isDataFlavorSupported(flavor)) {
+                throw new UnsupportedFlavorException(flavor);
+            }
+            return files;
+        }
+    }
 
     /** p1 | p2 를 606 × 400 에 놓은 창 영역. */
     private LayoutView view() {
@@ -50,7 +77,10 @@ class FolderDropsTest {
                 GAP,
                 () -> new PaneMinimum(0, 0),
                 (path, ratio) -> {},
-                new LayoutView.Drops((pane, zone) -> {}, (path, zone) -> opens.add(new Open(path, zone))));
+                new LayoutView.Drops(
+                        (pane, zone) -> {},
+                        (path, zone) -> opens.add(new Open(path, zone)),
+                        (pane, files) -> pastes.add(new Paste(pane, files))));
         Map<PaneId, JComponent> components = new LinkedHashMap<>();
         components.put(P1, new JPanel());
         components.put(P2, new JPanel());
@@ -113,5 +143,59 @@ class FolderDropsTest {
         assertThat(drops(view).canImport(paste)).isFalse();
         assertThat(drops(view).importData(paste)).isFalse();
         assertThat(opens).isEmpty();
+    }
+
+    @Test
+    @DisplayName("탐색기에서 끈 파일은 창 위에서 받는다(#384) — 창 사이 틈에서는 받지 않는다")
+    void hoverAcceptsFilesOverPanes() {
+        // given
+        FolderDrops drops = drops(view());
+        DataFlavor[] files = new Files(List.of(new File("C:\\a.txt"))).getTransferDataFlavors();
+
+        // when · then
+        assertThat(drops.hover(files, 450, 200)).isTrue();
+        assertThat(drops.hover(files, 303, 200)).isFalse();
+    }
+
+    @Test
+    @DisplayName("파일을 창 위에 놓으면 그 창에 그 경로들을 넣고(#384), 폴더처럼 새 창을 열지 않는다")
+    void dropPastesFilesIntoPaneUnderPoint() {
+        // given
+        FolderDrops drops = drops(view());
+        Files files = new Files(List.of(new File("C:\\a.txt"), new File("C:\\my docs\\b.txt")));
+
+        // when
+        boolean onPane = drops.drop(files, 450, 200);
+        boolean inGap = drops.drop(files, 303, 200);
+
+        // then
+        assertThat(onPane).isTrue();
+        assertThat(inGap).isFalse();
+        assertThat(pastes).containsExactly(new Paste(P2, List.of(Path.of("C:\\a.txt"), Path.of("C:\\my docs\\b.txt"))));
+        assertThat(opens).isEmpty();
+    }
+
+    @Test
+    @DisplayName("빈 파일 목록은 받지 않는다")
+    void emptyFileListIsRejected() {
+        // given
+        FolderDrops drops = drops(view());
+
+        // when · then
+        assertThat(drops.drop(new Files(List.of()), 450, 200)).isFalse();
+        assertThat(pastes).isEmpty();
+    }
+
+    @Test
+    @DisplayName("탐색기 파일은 복사로만 받는다 — 옮기기를 골라 끌어도 복사, 복사를 주지 않으면 받지 않는다(#384)")
+    void fileDropsAreCopyOnly() {
+        // when · then
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY_OR_MOVE)).isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY | TransferHandler.LINK))
+                .isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.COPY)).isEqualTo(TransferHandler.COPY);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.MOVE)).isEqualTo(TransferHandler.NONE);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.LINK)).isEqualTo(TransferHandler.NONE);
+        assertThat(FolderDrops.fileDropAction(TransferHandler.NONE)).isEqualTo(TransferHandler.NONE);
     }
 }

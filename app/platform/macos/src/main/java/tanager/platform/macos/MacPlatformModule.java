@@ -104,6 +104,12 @@ public final class MacPlatformModule implements PlatformModule {
                 }
             }
 
+            // macOS 의 환경(Posix)은 M7 에서 생긴다 — 지금 있는 환경으로는 읽을 수 없다
+            @Override
+            public Optional<WorkspacePath> workspacePath(Path host) {
+                return Optional.empty();
+            }
+
             @Override
             public Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables) {
                 return Result.err(new HomeError.NotRunnable(env));

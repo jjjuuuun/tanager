@@ -15,6 +15,7 @@ import tanager.application.port.in.AppEvents;
 import tanager.application.port.out.PlatformModule;
 import tanager.application.port.out.PtyLauncher;
 import tanager.application.port.out.UiLanguage;
+import tanager.application.service.FilePaste;
 import tanager.application.state.UiAppEvents;
 import tanager.domain.shared.Result;
 import tanager.ui.PaneCommands;
@@ -99,6 +100,8 @@ public final class TanagerApp {
                         assembly.usage(),
                         assembly.artifacts(),
                         assembly.toolData(),
+                        // 순수 계산이라 상태가 없다 — 플랫폼의 경로 규칙만 쓴다
+                        new FilePaste(platform.hostFiles(), platform.paths()),
                         assembly.appearance(),
                         language,
                         // state.json 은 조립 때 이미 읽었다 — 처음 그리는 배치가 복원한 작업 공간이다(#179)
