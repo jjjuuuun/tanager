@@ -30,10 +30,10 @@ class JsonWorkspaceRepositoryContractTest extends WorkspaceRepositoryContract {
         return repository;
     }
 
-    // 상위 버전(schemaVersion 3) 파일은 읽기 전용으로 열린다
+    // 상위 버전(schemaVersion 4) 파일은 읽기 전용으로 열린다
     @Override
     protected void arrangeReadOnly() throws IOException {
-        try (InputStream in = JsonWorkspaceRepositoryContractTest.class.getResourceAsStream("/state/v3-newer.json")) {
+        try (InputStream in = JsonWorkspaceRepositoryContractTest.class.getResourceAsStream("/state/v4-newer.json")) {
             Files.write(dir.resolve("state.json"), in.readAllBytes());
         }
     }

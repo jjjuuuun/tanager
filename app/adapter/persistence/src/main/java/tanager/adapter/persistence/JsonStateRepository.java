@@ -684,7 +684,10 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
             historyNode.set(KEY_IMPORTED_UNTIL, ImportWatermarks.write(history.importedUntil()));
         }
         if (workspace.isPresent()) {
-            root.set(KEY_WORKSPACE, WorkspaceJson.workspace(workspace.get().workspace()));
+            root.set(
+                    KEY_WORKSPACE,
+                    WorkspaceJson.workspace(
+                            workspace.get().workspace(), workspace.get().conversations()));
             root.set(KEY_WINDOW, WorkspaceJson.window(workspace.get().window(), windowBase));
         } else {
             windowBase.ifPresent(window -> root.set(KEY_WINDOW, window.deepCopy()));
