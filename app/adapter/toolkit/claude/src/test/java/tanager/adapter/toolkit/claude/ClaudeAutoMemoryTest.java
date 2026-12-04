@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -264,6 +265,7 @@ class ClaudeAutoMemoryTest {
                 .resolve("worktrees")
                 .resolve("feature"));
         write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/wt/feature/.git\n");
         write(
                 srvDir.resolve("wt").resolve("feature").resolve(".git"),
                 "gitdir: /srv/work/app/.git/worktrees/feature\n");
@@ -290,6 +292,7 @@ class ClaudeAutoMemoryTest {
                 .resolve("worktrees")
                 .resolve("app-wt"));
         write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/work/app-wt/.git\n");
         write(srvDir.resolve("work").resolve("app-wt").resolve(".git"), "gitdir: ../app/.git/worktrees/app-wt\n");
         write(memoryDir(ENCODED).resolve("MEMORY.md"), "# Shared\n");
 
@@ -330,6 +333,7 @@ class ClaudeAutoMemoryTest {
         Path gitDir = Files.createDirectories(
                 srvDir.resolve("repo.git").resolve("worktrees").resolve("b"));
         write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/wt/b/.git\n");
         write(srvDir.resolve("wt").resolve("b").resolve(".git"), "gitdir: /srv/repo.git/worktrees/b\n");
         write(memoryDir("-srv-repo-git").resolve("MEMORY.md"), "# Bare\n");
 
@@ -370,6 +374,7 @@ class ClaudeAutoMemoryTest {
                 .resolve("worktrees")
                 .resolve("feature"));
         Path commondir = write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/wt/feature/.git\n");
         write(
                 srvDir.resolve("wt").resolve("feature").resolve(".git"),
                 "gitdir: /srv/work/app/.git/worktrees/feature\n");
@@ -380,7 +385,7 @@ class ClaudeAutoMemoryTest {
 
         // when
         write(commondir, "../../..\n");
-        Files.setLastModifiedTime(commondir, java.nio.file.attribute.FileTime.fromMillis(0));
+        Files.setLastModifiedTime(commondir, FileTime.fromMillis(0));
         Optional<ScanStamp> stamp = provider.stamp(query);
 
         // then
@@ -405,6 +410,169 @@ class ClaudeAutoMemoryTest {
         // then
         assertThat(names(one, ToolkitKind.AUTO_MEMORY, ToolkitScope.LOCAL)).containsExactly("MEMORY.md");
         assertThat(autoMemory(two)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("worktree 의 gitdir 이 거꾸로 이 .git 파일을 가리키지 않으면 그 폴더 자신의 자동 메모리를 읽는다")
+    void worktreeWithoutBacklinkUsesFolder() throws IOException {
+        // given — gitdir 은 본 저장소를 가리키지만 본 저장소는 다른 worktree 를 안다
+        Path gitDir = Files.createDirectories(srvDir.resolve("work")
+                .resolve("app")
+                .resolve(".git")
+                .resolve("worktrees")
+                .resolve("feature"));
+        write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/elsewhere/.git\n");
+        write(
+                srvDir.resolve("wt").resolve("feature").resolve(".git"),
+                "gitdir: /srv/work/app/.git/worktrees/feature\n");
+        write(memoryDir(ENCODED).resolve("MEMORY.md"), "# Main\n");
+        write(memoryDir("-srv-wt-feature").resolve("MEMORY.md"), "# Own\n");
+
+        // when
+        ToolkitScan scan = scan(query(path(WSL, "/srv/wt/feature")));
+
+        // then
+        assertThat(autoMemory(scan))
+                .extracting(ToolkitItem::source)
+                .containsExactly(
+                        new SourceRef(path(WSL, "/home/dev/.claude/projects/-srv-wt-feature/memory/MEMORY.md")));
+    }
+
+    @Test
+    @DisplayName("본 저장소 .git 폴더 안이 바뀌어도(git 작업) stamp 가 같다 — .git 폴더는 있는지만 본다")
+    void gitFolderActivityKeepsStamp() throws IOException {
+        // given
+        Path git = Files.createDirectories(srvDir.resolve("work").resolve("app").resolve(".git"));
+        write(memoryDir(ENCODED).resolve("MEMORY.md"), "# Index\n");
+        ClaudeToolkitProvider provider = new ClaudeToolkitProvider();
+        ScanStamp scanned = ok(provider.scan(query(PROJECT))).stamp().orElseThrow();
+
+        // when
+        write(git.resolve("FETCH_HEAD"), "synthetic\n");
+        Files.setLastModifiedTime(git, FileTime.fromMillis(12_345));
+        Optional<ScanStamp> stamp = provider.stamp(query(PROJECT));
+
+        // then
+        assertThat(stamp).contains(scanned);
+    }
+
+    @Test
+    @DisplayName("Windows worktree 의 절대(C:/…) · 상대 gitdir 모두 본 저장소의 자동 메모리를 읽는다")
+    void windowsWorktrees() throws IOException {
+        // given — 본 저장소 C:\Users\dev\repo, worktree C:\Users\dev\wt\a(절대) · C:\Users\dev\wt\b(상대)
+        WorkspacePath home = path(WINDOWS, "C:\\Users\\dev");
+        Path winHome = Files.createDirectories(tmp.resolve("win"));
+        Path worktrees =
+                Files.createDirectories(winHome.resolve("repo").resolve(".git").resolve("worktrees"));
+        write(worktrees.resolve("a").resolve("commondir"), "../..\n");
+        write(worktrees.resolve("a").resolve("gitdir"), "C:/Users/dev/wt/a/.git\n");
+        write(winHome.resolve("wt").resolve("a").resolve(".git"), "gitdir: C:/Users/dev/repo/.git/worktrees/a\n");
+        write(worktrees.resolve("b").resolve("commondir"), "../..\n");
+        write(worktrees.resolve("b").resolve("gitdir"), "C:/Users/dev/wt/b/.git\n");
+        write(winHome.resolve("wt").resolve("b").resolve(".git"), "gitdir: ../../repo/.git/worktrees/b\n");
+        write(
+                winHome.resolve(".claude")
+                        .resolve("projects")
+                        .resolve("C--Users-dev-repo")
+                        .resolve("memory")
+                        .resolve("MEMORY.md"),
+                "# Repo\n");
+        ClaudeFixture windows = new ClaudeFixture().mount(home, winHome);
+        SourceRef expected =
+                new SourceRef(path(WINDOWS, "C:\\Users\\dev\\.claude\\projects\\C--Users-dev-repo\\memory\\MEMORY.md"));
+
+        for (String worktree : List.of("a", "b")) {
+            // when
+            ToolkitScan scan = scan(new ToolkitQuery(
+                    path(WINDOWS, "C:\\Users\\dev\\wt\\" + worktree), Optional.of(home), windows.hostFunction()));
+
+            // then
+            assertThat(autoMemory(scan)).extracting(ToolkitItem::source).containsExactly(expected);
+        }
+    }
+
+    @Test
+    @DisplayName("gitdir 이 다른 컴퓨터의 공유 폴더(UNC)면 따라가지 않는다 — 열지도 지문에 적지도 않고 그 폴더 자신의 자동 메모리를 읽는다")
+    void uncGitdirIsNotFollowed() throws IOException {
+        // given — 남이 만든 .git 파일이 \\evil\share 를 가리킨다. 따라가면 worktree 로 보일 모양을 다 갖춰 둔다
+        WorkspacePath home = path(WINDOWS, "C:\\Users\\dev");
+        Path winHome = Files.createDirectories(tmp.resolve("win"));
+        Path evil = Files.createDirectories(tmp.resolve("evil"));
+        Path gitDir = Files.createDirectories(
+                evil.resolve("repo").resolve(".git").resolve("worktrees").resolve("x"));
+        write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "C:/Users/dev/wt/x/.git\n");
+        write(winHome.resolve("wt").resolve("x").resolve(".git"), "gitdir: //evil/share/repo/.git/worktrees/x\n");
+        Path projects = winHome.resolve(".claude").resolve("projects");
+        write(projects.resolve("C--Users-dev-wt-x").resolve("memory").resolve("MEMORY.md"), "# Own\n");
+        write(projects.resolve("--evil-share-repo").resolve("memory").resolve("MEMORY.md"), "# Remote\n");
+        ClaudeFixture windows = new ClaudeFixture().mount(home, winHome).mount(path(WINDOWS, "\\\\evil\\share"), evil);
+        List<Path> opened = new CopyOnWriteArrayList<>();
+        ClaudeToolkitProvider provider = new ClaudeToolkitProvider(file -> {
+            opened.add(file);
+            return Files.newInputStream(file);
+        });
+        ToolkitQuery query =
+                new ToolkitQuery(path(WINDOWS, "C:\\Users\\dev\\wt\\x"), Optional.of(home), windows.hostFunction());
+
+        // when
+        ToolkitScan scan = ok(provider.scan(query));
+        ScanStamp stamp = provider.stamp(query).orElseThrow();
+
+        // then
+        assertThat(autoMemory(scan))
+                .extracting(ToolkitItem::source)
+                .containsExactly(new SourceRef(
+                        path(WINDOWS, "C:\\Users\\dev\\.claude\\projects\\C--Users-dev-wt-x\\memory\\MEMORY.md")));
+        assertThat(opened).noneMatch(file -> file.startsWith(evil));
+        assertThat(scan.stamp().orElseThrow().inputs().keySet()).noneMatch(file -> file.startsWith(evil));
+        assertThat(stamp.inputs().keySet()).noneMatch(file -> file.startsWith(evil));
+    }
+
+    @Test
+    @DisplayName("UNC 라도 .git 파일과 같은 공유 폴더 · \\\\wsl.localhost 안이면 따라간다")
+    void uncSameShareOrWslIsFollowed() throws IOException {
+        // given
+        WorkspacePath home = path(WINDOWS, "C:\\Users\\dev");
+        Path winHome = Files.createDirectories(tmp.resolve("win"));
+        Path server = Files.createDirectories(tmp.resolve("server"));
+        Path wsl = Files.createDirectories(tmp.resolve("wsl"));
+        Path shared = Files.createDirectories(
+                server.resolve("repo").resolve(".git").resolve("worktrees").resolve("s"));
+        write(shared.resolve("commondir"), "../..\n");
+        write(shared.resolve("gitdir"), "//server/share/wt/s/.git\n");
+        write(server.resolve("wt").resolve("s").resolve(".git"), "gitdir: //server/share/repo/.git/worktrees/s\n");
+        Path linux = Files.createDirectories(
+                wsl.resolve("repo").resolve(".git").resolve("worktrees").resolve("w"));
+        write(linux.resolve("commondir"), "../..\n");
+        write(linux.resolve("gitdir"), "C:/Users/dev/wt/w/.git\n");
+        write(
+                winHome.resolve("wt").resolve("w").resolve(".git"),
+                "gitdir: //wsl.localhost/Ubuntu/repo/.git/worktrees/w\n");
+        Path projects = winHome.resolve(".claude").resolve("projects");
+        write(projects.resolve("--server-share-repo").resolve("memory").resolve("MEMORY.md"), "# Shared\n");
+        write(projects.resolve("--wsl-localhost-Ubuntu-repo").resolve("memory").resolve("MEMORY.md"), "# Linux\n");
+        ClaudeFixture windows = new ClaudeFixture()
+                .mount(home, winHome)
+                .mount(path(WINDOWS, "\\\\server\\share"), server)
+                .mount(path(WINDOWS, "\\\\wsl.localhost\\Ubuntu"), wsl);
+
+        // when
+        ToolkitScan onShare = scan(
+                new ToolkitQuery(path(WINDOWS, "\\\\server\\share\\wt\\s"), Optional.of(home), windows.hostFunction()));
+        ToolkitScan toWsl = scan(
+                new ToolkitQuery(path(WINDOWS, "C:\\Users\\dev\\wt\\w"), Optional.of(home), windows.hostFunction()));
+
+        // then
+        assertThat(autoMemory(onShare))
+                .extracting(ToolkitItem::source)
+                .containsExactly(new SourceRef(
+                        path(WINDOWS, "C:\\Users\\dev\\.claude\\projects\\--server-share-repo\\memory\\MEMORY.md")));
+        assertThat(autoMemory(toWsl))
+                .extracting(ToolkitItem::source)
+                .containsExactly(new SourceRef(path(
+                        WINDOWS, "C:\\Users\\dev\\.claude\\projects\\--wsl-localhost-Ubuntu-repo\\memory\\MEMORY.md")));
     }
 
     @Test
@@ -530,6 +698,7 @@ class ClaudeAutoMemoryTest {
                 .resolve("worktrees")
                 .resolve("feature"));
         write(gitDir.resolve("commondir"), "../..\n");
+        write(gitDir.resolve("gitdir"), "/srv/wt/feature/.git\n");
         write(
                 srvDir.resolve("wt").resolve("feature").resolve(".git"),
                 "gitdir: /srv/work/app/.git/worktrees/feature\n");

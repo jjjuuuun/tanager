@@ -157,6 +157,26 @@ final class Collector {
         return Files.exists(path);
     }
 
+    /** {@link #present} 의 답. */
+    enum Presence {
+        MISSING,
+        FILE,
+        DIRECTORY
+    }
+
+    /**
+     * 그 경로가 있는지 · 무엇인지. 폴더는 수정 시각이 아니라 "있음"만 지문 입력으로 적는다 — 안이 자주 바뀌는 폴더(git 의 {@code .git/})
+     * 때문에 지문이 깨지지 않게. 파일과 없음은 {@link #exists} 처럼 시각을 적는다.
+     */
+    Presence present(Path path) {
+        if (Files.isDirectory(path)) {
+            inputs.putIfAbsent(path, Optional.of(Instant.EPOCH));
+            return Presence.DIRECTORY;
+        }
+        note(path);
+        return Files.isRegularFile(path) ? Presence.FILE : Presence.MISSING;
+    }
+
     /** 파일과 상관없는 경고(설정한 위치를 쓰지 못함 등). 지문 재기 중에는 버린다. */
     void warning(ToolkitWarning warning) {
         warn(Objects.requireNonNull(warning, "warning"));
