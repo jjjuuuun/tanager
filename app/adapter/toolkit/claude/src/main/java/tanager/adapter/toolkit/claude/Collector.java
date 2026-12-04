@@ -203,7 +203,9 @@ final class Collector {
     ToolkitScan scan(ScopePrecedence precedence) {
         List<ToolkitItem> marked = new ArrayList<>();
         for (ToolkitItem item : Shadowing.mark(items, precedence)) {
-            boolean blocked = exclusive.contains(item.kind())
+            // 꺼진 플러그인의 항목(#389)은 쓰이지 않으므로 가려짐도 달지 않는다
+            boolean blocked = item.origin().available()
+                    && exclusive.contains(item.kind())
                     && precedence
                             .exclusiveScope(item.kind())
                             .filter(owner -> owner != item.scope())

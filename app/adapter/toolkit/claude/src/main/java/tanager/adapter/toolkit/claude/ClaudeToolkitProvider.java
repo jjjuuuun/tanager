@@ -74,7 +74,10 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
             new AutoMemoryReader(),
             new RuleReader(),
             new McpReader(),
-            new SettingsReader());
+            new SettingsReader(),
+            // 계정 스킬이 플러그인보다 앞 — 같은 이름이면 계정 스킬이 이긴다(문서 skills "Names reserved for synced skills")
+            new AccountSkillReader(),
+            new PluginReader());
 
     private final FileOpener opener;
 

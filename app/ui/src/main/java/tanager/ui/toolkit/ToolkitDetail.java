@@ -10,6 +10,7 @@ import tanager.domain.toolkit.Attribute;
 import tanager.domain.toolkit.AttributeValue;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
+import tanager.domain.toolkit.ToolkitOrigin;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.ui.i18n.Msg;
 
@@ -19,7 +20,7 @@ import tanager.ui.i18n.Msg;
  *
  * @param title 스킬 · 커맨드는 {@code /이름}, 그 밖은 이름
  * @param description 설명(있으면)
- * @param scope 범위 전체 이름
+ * @param scope 범위 전체 이름. 계정 · 플러그인 출처면 그 출처가 붙는다(#389)
  * @param source 원본 파일(그 환경의 경로)
  * @param shadowedBy 가려졌으면 무엇이 앞서는지(가린 항목의 범위 · 원본, 없으면 관리형 설정이 막는다는 말)
  * @param attributes 속성(화면 언어의 이름표 · 보일 값, 원래 순서)
@@ -84,7 +85,7 @@ public record ToolkitDetail(
         return new ToolkitDetail(
                 typeable ? "/" + item.name() : item.name(),
                 item.description(),
-                scope(item.scope()),
+                scope(item),
                 item.source().file().path(),
                 shadowedBy,
                 lines,
@@ -96,6 +97,17 @@ public record ToolkitDetail(
     /** 터미널에 {@code /이름} 으로 부를 수 있는 종류. */
     static boolean typeable(ToolkitKind kind) {
         return kind == ToolkitKind.SKILL || kind == ToolkitKind.COMMAND;
+    }
+
+    /** 범위 전체 이름과 (계정 · 플러그인이면) 출처. */
+    static String scope(ToolkitItem item) {
+        String scope = scope(item.scope());
+        return switch (item.origin()) {
+            case ToolkitOrigin.Config _ -> scope;
+            case ToolkitOrigin.Account _ -> Msg.TOOLKIT_ORIGIN_ACCOUNT.text(scope);
+            case ToolkitOrigin.Plugin(String id, boolean enabled) ->
+                (enabled ? Msg.TOOLKIT_ORIGIN_PLUGIN : Msg.TOOLKIT_ORIGIN_PLUGIN_OFF).text(scope, id);
+        };
     }
 
     /** 범위 전체 이름. */

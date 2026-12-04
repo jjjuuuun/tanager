@@ -38,7 +38,7 @@ final class SettingsReader implements ClaudeReader {
     }
 
     // 문서: "Claude Code ignores hidden files and files that don't end in .json"
-    private static boolean isDropIn(String name) {
+    static boolean isDropIn(String name) {
         return name.endsWith(".json") && !name.startsWith(".");
     }
 

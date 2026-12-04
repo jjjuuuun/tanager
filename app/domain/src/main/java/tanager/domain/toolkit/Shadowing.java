@@ -25,7 +25,8 @@ public final class Shadowing {
      * 같은 공급자 · 이름 공간 · 이름끼리 우선순위가 가장 높은 하나만 남기고 나머지를 {@code shadowed=true} 로 한다. 이름 공간 안에서는 앞 종류가
      * 이기고, 같은 종류끼리는 범위 순서로 정한다. 독점 범위에 그 공급자 · 종류의 항목이 있으면 다른 범위의 같은 종류는 모두 가려진다. 표에 없는 종류는
      * 모두 {@code shadowed=false}. 표에 없는 범위는 표의 범위보다 지고, 같은 순위끼리는 목록에서 먼저 나온 쪽이 이긴다 — 그래서 묶음마다 이기는 항목은
-     * 독점에 막히지 않은 항목이 있으면 정확히 하나, 없으면 없다. 입력의 {@code shadowed} 는 보지 않으므로 멱등이다. 목록 순서는 바꾸지 않는다.
+     * 독점에 막히지 않은 항목이 있으면 정확히 하나, 없으면 없다. 쓸 수 없는 출처(꺼진 플러그인, #389)의 항목은 이기지도 가려지지도 않는다({@code
+     * shadowed=false}). 입력의 {@code shadowed} 는 보지 않으므로 멱등이다. 목록 순서는 바꾸지 않는다.
      */
     public static List<ToolkitItem> mark(List<ToolkitItem> items, ScopePrecedence precedence) {
         Objects.requireNonNull(items, "items");
@@ -34,7 +35,7 @@ public final class Shadowing {
         Map<Identity, Integer> winners = new HashMap<>();
         for (int i = 0; i < items.size(); i++) {
             ToolkitItem item = items.get(i);
-            if (!precedence.order().containsKey(item.kind()) || excluded(item, exclusions, precedence)) {
+            if (!contends(item, precedence) || excluded(item, exclusions, precedence)) {
                 continue;
             }
             Identity identity = identityOf(item, precedence);
@@ -46,9 +47,9 @@ public final class Shadowing {
         List<ToolkitItem> marked = new ArrayList<>(items.size());
         for (int i = 0; i < items.size(); i++) {
             ToolkitItem item = items.get(i);
-            boolean listed = precedence.order().containsKey(item.kind());
-            Integer winner = listed ? winners.get(identityOf(item, precedence)) : null;
-            boolean shadowed = listed && (winner == null || winner != i);
+            boolean contends = contends(item, precedence);
+            Integer winner = contends ? winners.get(identityOf(item, precedence)) : null;
+            boolean shadowed = contends && (winner == null || winner != i);
             marked.add(item.withShadowed(shadowed));
         }
         return List.copyOf(marked);
@@ -86,6 +87,11 @@ public final class Shadowing {
         return Optional.empty();
     }
 
+    /** 가려짐을 따지는 항목인가 — 표에 있는 종류이고 쓸 수 있는 출처(꺼진 플러그인이 아님, #389). */
+    private static boolean contends(ToolkitItem item, ScopePrecedence precedence) {
+        return precedence.order().containsKey(item.kind()) && item.origin().available();
+    }
+
     private static Set<Exclusion> exclusions(List<ToolkitItem> items, ScopePrecedence precedence) {
         Set<Exclusion> active = new HashSet<>();
         for (ToolkitItem item : items) {
@@ -102,7 +108,11 @@ public final class Shadowing {
 
     /** 이 항목이 그 종류를 독점하는 범위에 있는가. */
     private static boolean ownsExclusively(ToolkitItem item, ScopePrecedence precedence) {
-        return precedence.exclusiveScope(item.kind()).map(item.scope()::equals).orElse(false);
+        return item.origin().available()
+                && precedence
+                        .exclusiveScope(item.kind())
+                        .map(item.scope()::equals)
+                        .orElse(false);
     }
 
     private static Identity identityOf(ToolkitItem item, ScopePrecedence precedence) {

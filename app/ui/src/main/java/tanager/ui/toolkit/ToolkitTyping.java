@@ -18,7 +18,9 @@ public final class ToolkitTyping {
         /** 이름에 공백 · 제어 · 서식 문자가 있다 — 셸에 엉뚱한 글자가 간다. */
         BAD_NAME,
         /** 포커스 창에 실행 중인 셸이 없다. */
-        NO_SESSION
+        NO_SESSION,
+        /** 꺼진 플러그인의 것이라 Claude Code 에 없다(#389). */
+        UNAVAILABLE
     }
 
     /** 판정. */
@@ -57,6 +59,9 @@ public final class ToolkitTyping {
         Objects.requireNonNull(pane, "pane");
         if (item.kind() != ToolkitKind.SKILL && item.kind() != ToolkitKind.COMMAND) {
             return new Decision.Disabled(Reason.NOT_TYPEABLE);
+        }
+        if (!item.origin().available()) {
+            return new Decision.Disabled(Reason.UNAVAILABLE);
         }
         if (!safe(item.name())) {
             return new Decision.Disabled(Reason.BAD_NAME);
