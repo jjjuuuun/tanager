@@ -170,7 +170,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             if (Files.notExists(projects)) {
                 return false;
             }
-            try (DirectoryStream<Path> folders = Files.newDirectoryStream(projects, Files::isDirectory)) {
+            // 폴더인지 따로 묻지 않는다 — \\wsl.localhost 위에서는 항목마다 왕복이다. 파일이면 그 아래 이름이 없을 뿐이다
+            try (DirectoryStream<Path> folders = Files.newDirectoryStream(projects)) {
                 for (Path folder : folders) {
                     if (Files.isRegularFile(folder.resolve(name))) {
                         return true;

@@ -116,13 +116,16 @@ class ClaudeProcessesTest {
                 hostHome.resolve(".claude").resolve("projects").resolve("-home-me-other"));
         Files.writeString(other.resolve("c-1.jsonl"), "{}\n");
         Files.createDirectories(other.resolve("c-2"));
+        Files.writeString(other.getParent().resolve("c-3.jsonl"), "{}\n");
 
         // when / then
         assertThat(importer.hasRecord(query(), new ConversationId("c-1"))).isTrue();
         assertThat(importer.hasRecord(query(), new ConversationId("c-2")))
                 .as("같은 이름 폴더는 기록이 아니다")
                 .isFalse();
-        assertThat(importer.hasRecord(query(), new ConversationId("c-3"))).isFalse();
+        assertThat(importer.hasRecord(query(), new ConversationId("c-3")))
+                .as("projects/ 바로 아래 파일 · 그 파일을 폴더로 본 경로는 기록이 아니다")
+                .isFalse();
     }
 
     @Test
