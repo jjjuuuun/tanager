@@ -1,6 +1,7 @@
 package tanager.adapter.toolkit.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static tanager.adapter.toolkit.claude.ClaudeFixture.path;
 import static tanager.adapter.toolkit.claude.Scans.item;
 import static tanager.adapter.toolkit.claude.Scans.items;
@@ -469,6 +470,10 @@ class ClaudeAutoMemoryTest {
         // given — /srv/work/app 과 /srv/work/APP 은 WSL 에서 다른 폴더다
         write(memoryDir("-srv-work-APP").resolve("MEMORY.md"), "# Upper\n");
         write(memoryDir(ENCODED).resolve("MEMORY.md"), "# Lower\n");
+        // 대소문자를 가리지 않는 파일 시스템(Windows 러너)에서는 두 폴더가 하나다
+        try (var dirs = Files.list(memoryDir(ENCODED).getParent().getParent())) {
+            assumeTrue(dirs.count() == 2, "대소문자를 가리지 않는 파일 시스템");
+        }
 
         // when
         ToolkitScan scan = scan(query(PROJECT));
