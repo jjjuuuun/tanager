@@ -67,6 +67,7 @@ class ActivityRailTest {
         assertThat(rail.component().getBackground()).isEqualTo(ThemeColors.get(ColorToken.HEADER));
         assertThat(rail.button(SidebarView.FOLDERS).isFocusable()).isFalse();
         assertThat(rail.themeButton().getToolTipText()).isEqualTo("테마");
+        assertThat(rail.usageButton().getToolTipText()).isEqualTo("Claude Code 사용률");
     }
 
     @Test

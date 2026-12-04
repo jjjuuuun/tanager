@@ -5,10 +5,8 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.in.UsageReport;
@@ -22,10 +20,8 @@ import tanager.ui.i18n.Msg;
 /** 사용률 보고 → 막대 줄과 기준 시각(순수, FR-TK-11, #326). */
 final class UsageText {
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm");
-    private static final Duration DAY = Duration.ofDays(1);
 
     private final Messages messages;
-    private final Locale weekdays;
     private final ZoneId zone;
 
     /**
@@ -41,9 +37,8 @@ final class UsageText {
     /** 보일 줄들과 "어디 · 언제 기준". */
     record Shown(List<Row> rows, String basis) {}
 
-    UsageText(Messages messages, Locale locale, ZoneId zone) {
+    UsageText(Messages messages, ZoneId zone) {
         this.messages = Objects.requireNonNull(messages, "messages");
-        this.weekdays = "ko".equals(locale.getLanguage()) ? Locale.KOREAN : Locale.ENGLISH;
         this.zone = Objects.requireNonNull(zone, "zone");
     }
 
@@ -73,23 +68,13 @@ final class UsageText {
                 name,
                 limit.ratio(),
                 messages.text(Msg.USAGE_PERCENT, Math.round(limit.ratio() * 100)),
-                limit.resetsAt().map(at -> reset(at, now)).orElse(""),
+                limit.resetsAt().map(this::reset).orElse(""),
                 Optional.of(UsageReport.level(limit.ratio())));
     }
 
-    private String reset(Instant at, Instant now) {
-        Duration left = Duration.between(now, at);
-        if (left.compareTo(DAY) >= 0) {
-            ZonedDateTime local = at.atZone(zone);
-            return messages.text(
-                    Msg.USAGE_RESET_AT,
-                    local.getDayOfWeek().getDisplayName(TextStyle.SHORT, weekdays),
-                    local.format(TIME));
-        }
-        long minutes = Math.max(1, left.toMinutes());
-        return minutes < 60
-                ? messages.text(Msg.USAGE_RESET_MINUTES, minutes)
-                : messages.text(Msg.USAGE_RESET_HOURS, minutes / 60, minutes % 60);
+    private String reset(Instant at) {
+        ZonedDateTime local = at.atZone(zone);
+        return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
     }
 
     /** "3분 전 기준". 미래 시각(시계 차이)은 방금으로 본다. */

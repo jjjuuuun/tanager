@@ -3,6 +3,7 @@ package tanager.ui.usage;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Component;
+import java.awt.Container;
 import java.awt.Dialog;
 import java.awt.Font;
 import java.util.ArrayList;
@@ -30,7 +31,7 @@ import tanager.ui.theme.Spacing;
 import tanager.ui.theme.Themed;
 
 /**
- * 사용률 연결 방법(FR-TK-11, #326): 환경 · 셸을 고르면 붙일 조각 셋(새 스크립트 · 설정 · 이미 쓰는 스크립트에 더할 한 줄)을 보이고 복사한다. 파일을 쓰지
+ * 사용률 연결 방법(FR-TK-11, #326): 환경 · 셸을 고르면 붙일 조각 셋(이미 쓰는 스크립트에 더할 한 줄 · 새 스크립트 · 설정)을 보이고 복사한다. 파일을 쓰지
  * 않는다 — 붙이는 것은 사용자가 한다(도구함 원칙 FR-TK-07). EDT 에서만 쓴다.
  */
 final class UsageSetupPanel extends JPanel {
@@ -63,6 +64,9 @@ final class UsageSetupPanel extends JPanel {
         }
         chooser.addActionListener(e -> cards.show(pages, (String) chooser.getSelectedItem()));
         add(pages, BorderLayout.CENTER);
+        if (!setups.isEmpty()) {
+            add(sentence(Msg.USAGE_SETUP_AFTER.text()), BorderLayout.SOUTH);
+        }
     }
 
     /** {@code parent} 가 든 창 가운데에 띄운다. 조각을 붙이며 볼 수 있게 모달이 아니다. */
@@ -87,9 +91,6 @@ final class UsageSetupPanel extends JPanel {
     private JPanel page(UsageSetup setup) {
         List<JButton> buttons = new ArrayList<>();
         JPanel page = column();
-        page.add(heading(Msg.USAGE_SETUP_NEW.text()));
-        page.add(snippet(Msg.USAGE_SETUP_SCRIPT.text(setup.scriptFile()), setup.script(), buttons));
-        page.add(snippet(Msg.USAGE_SETUP_SETTINGS.text(setup.settingsFile()), setup.settings(), buttons));
         page.add(heading(Msg.USAGE_SETUP_HAVE.text()));
         page.add(snippet(
                 switch (setup.shell()) {
@@ -98,6 +99,9 @@ final class UsageSetupPanel extends JPanel {
                 },
                 setup.line(),
                 buttons));
+        page.add(heading(Msg.USAGE_SETUP_NEW.text()));
+        page.add(snippet(Msg.USAGE_SETUP_SCRIPT.text(setup.scriptFile()), setup.script(), buttons));
+        page.add(snippet(Msg.USAGE_SETUP_SETTINGS.text(setup.settingsFile()), setup.settings(), buttons));
         copies.add(buttons);
         return page;
     }
@@ -160,6 +164,24 @@ final class UsageSetupPanel extends JPanel {
 
     void choose(int index) {
         chooser.setSelectedIndex(index);
+    }
+
+    /** 보이는 문장들(위에서부터). */
+    String shownText() {
+        StringBuilder text = new StringBuilder();
+        collect(this, text);
+        // 줄바꿈 태그는 낱말 사이에만 들어간다
+        return text.toString().replace("<br>", " ");
+    }
+
+    private static void collect(Container from, StringBuilder text) {
+        for (Component child : from.getComponents()) {
+            if (child instanceof JLabel label && label.isVisible()) {
+                text.append(label.getText()).append('\n');
+            } else if (child instanceof Container box && box.isVisible()) {
+                collect(box, text);
+            }
+        }
     }
 
     /** 지금 고른 환경의 복사 단추들(위에서부터). */
