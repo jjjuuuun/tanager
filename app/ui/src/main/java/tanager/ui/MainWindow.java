@@ -545,18 +545,22 @@ final class MainWindow {
 
     // 포커스가 옮겨 오거나 앱이 활성화됐다 — 보는 창이 기다리던 창이면 표시를 지우고 알린다
     private void lookedAgain() {
-        if (!closing && awaiting.looked(lookedAt()).map(this::seen).isPresent()) {
+        if (closing) {
+            return;
+        }
+        Optional<PaneId> seen = awaiting.looked(lookedAt());
+        if (seen.isPresent()) {
+            seen(seen.get());
             showAwaiting();
         }
     }
 
-    private PaneId seen(PaneId pane) {
+    private void seen(PaneId pane) {
         commands.awaiting().seen(pane).whenComplete((changed, failure) -> {
             if (failure != null) {
                 LOG.log(System.Logger.Level.WARNING, "입력 기다림 표시를 지우다 예외가 났다", failure);
             }
         });
-        return pane;
     }
 
     private void showAwaiting() {
