@@ -38,25 +38,27 @@ final class Collector {
         T parse(InputStream in) throws IOException;
     }
 
-    private final Optional<FileOpener> opener;
+    private final FileOpener opener;
+    private final boolean scanning;
     private final Map<Path, Optional<Instant>> inputs = new LinkedHashMap<>();
     private final Set<Path> entered = new HashSet<>();
     private final List<ToolkitItem> items = new ArrayList<>();
     private final List<ToolkitWarning> warnings = new ArrayList<>();
     private final Set<ToolkitKind> exclusive = EnumSet.noneOf(ToolkitKind.class);
 
-    private Collector(Optional<FileOpener> opener) {
-        this.opener = opener;
+    private Collector(FileOpener opener, boolean scanning) {
+        this.opener = Objects.requireNonNull(opener, "opener");
+        this.scanning = scanning;
     }
 
     /** 파일 내용까지 읽어 항목 · 경고를 모은다. */
     static Collector scanning(FileOpener opener) {
-        return new Collector(Optional.of(Objects.requireNonNull(opener, "opener")));
+        return new Collector(opener, true);
     }
 
-    /** 폴더 목록과 수정 시각만 잰다. */
-    static Collector stamping() {
-        return new Collector(Optional.empty());
+    /** 폴더 목록과 수정 시각만 잰다. 내용은 {@link #peek} 로 길을 정하는 작은 파일만 읽는다. */
+    static Collector stamping(FileOpener opener) {
+        return new Collector(opener, false);
     }
 
     /** 폴더의 항목(이름 순). 폴더를 지문 입력으로 적는다 — 없는 폴더도(새로 생기면 지문이 바뀐다). */
@@ -121,13 +123,29 @@ final class Collector {
     /** 파일 내용을 {@code parser} 로 읽는다. 파일을 지문 입력으로 적는다. 지문 재기 중이거나 일반 파일이 아니면 empty, 읽지 못하면 {@code Unreadable} 경고를 싣고 empty. */
     <T> Optional<T> read(Location file, Parser<T> parser) {
         note(file.host());
-        if (opener.isEmpty() || !Files.isRegularFile(file.host())) {
+        if (!scanning || !Files.isRegularFile(file.host())) {
             return Optional.empty();
         }
-        try (InputStream in = opener.get().open(file.host())) {
+        try (InputStream in = opener.open(file.host())) {
             return Optional.of(parser.parse(in));
         } catch (IOException e) {
             warn(new ToolkitWarning.Unreadable(new SourceRef(file.env())));
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * 다음에 볼 곳을 정하는 작은 파일(git 의 {@code .git} 파일 등)을 앞 {@code maxBytes} 바이트만 읽는다. 지문 재기 중에도 읽는다 — 그래야 지문이
+     * scan 과 같은 길을 걷는다. 파일을 지문 입력으로 적는다. 일반 파일이 아니거나 읽지 못하면 경고 없이 empty — 항목이 아니라 길잡이다.
+     */
+    <T> Optional<T> peek(Location file, int maxBytes, Parser<T> parser) {
+        note(file.host());
+        if (!Files.isRegularFile(file.host())) {
+            return Optional.empty();
+        }
+        try (InputStream in = new BoundedInputStream(opener.open(file.host()), maxBytes)) {
+            return Optional.of(parser.parse(in));
+        } catch (IOException e) {
             return Optional.empty();
         }
     }
@@ -179,7 +197,7 @@ final class Collector {
     }
 
     private void warn(ToolkitWarning warning) {
-        if (opener.isPresent()) {
+        if (scanning) {
             warnings.add(warning);
         }
     }

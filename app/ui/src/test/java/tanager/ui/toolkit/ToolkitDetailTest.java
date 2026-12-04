@@ -220,4 +220,19 @@ class ToolkitDetailTest {
         assertThat(ToolkitLabels.value("sandbox", "always")).isEqualTo("always");
         assertThat(ToolkitLabels.value("list", "deny")).isEqualTo("거부");
     }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"load=index", "load=onDemand", "type=user", "type=feedback", "type=project", "type=reference"})
+    @DisplayName("자동 메모리의 읽는 때 · 종류 값은 화면 언어로 보인다(#379)")
+    void autoMemoryValues(String pair) {
+        // given
+        String[] parts = pair.split("=", 2);
+
+        // when
+        String value = ToolkitLabels.value(parts[0], parts[1]);
+
+        // then
+        assertThat(value).isNotBlank().doesNotContainPattern("[A-Za-z]");
+    }
 }

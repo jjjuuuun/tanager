@@ -50,6 +50,21 @@ class FrontmatterTest {
     }
 
     @Test
+    @DisplayName("한 단계 아래 맵의 글자 값은 <키>.<아래 키> 로 읽고 더 깊은 값은 버린다(#379 자동 메모리 metadata)")
+    void nestedOneLevel() throws IOException {
+        // when
+        Frontmatter fm =
+                ok("---\nname: n\nmetadata:\n  type: feedback\n  tags: [a, b]\n  deep:\n    x: 1\n---\nbody\n");
+
+        // then
+        assertThat(fm.text("metadata.type", 100)).contains("feedback");
+        assertThat(fm.text("metadata.tags", 100)).contains("a, b");
+        assertThat(fm.text("metadata.deep", 100)).isEmpty();
+        assertThat(fm.text("metadata.deep.x", 100)).isEmpty();
+        assertThat(fm.text("metadata", 100)).isEmpty();
+    }
+
+    @Test
     @DisplayName("BOM 과 CRLF 줄바꿈이 있어도 프런트매터를 알아본다")
     void bomAndCrlf() throws IOException {
         // when

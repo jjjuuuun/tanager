@@ -118,12 +118,17 @@ final class ClaudeFiles {
         return cwd.flatMap(raw -> WorkspacePath.of(folder.env(), raw).value()).equals(Optional.of(folder));
     }
 
+    /** Claude Code 가 경로로 만드는 폴더 이름(자르기 전) — 영문 · 숫자 밖의 글자(UTF-16 단위)를 모두 {@code -} 로 바꾼다. */
+    static String encoded(String path) {
+        return path.replaceAll("[^A-Za-z0-9]", "-");
+    }
+
     /**
      * Claude Code 가 경로로 만드는 폴더 이름인가 — 영문 · 숫자 밖의 글자를 모두 {@code -} 로 바꾼 것이다. 되돌릴 수는 없어 후보를 고르는 데만 쓰고,
      * 확인은 기록 안의 cwd 로 한다(ADR-0020). 드라이브 글자의 대소문자가 다른 폴더도 있어 대소문자를 가리지 않는다.
      */
     static boolean names(String folderName, String path) {
-        String encoded = path.replaceAll("[^A-Za-z0-9]", "-").toLowerCase(Locale.ROOT);
+        String encoded = encoded(path).toLowerCase(Locale.ROOT);
         String actual = folderName.toLowerCase(Locale.ROOT);
         return encoded.length() <= MAX_NAME
                 ? actual.equals(encoded)

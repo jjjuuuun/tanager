@@ -21,8 +21,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
- * Markdown 파일 맨 앞의 YAML 프런트매터({@code ---} 와 {@code ---} 사이). 글자로 쓸 수 있는 값(글자 · 숫자 · 참거짓, 그 목록)만 든다.
- * 앞부분 {@link #MAX_BYTES} 바이트 넘게 읽지 않는다.
+ * Markdown 파일 맨 앞의 YAML 프런트매터({@code ---} 와 {@code ---} 사이). 글자로 쓸 수 있는 값(글자 · 숫자 · 참거짓, 그 목록)만 든다. 한 단계
+ * 아래 맵의 값은 {@code <키>.<아래 키>} 로 든다. 앞부분 {@link #MAX_BYTES} 바이트 넘게 읽지 않는다.
  *
  * <p>판정 기준은 Claude Code 다(사용자 결정, #325). 엄격한 YAML 로 읽히지 않으면 맨 위 {@code 키: 값} 줄을 첫 {@code ": "} 에서만 나눠 값을
  * 글자 그대로 본 다음 다시 읽는다. 그래도 안 되면 형식 오류다 — 어느 파일이 되고 안 되는지는 {@code claude plugin validate} 로 맞춰 보았다.
@@ -170,6 +170,12 @@ record Frontmatter(Map<String, String> values) {
         Map<String, String> values = new LinkedHashMap<>();
         for (Map.Entry<String, JsonNode> field : root.properties()) {
             textOf(field.getValue()).ifPresent(text -> values.put(field.getKey(), text));
+            // 한 단계 아래 맵은 <키>.<아래 키> 로 — 자동 메모리의 metadata.type 등(#379). 더 깊은 값은 버린다
+            if (field.getValue().isObject()) {
+                for (Map.Entry<String, JsonNode> child : field.getValue().properties()) {
+                    textOf(child.getValue()).ifPresent(text -> values.put(field.getKey() + "." + child.getKey(), text));
+                }
+            }
         }
         return Result.ok(new Frontmatter(values));
     }

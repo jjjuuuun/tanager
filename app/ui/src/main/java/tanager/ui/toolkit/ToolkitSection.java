@@ -12,7 +12,7 @@ import tanager.ui.i18n.Msg;
 public enum ToolkitSection {
     SKILL(Msg.TOOLKIT_SECTION_SKILL, ToolkitKind.SKILL, ToolkitKind.COMMAND),
     AGENT(Msg.TOOLKIT_SECTION_AGENT, ToolkitKind.SUBAGENT),
-    MEMORY(Msg.TOOLKIT_SECTION_MEMORY, ToolkitKind.MEMORY, ToolkitKind.RULE),
+    MEMORY(Msg.TOOLKIT_SECTION_MEMORY, ToolkitKind.MEMORY, ToolkitKind.AUTO_MEMORY, ToolkitKind.RULE),
     MCP(Msg.TOOLKIT_SECTION_MCP, ToolkitKind.MCP_SERVER),
     HOOK(Msg.TOOLKIT_SECTION_HOOK, ToolkitKind.HOOK, ToolkitKind.PERMISSION);
 

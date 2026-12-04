@@ -86,6 +86,35 @@ class ToolkitRowsTest {
     }
 
     @Test
+    @DisplayName("자동 메모리는 범위와 상관없이 자동 배지다(#379)")
+    void autoMemoryBadge() {
+        // then
+        assertThat(Badge.of(item(ToolkitKind.AUTO_MEMORY, "a", ToolkitScope.LOCAL)))
+                .isEqualTo(Badge.AUTO);
+        assertThat(Badge.AUTO.label()).contains("자동");
+    }
+
+    @Test
+    @DisplayName("메모리 섹션에서 자동 메모리는 다른 메모리 · 규칙 뒤에 이름순으로 모인다(#379)")
+    void autoMemoryGroupedAtEndOfSection() {
+        // given
+        ToolkitView view = view(
+                item(ToolkitKind.AUTO_MEMORY, "MEMORY.md", ToolkitScope.LOCAL),
+                item(ToolkitKind.MEMORY, "CLAUDE.md", ToolkitScope.PROJECT),
+                item(ToolkitKind.AUTO_MEMORY, "alpha", ToolkitScope.LOCAL),
+                item(ToolkitKind.RULE, "style.md", ToolkitScope.PROJECT),
+                item(ToolkitKind.MEMORY, "CLAUDE.local.md", ToolkitScope.LOCAL));
+
+        // when
+        List<Row> rows = ToolkitRows.of(view, state(), NO_WINNER);
+
+        // then
+        assertThat(names(rows))
+                .containsExactly(
+                        "[LOCAL] 5", "# MEMORY 5", "CLAUDE.local.md", "CLAUDE.md", "style.md", "alpha", "MEMORY.md");
+    }
+
+    @Test
     @DisplayName("가려진 항목은 이름순과 상관없이 가린 항목 바로 아래에 붙는다")
     void shadowedSitsRightBelowWinner() {
         // given

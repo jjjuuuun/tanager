@@ -25,6 +25,7 @@ class ToolkitSectionTest {
         assertThat(ToolkitSection.of(ToolkitKind.SUBAGENT)).isEqualTo(ToolkitSection.AGENT);
         assertThat(ToolkitSection.of(ToolkitKind.MEMORY)).isEqualTo(ToolkitSection.MEMORY);
         assertThat(ToolkitSection.of(ToolkitKind.RULE)).isEqualTo(ToolkitSection.MEMORY);
+        assertThat(ToolkitSection.of(ToolkitKind.AUTO_MEMORY)).isEqualTo(ToolkitSection.MEMORY);
         assertThat(ToolkitSection.of(ToolkitKind.MCP_SERVER)).isEqualTo(ToolkitSection.MCP);
         assertThat(ToolkitSection.of(ToolkitKind.HOOK)).isEqualTo(ToolkitSection.HOOK);
         assertThat(ToolkitSection.of(ToolkitKind.PERMISSION)).isEqualTo(ToolkitSection.HOOK);
