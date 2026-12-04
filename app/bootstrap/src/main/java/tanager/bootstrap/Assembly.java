@@ -664,8 +664,11 @@ final class Assembly {
         }
     }
 
-    /** 시작 때 state.json 에서 읽은 것. 이력 쪽은 상태에 넣을 명령(불러옴 · 실패)이다. */
-    /** @param lockedElsewhere 다른 인스턴스가 저장소를 쥐고 있어 읽기 전용으로 열었다 */
+    /**
+     * 시작 때 state.json 에서 읽은 것. 이력 쪽은 상태에 넣을 명령(불러옴 · 실패)이다.
+     *
+     * @param lockedElsewhere 다른 인스턴스가 저장소를 쥐고 있어 읽기 전용으로 열었다(#386 — 이어 열지 않는다)
+     */
     private record StoredState(
             Command<Boolean> history,
             Optional<WorkspaceSnapshot> snapshot,
