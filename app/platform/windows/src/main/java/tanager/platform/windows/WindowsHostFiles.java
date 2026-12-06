@@ -14,6 +14,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -27,7 +29,10 @@ import tanager.domain.shared.Result;
 /**
  * Windows 의 호스트 경로와 환경의 홈 · 환경 변수(FR-TK-04, #205 · #251). 호스트 경로는 {@link WindowsHostPaths} 의 규칙에 지금 아는
  * 배포판별 마운트 루트를 쓴다. Windows 홈은 {@code USERPROFILE}, Windows 환경 변수는 이 프로세스의 환경이다. WSL 홈과 환경 변수는 배포판마다
- * 처음 한 번 {@code wsl.exe} 한 번으로 묻고 앱이 끝날 때까지 기억한다(기억한 답에 없는 이름을 물으면 한 번 더 묻는다). 스레드 안전.
+ * 처음 한 번 {@code wsl.exe} 한 번으로 묻고 앱이 끝날 때까지 기억한다(기억한 답에 없는 이름을 물으면 한 번 더 묻는다). 스레드 안전 — 같은 배포판을
+ * 동시에 물으면 한 호출만 {@code wsl.exe} 를 띄우고 나머지는 그 결과를 기다려 같이 쓴다. 실패 · 시간 초과도 같이 받는다 — 줄지어 다시 띄우면 깨어나는
+ * VM 을 5초씩 거듭 기다린다(#387: 시작 때 대화 가져오기 · 이어 열기 확인 · 사용률 등이 한꺼번에 묻는다). 실패는 기억하지 않아 끝난 뒤의 호출은 다시
+ * 묻는다.
  */
 final class WindowsHostFiles implements HostFiles {
     private static final Logger LOG = System.getLogger(WindowsHostFiles.class.getName());
@@ -44,6 +49,8 @@ final class WindowsHostFiles implements HostFiles {
     private final String userProfile;
     private final Function<String, Optional<String>> windowsVariables;
     private final Map<String, Known> wslHomes = new ConcurrentHashMap<>();
+    // 배포판마다 지금 wsl.exe 로 묻는 중인 호출의 결과 — 그동안 온 호출은 이것을 기다린다
+    private final Map<String, CompletableFuture<Result<Known, HomeError>>> asking = new ConcurrentHashMap<>();
 
     /** 한 배포판에서 기억한 답 — 홈과, 물었던 이름 중 설정돼 있던 것. */
     private record Known(WorkspacePath home, Set<String> asked, Map<String, String> values) {
@@ -128,14 +135,61 @@ final class WindowsHostFiles implements HostFiles {
     }
 
     private Result<ShellHome, HomeError> wslHome(ShellEnvironment env, String distro, Set<String> names) {
-        Known known = wslHomes.get(distro);
-        if (known != null && known.asked().containsAll(names)) {
-            return Result.ok(known.answer(names));
+        Optional<ShellHome> remembered = remembered(distro, names);
+        if (remembered.isPresent()) {
+            return Result.ok(remembered.get());
         }
         // 탐지한 배포판 이름이지만 명령줄에 넣으므로 한 번 더 막는다(#107 과 같은 이유)
         if (distro.chars().anyMatch(c -> c <= ' ' || c == '"' || c == 0x7f)) {
             return Result.err(new HomeError.NotRunnable(env));
         }
+        while (true) {
+            CompletableFuture<Result<Known, HomeError>> mine = new CompletableFuture<>();
+            CompletableFuture<Result<Known, HomeError>> running = asking.putIfAbsent(distro, mine);
+            if (running == null) {
+                try {
+                    Result<Known, HomeError> answer = ask(env, distro, names);
+                    mine.complete(answer);
+                    return answer.map(found -> found.answer(names));
+                } catch (RuntimeException | Error e) {
+                    mine.completeExceptionally(e);
+                    throw e;
+                } finally {
+                    asking.remove(distro, mine);
+                }
+            }
+            Result<Known, HomeError> shared;
+            try {
+                shared = running.join();
+            } catch (CompletionException e) {
+                // 앞 호출이 던진 것을 그대로 — 감싼 예외를 받는 쪽이 모르게 하지 않는다
+                if (e.getCause() instanceof RuntimeException cause) {
+                    throw cause;
+                }
+                if (e.getCause() instanceof Error cause) {
+                    throw cause;
+                }
+                throw e;
+            }
+            if (shared.error().isPresent()) {
+                return shared.map(found -> found.answer(names));
+            }
+            // 앞 호출이 묻지 않은 이름이 있으면 그 이름까지 다시 묻는다
+            Optional<ShellHome> answered = remembered(distro, names);
+            if (answered.isPresent()) {
+                return Result.ok(answered.get());
+            }
+        }
+    }
+
+    private Optional<ShellHome> remembered(String distro, Set<String> names) {
+        Known known = wslHomes.get(distro);
+        return known != null && known.asked().containsAll(names) ? Optional.of(known.answer(names)) : Optional.empty();
+    }
+
+    // 배포판마다 한 호출만 부른다(asking). 답을 기억하고 돌려준다
+    private Result<Known, HomeError> ask(ShellEnvironment env, String distro, Set<String> names) {
+        Known known = wslHomes.get(distro);
         Set<String> asked = new HashSet<>(names);
         if (known != null) {
             asked.addAll(known.asked());
@@ -159,7 +213,7 @@ final class WindowsHostFiles implements HostFiles {
             }
         };
         answer.value().ifPresent(found -> wslHomes.put(distro, found));
-        return answer.map(found -> found.answer(names));
+        return answer;
     }
 
     /**

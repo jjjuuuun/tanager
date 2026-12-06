@@ -8,11 +8,13 @@ import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.application.port.in.QueryToolkitUseCase.Freshness;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ToolkitView;
+import tanager.ui.motion.Loading;
 import tanager.ui.toolkit.ToolkitTarget.Signal;
 
 /**
  * 도구함 조회 흐름(FR-TK-01 · FR-TK-08 · NFR-07, #217). 대상이 바뀌면 묻고, 지금 대상이 아닌 응답(늦게 온 이전 응답)은 버린다. {@value
  * #PROGRESS_MILLIS}ms 안에 오면 진행 표시 없이 바꾸고, 넘으면 진행 표시를 보인다 — 이전 내용은 그대로 둔다(패널이 흐리게 그린다).
+ * {@link Loading#SLOW_AFTER} 를 넘기면 '아직 읽는 중'으로 표시한다(#387).
  *
  * <p>EDT 에서만 쓴다. 응답은 {@code ui} 실행기로 EDT 에 돌아온다.
  */
@@ -41,12 +43,23 @@ public final class ToolkitController {
      * @param view 마지막으로 받은 지금 대상(또는 직전 대상)의 도구함. 없으면 empty(처음 읽는 중이면 뼈대 줄)
      * @param loading 조회 중인가
      * @param progress 진행 표시를 보이는가(조회가 {@value #PROGRESS_MILLIS}ms 를 넘겼다)
+     * @param slow 조회가 {@link Loading#SLOW_AFTER} 를 넘겼다 — '아직 읽는 중'(#387)
      */
     public record ToolkitScreen(
-            Optional<WorkspacePath> target, Optional<ToolkitView> view, boolean loading, boolean progress) {
+            Optional<WorkspacePath> target,
+            Optional<ToolkitView> view,
+            boolean loading,
+            boolean progress,
+            boolean slow) {
         public ToolkitScreen {
             Objects.requireNonNull(target, "target");
             Objects.requireNonNull(view, "view");
+        }
+
+        /** 아직 오래 걸리지 않은 화면. */
+        public ToolkitScreen(
+                Optional<WorkspacePath> target, Optional<ToolkitView> view, boolean loading, boolean progress) {
+            this(target, view, loading, progress, false);
         }
 
         /** 아무것도 고르지 않았다. */
@@ -108,6 +121,11 @@ public final class ToolkitController {
         delay.after(Duration.ofMillis(PROGRESS_MILLIS), () -> {
             if (asked == generation && current.loading()) {
                 publish(new ToolkitScreen(current.target(), current.view(), true, true));
+            }
+        });
+        delay.after(Loading.SLOW_AFTER, () -> {
+            if (asked == generation && current.loading()) {
+                publish(new ToolkitScreen(current.target(), current.view(), true, true, true));
             }
         });
         query.query(path, freshness)
