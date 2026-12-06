@@ -69,7 +69,9 @@ public final class Shadowing {
         }
         Identity identity = identityOf(shadowed, precedence);
         for (ToolkitItem item : marked) {
-            if (!item.shadowed() && identityOf(item, precedence).equals(identity)) {
+            if (!item.shadowed()
+                    && item.origin().available()
+                    && identityOf(item, precedence).equals(identity)) {
                 return Optional.of(item);
             }
         }

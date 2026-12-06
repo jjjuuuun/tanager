@@ -84,7 +84,12 @@ final class PluginReader implements ClaudeReader {
                     .ifPresent(bucket -> found.addAll(folders(bucket, SYNCED_ORIGIN, true, settings, out)));
         }
         Set<String> taken = new HashSet<>();
+        Set<Location> roots = new HashSet<>();
         for (Plugin plugin : found) {
+            // 프로젝트가 홈이면 ~/.claude/skills 가 두 번 잡힌다 — 같은 폴더는 한 번만 읽는다
+            if (!roots.add(plugin.root())) {
+                continue;
+            }
             // 켜진 것만 이름을 차지한다 — 꺼진 플러그인은 다른 것을 막지 않는다(문서 "Keep a session-only plugin from loading")
             if (!plugin.enabled() || taken.add(plugin.namespace())) {
                 components(plugin, out);

@@ -93,4 +93,22 @@ class ToolkitOriginTest {
         // then
         assertThat(marked).containsExactly(first, second.withShadowed(true));
     }
+
+    @Test
+    @DisplayName("가려진 항목의 가린 항목은 목록 앞의 꺼진 같은 이름 항목이 아니라 켜진 항목이다")
+    void winnerSkipsUnavailableItems() {
+        // given
+        ScopePrecedence precedence = new ScopePrecedence(Map.of(ToolkitKind.SKILL, List.of(USER, PROJECT)));
+        ToolkitItem off = item(ToolkitKind.SKILL, "fmt:x", USER).withOrigin(OFF);
+        ToolkitItem on = item(ToolkitKind.SKILL, "fmt:x", USER).withOrigin(ON);
+        ToolkitItem project = item(ToolkitKind.SKILL, "fmt:x", PROJECT);
+        List<ToolkitItem> marked = Shadowing.mark(List.of(off, on, project), precedence);
+
+        // when
+        ToolkitItem shadowed = marked.get(2);
+
+        // then
+        assertThat(shadowed.shadowed()).isTrue();
+        assertThat(Shadowing.winnerOf(marked, shadowed, precedence)).contains(on);
+    }
 }

@@ -10,7 +10,7 @@ import tanager.domain.toolkit.ToolkitScope;
 /**
  * 계정에서 받은 스킬(#389) — Claude Code 가 claude.ai 계정의 스킬을 내려받아 두는 {@code <사용자 폴더>/skills/synced/<버킷>/<이름>/SKILL.md}.
  * 문서 skills "Skills synced from claude.ai"(2026-12-05 확인): 전체 이름 {@code anthropic-skills:<이름>} 은 늘 쓸 수 있고, 짧은 이름은 다른
- * 명령이 쓰지 않을 때만 — 그래서 항목 이름은 전체 이름이고 다른 스킬을 가리지도 가려지지도 않는다. 사용자 범위(Global)다.
+ * 명령이 쓰지 않을 때만 — 그래서 항목 이름은 전체 이름이고, 짧은 이름이 같은 다른 스킬과 가려짐을 다투지 않는다(같은 전체 이름이 다른 범위에 있을 때만 다툰다). 사용자 범위(Global)다.
  *
  * <p>버킷은 {@link SyncedBuckets} 가 고른다. 설정 {@code syncClaudeAiSkills=false} 면 Claude Code 가 읽지 않으므로 보이지 않는다. 폴더의
  * {@code manifest.json} 은 읽지 않는다 — Claude Code 가 읽는 것은 각 폴더의 {@code SKILL.md} 이고, 이 PC 에서 본 manifest 의 이름은 폴더 ·

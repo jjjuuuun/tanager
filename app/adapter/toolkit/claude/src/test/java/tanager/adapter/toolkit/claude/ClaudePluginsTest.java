@@ -417,7 +417,7 @@ class ClaudePluginsTest {
     }
 
     @Test
-    @DisplayName("플러그인이 있어도 아무것도 바꾸지 않으면 stamp 가 scan 의 지문과 같고, 켜짐이 바뀌면 달라진다")
+    @DisplayName("플러그인이 있어도 아무것도 바꾸지 않으면 stamp 가 scan 의 지문과 같고, 플러그인 파일이나 켜짐이 바뀌면 달라진다")
     void stamp() throws IOException {
         // given
         fullPlugin(cache("acme", "formatter", "1.0.0"), "formatter");
@@ -432,10 +432,13 @@ class ClaudePluginsTest {
         Optional<ScanStamp> same = provider.stamp(query());
         write(cache("acme", "formatter", "1.0.0").resolve("skills/t/SKILL.md"), "---\nname: t\n---\n");
         Optional<ScanStamp> changed = provider.stamp(query());
+        userSettings("{\"enabledPlugins\": {\"formatter@acme\": false}}");
+        Optional<ScanStamp> toggled = provider.stamp(query());
 
         // then
         assertThat(same).contains(scanned);
         assertThat(changed).isPresent().get().isNotEqualTo(scanned);
+        assertThat(toggled).isPresent().get().isNotEqualTo(changed.orElseThrow());
     }
 
     @Test
@@ -447,5 +450,122 @@ class ClaudePluginsTest {
         // then
         assertThat(scan.items()).isEmpty();
         assertThat(scan.warnings()).isEmpty();
+    }
+
+    // ---- 리뷰 보강 ----
+
+    @Test
+    @DisplayName("프로젝트가 홈이어도 스킬 폴더 플러그인은 한 번만 읽어 꺼진 플러그인의 훅 · MCP 가 겹치지 않는다")
+    void projectIsHomeReadsSkillsDirOnce() throws IOException {
+        // given
+        fullPlugin(claude().resolve("skills/lazy"), "lazy");
+        write(
+                claude().resolve("skills/lazy/.claude-plugin/plugin.json"),
+                "{\"name\": \"lazy\", \"defaultEnabled\": false}");
+        ToolkitQuery atHome = new ToolkitQuery(HOME, Optional.of(HOME), fixture.hostFunction());
+
+        // when
+        ToolkitScan scan = ok(new ClaudeToolkitProvider().scan(atHome));
+
+        // then
+        assertThat(withOrigin(scan, new ToolkitOrigin.Plugin("lazy@skills-dir", false)))
+                .hasSize(5);
+    }
+
+    @Test
+    @DisplayName("프로젝트의 .claude/skills/<폴더>/.claude-plugin 도 @skills-dir 플러그인으로 전체 공통에 보인다")
+    void projectSkillsDirPlugin() throws IOException {
+        // given
+        fullPlugin(projectDir.resolve(".claude/skills/pk"), "pk");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.USER, "pk:s").origin())
+                .isEqualTo(new ToolkitOrigin.Plugin("pk@skills-dir", true));
+    }
+
+    @Test
+    @DisplayName("plugin.json 의 mcpServers 가 .mcp.json 의 같은 이름 서버보다 나중에 읽혀 이긴다")
+    void manifestServersOverrideMcpJson() throws IOException {
+        // given
+        Path root = cache("acme", "formatter", "1.0.0");
+        fullPlugin(root, "formatter");
+        write(
+                root.resolve(".claude-plugin/plugin.json"),
+                "{\"name\": \"formatter\", \"mcpServers\": {\"srv\": {\"type\": \"http\","
+                        + " \"url\": \"https://example.test/mcp\"}}}");
+        installedUser("formatter@acme", "/home/dev/.claude/plugins/cache/acme/formatter/1.0.0", "1.0.0");
+        userSettings("{\"enabledPlugins\": {\"formatter@acme\": true}}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(names(scan, ToolkitKind.MCP_SERVER, ToolkitScope.USER)).containsExactly("plugin:formatter:srv");
+        assertThat(item(scan, ToolkitKind.MCP_SERVER, ToolkitScope.USER, "plugin:formatter:srv")
+                        .attributes())
+                .contains(plain("type", "http"));
+    }
+
+    @Test
+    @DisplayName("managed-mcp.json 이 있으면 켜진 플러그인의 MCP 는 막히고 꺼진 플러그인의 MCP 는 꺼짐 그대로 둔다")
+    void managedMcpBlocksOnlyAvailablePluginServers() throws IOException {
+        // given
+        Path managed = Files.createDirectories(tmp.resolve("etc"));
+        fixture.mount(path(WSL, "/etc/claude-code"), managed);
+        write(managed.resolve("managed-mcp.json"), "{\"mcpServers\": {\"db\": {\"command\": \"db\"}}}");
+        fullPlugin(cache("acme", "on", "1"), "on");
+        fullPlugin(cache("acme", "off", "1"), "off");
+        write(plugins().resolve("installed_plugins.json"), """
+                {"version": 2, "plugins": {
+                  "on@acme": [{"scope": "user", "installPath": "/home/dev/.claude/plugins/cache/acme/on/1", "version": "1"}],
+                  "off@acme": [{"scope": "user", "installPath": "/home/dev/.claude/plugins/cache/acme/off/1", "version": "1"}]
+                }}
+                """);
+        userSettings("{\"enabledPlugins\": {\"on@acme\": true, \"off@acme\": false}}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(item(scan, ToolkitKind.MCP_SERVER, ToolkitScope.USER, "plugin:on:srv")
+                        .shadowed())
+                .isTrue();
+        assertThat(item(scan, ToolkitKind.MCP_SERVER, ToolkitScope.USER, "plugin:off:srv")
+                        .shadowed())
+                .isFalse();
+    }
+
+    @Test
+    @DisplayName("프로젝트 .claude/settings.json 의 syncClaudeAiPlugins 는 무시한다(사용자 · 로컬 · 관리형만 정한다)")
+    void projectSyncSettingIsIgnored() throws IOException {
+        // given
+        fullPlugin(plugins().resolve("synced").resolve(BUCKET).resolve("team-kit"), "team-kit");
+        write(projectDir.resolve(".claude/settings.json"), "{\"syncClaudeAiPlugins\": false}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.USER, "team-kit:s")
+                        .origin())
+                .isEqualTo(new ToolkitOrigin.Plugin("team-kit@synced", true));
+    }
+
+    @Test
+    @DisplayName("installPath 에 .. 이 있어 플러그인 폴더 밖으로 나가면 따라가지 않는다")
+    void installPathWithDotDotIsNotFollowed() throws IOException {
+        // given — 홈 아래 다른 폴더에 같은 모양의 플러그인을 둔다
+        fullPlugin(homeDir.resolve("elsewhere"), "formatter");
+        installedUser("formatter@acme", "/home/dev/.claude/plugins/../../elsewhere", "1.0.0");
+        userSettings("{\"enabledPlugins\": {\"formatter@acme\": true}}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
     }
 }
