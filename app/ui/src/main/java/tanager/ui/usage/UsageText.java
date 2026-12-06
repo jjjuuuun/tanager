@@ -87,9 +87,10 @@ final class UsageText {
                 notices.add(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where));
                 continue;
             }
-            switch (link.state()) {
-                case BROKEN_SETTINGS -> notices.add(messages.text(Msg.USAGE_LINK_BROKEN_NOTICE, where));
-                case FAILED -> notices.add(messages.text(Msg.USAGE_LINK_FAILED_NOTICE, where));
+            // 식으로 써서 상태가 늘면 컴파일러가 여기를 묻게 한다
+            Optional<Msg> notice = switch (link.state()) {
+                case BROKEN_SETTINGS -> Optional.of(Msg.USAGE_LINK_BROKEN_NOTICE);
+                case FAILED -> Optional.of(Msg.USAGE_LINK_FAILED_NOTICE);
                 case CONNECTED,
                         NOT_CONNECTED,
                         OFF,
@@ -98,11 +99,15 @@ final class UsageText {
                         UNKNOWN_SCRIPT,
                         SCRIPT_MISSING,
                         LINKED_FILE,
+                        EXECUTABLE_SCRIPT,
+                        SCRIPT_OUTSIDE,
+                        SCRIPT_ENCODING,
+                        UNQUOTABLE_PATH,
+                        REPLACE_UNSUPPORTED,
                         BUSY,
-                        MANUAL -> {
-                    // 연결 방법 창이 보인다
-                }
-            }
+                        MANUAL -> Optional.empty(); // 연결 방법 창이 보인다
+            };
+            notice.ifPresent(msg -> notices.add(messages.text(msg, where)));
         }
         return notices;
     }
