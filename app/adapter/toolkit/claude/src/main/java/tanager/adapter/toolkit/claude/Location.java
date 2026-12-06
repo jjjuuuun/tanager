@@ -22,6 +22,15 @@ record Location(WorkspacePath env, Path host) {
                 .map(child -> new Location(child, host.resolve(name)));
     }
 
+    /** 같은 폴더의 다른 이름 하나. 폴더가 없거나(루트) 그 이름을 그 환경의 경로로 만들 수 없으면 empty. */
+    Optional<Location> sibling(String name) {
+        Path parent = host.getParent();
+        if (parent == null) {
+            return Optional.empty();
+        }
+        return env.parent().flatMap(dir -> new Location(dir, parent).child(name));
+    }
+
     /** 마지막 이름(앱이 읽는 쪽). */
     String name() {
         Path last = host.getFileName();

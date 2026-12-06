@@ -15,6 +15,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
+import tanager.application.port.out.ModeKeepingReplace.Outcome;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 
@@ -56,22 +57,18 @@ class WslModeKeepingReplaceWslTest {
         out("mkdir -p " + dir + " && printf 'old\\n' > " + dir + "/s.sh && chmod 750 " + dir + "/s.sh");
         ShellEnvironment env = new ShellEnvironment.Wsl(distro);
         Path host = Path.of("\\\\wsl.localhost\\" + distro + dir.replace('/', '\\'));
-        Path temp = host.resolve(".s.sh.1.tanager.tmp");
-        Files.writeString(temp, "new\n");
+        Files.writeString(host.resolve(".s.sh.1.tanager.tmp"), "new\n");
+        Files.writeString(host.resolve(".s.sh.0.tanager.tmp"), "old\n");
 
         // when
-        boolean replaced = new WslModeKeepingReplace(runner)
-                .replace(
-                        WorkspacePath.of(env, dir + "/s.sh").value().orElseThrow(),
-                        WorkspacePath.of(env, dir + "/.s.sh.1.tanager.tmp")
-                                .value()
-                                .orElseThrow());
+        Outcome replaced = new WslModeKeepingReplace(runner)
+                .replace(path(env, "/s.sh"), path(env, "/.s.sh.1.tanager.tmp"), path(env, "/.s.sh.0.tanager.tmp"));
 
-        // then
-        assertThat(replaced).isTrue();
+        // then — 처음 읽은 내용의 임시 파일은 부르는 쪽이 지운다
+        assertThat(replaced).isEqualTo(Outcome.REPLACED);
         assertThat(out("stat -c %a " + dir + "/s.sh")).isEqualTo("750");
         assertThat(out("cat " + dir + "/s.sh")).isEqualTo("new");
-        assertThat(out("ls -A " + dir)).isEqualTo("s.sh");
+        assertThat(out("ls -A " + dir)).isEqualTo(".s.sh.0.tanager.tmp\ns.sh");
     }
 
     @Test
@@ -82,18 +79,46 @@ class WslModeKeepingReplaceWslTest {
         ShellEnvironment env = new ShellEnvironment.Wsl(distro);
         Path host = Path.of("\\\\wsl.localhost\\" + distro + dir.replace('/', '\\'));
         Files.writeString(host.resolve(".settings.json.2.tanager.tmp"), "{\"a\": 1}");
+        Files.writeString(host.resolve(".settings.json.0.tanager.tmp"), "{}");
 
         // when
-        boolean replaced = new WslModeKeepingReplace(runner)
+        Outcome replaced = new WslModeKeepingReplace(runner)
                 .replace(
-                        WorkspacePath.of(env, dir + "/settings.json").value().orElseThrow(),
-                        WorkspacePath.of(env, dir + "/.settings.json.2.tanager.tmp")
-                                .value()
-                                .orElseThrow());
+                        path(env, "/settings.json"),
+                        path(env, "/.settings.json.2.tanager.tmp"),
+                        path(env, "/.settings.json.0.tanager.tmp"));
 
         // then
-        assertThat(replaced).isTrue();
+        assertThat(replaced).isEqualTo(Outcome.REPLACED);
         assertThat(out("stat -c %a " + dir + "/settings.json")).isEqualTo("600");
         assertThat(out("cat " + dir + "/settings.json")).isEqualTo("{\"a\": 1}");
+    }
+
+    @Test
+    @DisplayName("그사이 다른 프로그램이 바꿨으면(원본과 다름) 바꾸지 않고 CHANGED — 바뀐 내용 · 권한이 그대로다")
+    void changedMeanwhile() throws Exception {
+        // given
+        out("mkdir -p " + dir + " && printf 'theirs' > " + dir + "/settings.json && chmod 600 " + dir
+                + "/settings.json");
+        ShellEnvironment env = new ShellEnvironment.Wsl(distro);
+        Path host = Path.of("\\\\wsl.localhost\\" + distro + dir.replace('/', '\\'));
+        Files.writeString(host.resolve(".settings.json.2.tanager.tmp"), "ours");
+        Files.writeString(host.resolve(".settings.json.0.tanager.tmp"), "before");
+
+        // when
+        Outcome replaced = new WslModeKeepingReplace(runner)
+                .replace(
+                        path(env, "/settings.json"),
+                        path(env, "/.settings.json.2.tanager.tmp"),
+                        path(env, "/.settings.json.0.tanager.tmp"));
+
+        // then
+        assertThat(replaced).isEqualTo(Outcome.CHANGED);
+        assertThat(out("cat " + dir + "/settings.json")).isEqualTo("theirs");
+        assertThat(out("stat -c %a " + dir + "/settings.json")).isEqualTo("600");
+    }
+
+    private WorkspacePath path(ShellEnvironment env, String name) {
+        return WorkspacePath.of(env, dir + name).value().orElseThrow();
     }
 }

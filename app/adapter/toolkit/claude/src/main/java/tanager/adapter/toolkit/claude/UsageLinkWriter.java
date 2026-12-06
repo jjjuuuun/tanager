@@ -117,6 +117,8 @@ final class UsageLinkWriter {
             };
         } catch (Busy e) {
             return UsageLink.of(env, UsageLinkState.BUSY);
+        } catch (Unsupported e) {
+            return UsageLink.of(env, UsageLinkState.REPLACE_UNSUPPORTED);
         } catch (IOException | RuntimeException e) {
             LOG.log(Level.WARNING, "Claude 사용률을 연결하지 못했다: {0}", e.getClass().getSimpleName());
             return UsageLink.of(env, UsageLinkState.FAILED);
@@ -390,14 +392,14 @@ final class UsageLinkWriter {
     // 없던 파일 — 임시 파일에 쓰고 옮긴다. 그사이 생겼으면 덮지 않는다
     private void create(Edit edit) throws IOException {
         Path target = edit.file().host();
-        Path temp = temp(target, edit.after());
+        Location temp = temp(edit.file(), edit.after());
         try {
             beforeReplace.run(target);
-            Files.move(temp, target);
+            Files.move(temp.host(), target);
         } catch (FileAlreadyExistsException e) {
             throw new Busy();
         } finally {
-            Files.deleteIfExists(temp);
+            Files.deleteIfExists(temp.host());
         }
     }
 
@@ -405,31 +407,35 @@ final class UsageLinkWriter {
     private void replace(ProviderQuery query, Edit edit) throws IOException {
         Path target = edit.file().host();
         unchanged(edit);
-        Path temp = temp(target, edit.after());
+        Location temp = temp(edit.file(), edit.after());
+        Optional<Location> original = Optional.empty();
         try {
+            if (edit.how() == Replace.INSIDE) {
+                // 비교도 그 환경 안에서 바꾸기 바로 앞에 한다 — 앱 쪽 비교와 바꾸기 사이에 명령 기동 시간이 끼지 않게(#399 재리뷰 N1)
+                original = Optional.of(
+                        temp(edit.file(), edit.before().orElseThrow().bytes()));
+                beforeReplace.run(target);
+                switch (query.replace()
+                        .replace(edit.file().env(), temp.env(), original.get().env())) {
+                    case REPLACED -> {}
+                    case CHANGED -> throw new Busy();
+                    case UNSUPPORTED -> throw new Unsupported();
+                    case FAILED -> throw new IOException("그 환경 안에서 파일을 바꾸지 못했다");
+                }
+                return;
+            }
             beforeReplace.run(target);
             unchanged(edit);
-            switch (edit.how()) {
-                case INSIDE -> {
-                    Optional<WorkspacePath> tempEnv = edit.file()
-                            .env()
-                            .parent()
-                            .flatMap(dir -> WorkspacePath.of(dir.env(), dir.path() + "/" + temp.getFileName())
-                                    .value());
-                    if (tempEnv.isEmpty()
-                            || !query.replace().replace(edit.file().env(), tempEnv.get())) {
-                        throw new IOException("그 환경 안에서 파일을 바꾸지 못했다");
-                    }
-                }
-                case POSIX -> {
-                    Files.setPosixFilePermissions(
-                            temp, Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS));
-                    move(temp, target);
-                }
-                case PLAIN -> move(temp, target);
+            if (edit.how() == Replace.POSIX) {
+                Files.setPosixFilePermissions(
+                        temp.host(), Files.getPosixFilePermissions(target, LinkOption.NOFOLLOW_LINKS));
             }
+            move(temp.host(), target);
         } finally {
-            Files.deleteIfExists(temp);
+            Files.deleteIfExists(temp.host());
+            if (original.isPresent()) {
+                Files.deleteIfExists(original.get().host());
+            }
         }
     }
 
@@ -453,15 +459,16 @@ final class UsageLinkWriter {
         }
     }
 
-    // 같은 폴더의 임시 파일. 쓰다 실패하면 반쯤 쓴 파일을 지운다
-    private static Path temp(Path target, byte[] bytes) throws IOException {
-        Path temp = target.resolveSibling("." + target.getFileName() + "." + UUID.randomUUID() + ".tanager.tmp");
+    // 같은 폴더의 임시 파일(두 이름). 쓰다 실패하면 반쯤 쓴 파일을 지운다
+    private static Location temp(Location target, byte[] bytes) throws IOException {
+        Location temp = target.sibling("." + target.name() + "." + UUID.randomUUID() + ".tanager.tmp")
+                .orElseThrow(() -> new IOException("임시 파일 이름을 만들 수 없다"));
         try {
-            Files.write(temp, bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            Files.write(temp.host(), bytes, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
         } catch (FileAlreadyExistsException e) {
             throw e;
         } catch (IOException | RuntimeException e) {
-            Files.deleteIfExists(temp);
+            Files.deleteIfExists(temp.host());
             throw e;
         }
         return temp;
@@ -531,6 +538,11 @@ final class UsageLinkWriter {
 
     /** 고치는 사이 다른 프로그램이 파일을 바꿨다. */
     private static final class Busy extends IOException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** 그 환경 안에서 바꿀 도구가 없다 — 쓰지 않았다. */
+    private static final class Unsupported extends IOException {
         private static final long serialVersionUID = 1L;
     }
 }

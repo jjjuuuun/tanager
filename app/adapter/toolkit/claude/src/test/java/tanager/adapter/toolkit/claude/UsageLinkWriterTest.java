@@ -25,6 +25,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.out.ModeKeepingReplace;
+import tanager.application.port.out.ModeKeepingReplace.Outcome;
 import tanager.application.port.out.PathSetting;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.UsageLink;
@@ -82,13 +83,17 @@ class UsageLinkWriterTest {
         return root.resolve(String.join("/", path.segments()));
     }
 
-    /** 그 환경 안에서 바꾸는 척 — 받은 경로를 남기고, 정한 답이 true 면 임시 파일을 옮긴다. */
+    /** 그 환경 안에서 바꾸는 척 — 받은 경로를 남기고, 정한 답이 없으면 그 자리에서 원본과 비교한 뒤 임시 파일을 옮긴다. */
     private final class InsideReplace implements ModeKeepingReplace {
-        private final boolean succeeds;
+        private final Optional<Outcome> answer;
         private final List<List<String>> calls = new java.util.ArrayList<>();
 
-        InsideReplace(boolean succeeds) {
-            this.succeeds = succeeds;
+        InsideReplace() {
+            this.answer = Optional.empty();
+        }
+
+        InsideReplace(Outcome answer) {
+            this.answer = Optional.of(answer);
         }
 
         @Override
@@ -97,17 +102,20 @@ class UsageLinkWriterTest {
         }
 
         @Override
-        public boolean replace(WorkspacePath target, WorkspacePath temp) {
-            calls.add(List.of(target.path(), temp.path()));
-            if (!succeeds) {
-                return false;
+        public Outcome replace(WorkspacePath target, WorkspacePath temp, WorkspacePath original) {
+            calls.add(List.of(target.path(), temp.path(), original.path()));
+            if (answer.isPresent()) {
+                return answer.get();
             }
             try {
+                if (!java.util.Arrays.equals(Files.readAllBytes(host(original)), Files.readAllBytes(host(target)))) {
+                    return Outcome.CHANGED;
+                }
                 Files.move(
                         host(temp), host(target), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                return true;
+                return Outcome.REPLACED;
             } catch (IOException e) {
-                return false;
+                return Outcome.FAILED;
             }
         }
     }
@@ -247,7 +255,7 @@ class UsageLinkWriterTest {
         write(settings, "{\"theme\": \"dark\"}");
         Path ours = claude.resolve("tanager-statusline.sh");
         write(ours, "#!/usr/bin/env bash\ninput=$(cat)\necho mine\n");
-        InsideReplace inside = new InsideReplace(true);
+        InsideReplace inside = new InsideReplace();
         UsageLinkWriter writer = new UsageLinkWriter(target -> {}, file -> false);
 
         // when
@@ -260,6 +268,9 @@ class UsageLinkWriterTest {
         assertThat(inside.calls.get(0).get(1))
                 .startsWith("/home/me/.claude/.tanager-statusline.sh.")
                 .endsWith(".tanager.tmp");
+        assertThat(inside.calls.get(0).get(2))
+                .startsWith("/home/me/.claude/.tanager-statusline.sh.")
+                .isNotEqualTo(inside.calls.get(0).get(1));
         assertThat(inside.calls.get(1).get(0)).isEqualTo("/home/me/.claude/settings.json");
         assertThat(Files.readString(ours)).contains("tanager_limits=");
         assertThat(Files.readString(settings)).contains("\"statusLine\"");
@@ -270,7 +281,7 @@ class UsageLinkWriterTest {
     }
 
     @Test
-    @DisplayName("그 환경 안에서 바꾸기가 실패하면 FAILED — 원래 파일은 그대로고 임시 파일은 남지 않는다")
+    @DisplayName("그 환경 안에서 바꾸기가 실패하면 FAILED, 도구가 없으면 REPLACE_UNSUPPORTED — 원래 파일은 그대로고 임시 파일(두 개)은 남지 않는다")
     void insideReplaceFailure() throws IOException {
         // given
         String settingsText = "{\"statusLine\": {\"type\": \"command\", \"command\": \"~/.claude/statusline.sh\"}}";
@@ -278,13 +289,40 @@ class UsageLinkWriterTest {
         Path script = claude.resolve("statusline.sh");
         write(script, "#!/bin/bash\ninput=$(cat)\necho a\n");
         Map<String, String> before = snapshot();
+        UsageLinkWriter writer = new UsageLinkWriter(target -> {}, file -> false);
+
+        // when · then
+        assertThat(writer.connect(query(new InsideReplace(Outcome.FAILED))))
+                .isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.FAILED));
+        assertThat(snapshot()).isEqualTo(before);
+        assertThat(writer.connect(query(new InsideReplace(Outcome.UNSUPPORTED))))
+                .isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.REPLACE_UNSUPPORTED));
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("그 환경 안에서 바꿀 때 비교도 그 자리에서 한다 — 바로 앞에 Claude Code 가 settings.json 을 바꿨으면 BUSY, 바뀐 내용이 남는다")
+    void insideReplaceRace() throws IOException {
+        // given
+        write(settings, "{\"theme\": \"dark\"}");
+        UsageLinkWriter writer = new UsageLinkWriter(
+                target -> {
+                    if (target.equals(settings)) {
+                        Files.writeString(settings, "{\"theme\": \"light\"}");
+                    }
+                },
+                file -> false);
 
         // when
-        UsageLink link = new UsageLinkWriter(target -> {}, file -> false).connect(query(new InsideReplace(false)));
+        UsageLink link = writer.connect(query(new InsideReplace()));
 
         // then
-        assertThat(link).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.FAILED));
-        assertThat(snapshot()).isEqualTo(before);
+        assertThat(link).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.BUSY));
+        assertThat(settings).hasContent("{\"theme\": \"light\"}");
+        try (Stream<Path> files = Files.list(claude)) {
+            assertThat(files.map(p -> p.getFileName().toString()).filter(n -> n.endsWith(".tmp")))
+                    .isEmpty();
+        }
     }
 
     @Test

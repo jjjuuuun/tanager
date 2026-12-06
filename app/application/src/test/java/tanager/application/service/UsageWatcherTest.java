@@ -591,8 +591,8 @@ class UsageWatcherTest {
             }
 
             @Override
-            public boolean replace(WorkspacePath target, WorkspacePath temp) {
-                return true;
+            public Outcome replace(WorkspacePath target, WorkspacePath temp, WorkspacePath original) {
+                return Outcome.REPLACED;
             }
         };
         hostFiles.withModeKeepingReplace(inside);

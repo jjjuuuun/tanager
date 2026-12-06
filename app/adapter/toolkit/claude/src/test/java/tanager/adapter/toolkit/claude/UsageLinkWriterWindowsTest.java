@@ -21,6 +21,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.out.ModeKeepingReplace;
+import tanager.application.port.out.ModeKeepingReplace.Outcome;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.UsageLink;
 import tanager.application.port.out.UsageLinkState;
@@ -36,7 +37,11 @@ import tanager.domain.history.WorkspacePath;
 @Tag("windows")
 @EnabledOnOs(OS.WINDOWS)
 class UsageLinkWriterWindowsTest {
-    private static final String SAME_COMMAND = "chmod --reference=$1 -- $2 && mv -f -- $2 $1";
+    // platform/windows 의 WslModeKeepingReplace.SCRIPT 와 같아야 한다 — WslModeKeepingReplaceTest 가 이 소스를 읽어 비교한다
+    static final String SAME_COMMAND = "command -v cmp >/dev/null && command -v stat >/dev/null || exit 5;"
+            + " cmp -s -- $3 $1 || exit 3;"
+            + " m=$(stat -c %a -- $1) && chmod $m -- $2 || exit 5;"
+            + " mv -f -- $2 $1 || exit 7";
 
     @TempDir
     Path ntfs;
@@ -104,20 +109,26 @@ class UsageLinkWriterWindowsTest {
         }
 
         @Override
-        public boolean replace(WorkspacePath target, WorkspacePath temp) {
-            return run(List.of(
-                                    "wsl.exe",
-                                    "-d",
-                                    distro,
-                                    "--exec",
-                                    "sh",
-                                    "-c",
-                                    SAME_COMMAND,
-                                    "tanager",
-                                    target.path(),
-                                    temp.path()))
-                            .exit()
-                    == 0;
+        public Outcome replace(WorkspacePath target, WorkspacePath temp, WorkspacePath original) {
+            int exit = run(List.of(
+                            "wsl.exe",
+                            "-d",
+                            distro,
+                            "--exec",
+                            "sh",
+                            "-c",
+                            SAME_COMMAND,
+                            "tanager",
+                            target.path(),
+                            temp.path(),
+                            original.path()))
+                    .exit();
+            return switch (exit) {
+                case 0 -> Outcome.REPLACED;
+                case 3 -> Outcome.CHANGED;
+                case 5 -> Outcome.UNSUPPORTED;
+                default -> Outcome.FAILED;
+            };
         }
     };
 

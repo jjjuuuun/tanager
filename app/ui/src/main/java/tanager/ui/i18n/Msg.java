@@ -521,6 +521,7 @@ public enum Msg {
     USAGE_LINK_REASON_SCRIPT_OUTSIDE("usage.link.reason.scriptOutside"),
     USAGE_LINK_REASON_SCRIPT_ENCODING("usage.link.reason.scriptEncoding"),
     USAGE_LINK_REASON_UNQUOTABLE_PATH("usage.link.reason.unquotablePath"),
+    USAGE_LINK_REASON_REPLACE_UNSUPPORTED("usage.link.reason.replaceUnsupported"),
     USAGE_LINK_REASON_BUSY("usage.link.reason.busy"),
     USAGE_LINK_REASON_FAILED("usage.link.reason.failed"),
     USAGE_LINK_REASON_MANUAL("usage.link.reason.manual"),
