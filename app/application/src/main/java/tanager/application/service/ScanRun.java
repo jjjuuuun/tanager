@@ -46,6 +46,14 @@ final class ScanRun<T> implements ScanSink<T>, Subscription {
         }
     }
 
+    /** 아직 보내지 않은 것이 있으면 간격과 상관없이 지금 보낸다 — 오래 걸릴 다음 일 앞에서 부른다. */
+    void flush() {
+        if (!cancelled && !parts.isEmpty()) {
+            reported = Optional.of(clock.instant());
+            report(false);
+        }
+    }
+
     /** 다 읽었다. */
     void complete() {
         report(true);

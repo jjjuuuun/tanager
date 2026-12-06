@@ -99,6 +99,9 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
         AtomicBoolean cancelled = new AtomicBoolean();
         try {
             io.execute(() -> {
+                if (cancelled.get()) {
+                    return;
+                }
                 FileChange change = readChange(file);
                 ui.dispatch(() -> {
                     if (!cancelled.get()) {
@@ -113,23 +116,32 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
     }
 
     private FileChange readChange(ChangedFile file) {
-        ToolkitConfig toolkit = config.get();
-        ShellEnvironment env = file.file().file().env();
-        for (ArtifactSource source : sources) {
-            if (!source.id().equals(file.provider())
-                    || !ProviderQueries.chosen(toolkit, source.id())
-                    || !source.supports(env)) {
-                continue;
-            }
-            try {
-                Optional<ProviderQuery> query =
-                        ProviderQueries.of(hostFiles, toolkit, source.id(), env, source.variables());
-                if (query.isPresent()) {
-                    return source.change(query.get(), file);
+        try {
+            ToolkitConfig toolkit = config.get();
+            ShellEnvironment env = file.file().file().env();
+            for (ArtifactSource source : sources) {
+                if (source.id().equals(file.provider())
+                        && ProviderQueries.chosen(toolkit, source.id())
+                        && source.supports(env)) {
+                    return changeOf(source, toolkit, env, file);
                 }
-            } catch (RuntimeException e) {
-                failed(source, e);
             }
+        } catch (RuntimeException e) {
+            // 창이 읽는 중으로 남지 않게 늘 답한다. 메시지는 남기지 않는다
+            LOG.log(Level.ERROR, "바뀐 내용을 읽지 못했다: {0}", e.getClass().getName());
+        }
+        return new FileChange.NoSnapshot();
+    }
+
+    private FileChange changeOf(ArtifactSource source, ToolkitConfig toolkit, ShellEnvironment env, ChangedFile file) {
+        try {
+            Optional<ProviderQuery> query =
+                    ProviderQueries.of(hostFiles, toolkit, source.id(), env, source.variables());
+            if (query.isPresent()) {
+                return source.change(query.get(), file);
+            }
+        } catch (RuntimeException e) {
+            failed(source, e);
         }
         return new FileChange.NoSnapshot();
     }
@@ -155,6 +167,10 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
             } catch (RuntimeException e) {
                 failed(source, e);
             }
+        }
+        if (!found.isEmpty()) {
+            // 간격 때문에 아직 보내지 않은 대화도 세기 전에 보인다
+            run.flush();
         }
         for (Found conversation : found) {
             if (run.cancelled()) {
@@ -198,8 +214,19 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
     }
 
     /** 찾은 것을 그대로 넘기며 만든 · 고친 파일을 적어 둔다. 읽는 스레드 하나만 쓴다. */
-    private record Recording(ScanRun<ArtifactPart> run, ArtifactSource source, ProviderQuery query, List<Found> found)
-            implements ScanSink<ArtifactPart> {
+    private static final class Recording implements ScanSink<ArtifactPart> {
+        private final ScanRun<ArtifactPart> run;
+        private final ArtifactSource source;
+        private final ProviderQuery query;
+        private final List<Found> found;
+
+        Recording(ScanRun<ArtifactPart> run, ArtifactSource source, ProviderQuery query, List<Found> found) {
+            this.run = run;
+            this.source = source;
+            this.query = query;
+            this.found = found;
+        }
+
         @Override
         public void found(ArtifactPart part) {
             if (run.cancelled()) {

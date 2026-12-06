@@ -4,7 +4,9 @@ import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -82,7 +84,7 @@ public final class ChangeView {
         table.setFont(mono);
         table.setRowHeight(table.getFontMetrics(mono).getHeight() + 4);
         table.setShowGrid(false);
-        table.setIntercellSpacing(new java.awt.Dimension(0, 0));
+        table.setIntercellSpacing(new Dimension(0, 0));
         table.setFillsViewportHeight(true);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_ALL_COLUMNS);
         table.getTableHeader().setReorderingAllowed(false);
@@ -139,7 +141,14 @@ public final class ChangeView {
         }
         message.setText("");
         cards.show(center, TABLE);
-        firstChange().ifPresent(row -> table.scrollRectToVisible(table.getCellRect(Math.max(0, row - 3), 0, true)));
+        firstChange().ifPresent(this::scrollTo);
+    }
+
+    // 첫 바뀐 줄 세 줄 위를 맨 위에 — scrollRectToVisible 은 아래로 갈 때 사각형을 아래 끝에 맞춘다
+    private void scrollTo(int row) {
+        Rectangle top = table.getCellRect(Math.max(0, row - 3), 0, true);
+        int height = Math.max(top.height, table.getParent().getHeight());
+        table.scrollRectToVisible(new Rectangle(0, top.y, 1, height));
     }
 
     private void say(String text) {
@@ -233,8 +242,11 @@ public final class ChangeView {
         public Component getTableCellRendererComponent(
                 JTable owner, Object value, boolean selected, boolean focused, int row, int column) {
             super.getTableCellRendererComponent(owner, value, selected, false, row, column);
-            setText(String.valueOf(value).replace("\t", TAB));
+            String text = String.valueOf(value).replace("\t", TAB);
+            setText(text);
             boolean number = column % 2 == 0;
+            // 칸보다 긴 줄은 … 로 잘린다 — 툴팁으로 전체를 본다
+            setToolTipText(number || text.isEmpty() ? null : text);
             setHorizontalAlignment(number ? SwingConstants.RIGHT : SwingConstants.LEADING);
             setBorder(new EmptyBorder(0, 6, 0, 6));
             if (!selected) {

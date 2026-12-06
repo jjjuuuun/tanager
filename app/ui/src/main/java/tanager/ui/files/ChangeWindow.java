@@ -33,7 +33,8 @@ public final class ChangeWindow {
      */
     public static void open(
             Component parent, ChangedFile file, BiFunction<ChangedFile, Consumer<FileChange>, Subscription> read) {
-        Window owner = SwingUtilities.getWindowAncestor(parent);
+        // 창 자신을 넘기면 getWindowAncestor 는 그 위를 찾아 null 이 된다
+        Window owner = parent instanceof Window window ? window : SwingUtilities.getWindowAncestor(parent);
         ChangeView view = new ChangeView(file.file().file().path());
         String name = ArtifactNodes.name(file.file().file());
         JDialog dialog = new JDialog(owner, Msg.CHANGES_TITLE.text(name), Dialog.ModalityType.MODELESS);

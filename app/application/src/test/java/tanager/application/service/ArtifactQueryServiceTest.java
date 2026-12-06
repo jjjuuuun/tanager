@@ -301,4 +301,24 @@ class ArtifactQueryServiceTest {
         // then
         assertThat(received).containsOnly(new FileChange.NoSnapshot()).hasSize(3);
     }
+
+    @Test
+    @DisplayName("세기 전에 지금까지 찾은 목록을 한 번 보고한다 — 간격 때문에 남은 대화도 숫자보다 먼저 보인다")
+    void flushesListBeforeCounting() {
+        // given
+        ArtifactPart.Files second = new ArtifactPart.Files(
+                new ConversationFiles(CLAUDE, new ConversationId("c2"), Instant.EPOCH, List.of(A), 0));
+        claude.onScan((scope, sink) -> {
+            sink.found(FILES);
+            sink.found(second);
+        });
+        claude.onChange(file -> new FileChange.Binary());
+
+        // when
+        service.query(WORK, reports::add);
+        settle();
+
+        // then
+        assertThat(reports.get(1)).isEqualTo(new ArtifactReport(WORK, List.of(FILES, second), false));
+    }
 }

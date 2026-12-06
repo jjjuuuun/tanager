@@ -67,11 +67,24 @@ final class ClaudeFileChanges {
     }
 
     FileChange change(ProviderQuery query, ChangedFile file) {
-        Optional<Sides> sides = sides(query, file);
-        return sides.isEmpty() ? new FileChange.NoSnapshot() : compare(sides.get());
+        try {
+            Optional<Sides> sides = sides(query, file);
+            return sides.isEmpty() ? new FileChange.NoSnapshot() : compare(sides.get());
+        } catch (RuntimeException e) {
+            // 경로로 만들 수 없는 이름 등 — 파일 하나 때문에 대화의 다른 요약을 버리지 않는다(SPI: 예외 없음)
+            return new FileChange.NoSnapshot();
+        }
     }
 
     ChangeSummary summary(ProviderQuery query, ChangedFile file) {
+        try {
+            return counted(query, file);
+        } catch (RuntimeException e) {
+            return new FileChange.NoSnapshot().summary();
+        }
+    }
+
+    private ChangeSummary counted(ProviderQuery query, ChangedFile file) {
         Optional<Sides> sides = sides(query, file);
         if (sides.isEmpty()) {
             return new FileChange.NoSnapshot().summary();
