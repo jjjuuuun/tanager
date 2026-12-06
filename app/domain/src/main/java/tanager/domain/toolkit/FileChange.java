@@ -48,12 +48,22 @@ public sealed interface FileChange {
         if (old instanceof FileText.Binary || now instanceof FileText.Binary) {
             return new Binary();
         }
-        if (old instanceof FileText.Text(List<String> oldLines, LineEnding oldEnding)
-                && now instanceof FileText.Text(List<String> nowLines, LineEnding nowEnding)) {
-            return new Compared(
-                    LineDiff.of(oldLines, nowLines), before.isEmpty(), after.isEmpty(), oldEnding, nowEnding);
-        }
-        return new TooLarge();
+        return switch (old) {
+            case FileText.Binary binary -> new Binary();
+            case FileText.TooLarge large -> new TooLarge();
+            case FileText.Text(List<String> oldLines, LineEnding oldEnding) ->
+                switch (now) {
+                    case FileText.Binary binary -> new Binary();
+                    case FileText.TooLarge large -> new TooLarge();
+                    case FileText.Text(List<String> nowLines, LineEnding nowEnding) ->
+                        new Compared(
+                                LineDiff.of(oldLines, nowLines),
+                                before.isEmpty(),
+                                after.isEmpty(),
+                                oldEnding,
+                                nowEnding);
+                };
+        };
     }
 
     /** 목록에 보일 요약. */

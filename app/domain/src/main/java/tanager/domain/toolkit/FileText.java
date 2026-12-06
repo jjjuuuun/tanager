@@ -58,7 +58,7 @@ public sealed interface FileText {
         if (!Arrays.equals(text.getBytes(StandardCharsets.UTF_8), bytes)) {
             return new Binary();
         }
-        if (text.startsWith("﻿")) {
+        if (text.startsWith("\uFEFF")) {
             text = text.substring(1);
         }
         return lines(text);

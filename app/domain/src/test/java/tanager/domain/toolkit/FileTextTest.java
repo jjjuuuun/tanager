@@ -37,7 +37,7 @@ class FileTextTest {
     @DisplayName("빈 파일은 줄이 없고 한글 · BOM 을 풀어 BOM 은 뗀다")
     void emptyAndUnicode() {
         assertThat(decode("")).isEqualTo(new FileText.Text(List.of(), LineEnding.NONE));
-        assertThat(decode("﻿한글\n")).isEqualTo(new FileText.Text(List.of("한글"), LineEnding.LF));
+        assertThat(decode("\uFEFF한글\n")).isEqualTo(new FileText.Text(List.of("한글"), LineEnding.LF));
     }
 
     @Test
