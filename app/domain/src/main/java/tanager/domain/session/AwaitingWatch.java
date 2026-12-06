@@ -9,9 +9,9 @@ import java.util.Optional;
  * <ul>
  *   <li>제목 표시가 일함(◐) → 쉼(✳) 으로 바뀌면 {@link Change#STARTED}: 일을 마쳤거나 권한을 묻는다. 막 켠 Claude 의 첫 ✳ 는 아니다.
  *   <li>쉼 → 일함이면 {@link Change#ENDED}.
- *   <li>Claude 표시가 없는 제목은 마지막 Claude 표시를 지우지 않는다 — Windows ConPTY 는 Claude 가 돌리는 훅 · 상태 줄 명령이 잠깐 바꾼 콘솔 제목도
- *       내보내므로, 그 사이에 끼어도 기다림이 꺼지거나 시작을 놓치지 않게. 빈 제목만 Claude 가 끝났다는 뜻(종료 때 제목을 비운다)으로 보고 처음으로
- *       돌아간다. 이미 켜진 기다림은 포커스 · 셸 종료로 풀린다.
+ *   <li>빈 제목은 Claude 가 끝났다는 뜻이다(종료 때 제목을 비운다) — 처음으로 돌아가고, 쉬던(기다리던) 중이었으면 {@link Change#ENDED}.
+ *   <li>그 밖의 Claude 표시가 없는 제목은 마지막 Claude 표시를 지우지 않는다 — Windows ConPTY 는 Claude 가 돌리는 훅 · 상태 줄 명령이 잠깐 바꾼
+ *       콘솔 제목도 내보내므로, 그 사이에 끼어도 기다림이 꺼지거나 시작을 놓치지 않게.
  *   <li>벨은 Claude 제목을 보지 못한 창에서만 {@link Change#BELL} — 제목을 끈 Claude 가 {@code terminal_bell} 로 알리는 경우다. Claude 인지는
  *       부르는 쪽이 판단한다(셸 자동 완성 벨과 구별). 제목을 쓰는 Claude 의 벨은 제목이 이미 알렸으니 무시한다. 벨로 켜진 기다림은 끝을 알 신호가
  *       없어 포커스 · 셸 종료로만 풀린다.
@@ -53,9 +53,13 @@ public record AwaitingWatch(ClaudeMark last) {
         return switch (signal) {
             case TerminalSignal.Bell _ ->
                 new Step(this, last == ClaudeMark.NONE ? Optional.of(Change.BELL) : Optional.empty());
-            case TerminalSignal.Title(String text) ->
-                text.isEmpty() ? new Step(INITIAL, Optional.empty()) : titled(ClaudeMark.of(text));
+            case TerminalSignal.Title(String text) -> text.isEmpty() ? cleared() : titled(ClaudeMark.of(text));
         };
+    }
+
+    // Claude 가 끝나며 제목을 비웠다 — 기다리던 중이면 끝이다(머리줄 · 탭에 표시가 남지 않게)
+    private Step cleared() {
+        return new Step(INITIAL, last == ClaudeMark.RESTING ? Optional.of(Change.ENDED) : Optional.empty());
     }
 
     private Step titled(ClaudeMark mark) {

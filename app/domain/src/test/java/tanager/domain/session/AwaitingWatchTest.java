@@ -66,9 +66,19 @@ class AwaitingWatchTest {
     }
 
     @Test
-    @DisplayName("Claude 가 끝나 제목을 비우면 처음으로 돌아간다 — 켜진 기다림은 포커스 · 셸 종료로 풀린다")
-    void clearedTitleResets() {
-        assertThat(run(WORKING, RESTING, CLEARED, RESTING)).containsExactly(AwaitingWatch.Change.STARTED);
+    @DisplayName("기다리던 Claude 가 끝나 제목을 비우면 기다림이 끝나고 처음으로 돌아간다")
+    void clearedTitleWhileRestingEnds() {
+        assertThat(run(WORKING, RESTING, CLEARED))
+                .containsExactly(AwaitingWatch.Change.STARTED, AwaitingWatch.Change.ENDED);
+        assertThat(run(WORKING, RESTING, CLEARED, RESTING))
+                .containsExactly(AwaitingWatch.Change.STARTED, AwaitingWatch.Change.ENDED);
+    }
+
+    @Test
+    @DisplayName("쉬지 않던 창의 빈 제목은 처음으로 돌아갈 뿐 끝을 알리지 않는다")
+    void clearedTitleWithoutRestingOnlyResets() {
+        assertThat(run(WORKING, CLEARED)).isEmpty();
+        assertThat(run(CLEARED)).isEmpty();
         assertThat(AwaitingWatch.initial().next(WORKING).watch().next(CLEARED).watch())
                 .isEqualTo(AwaitingWatch.initial());
     }
