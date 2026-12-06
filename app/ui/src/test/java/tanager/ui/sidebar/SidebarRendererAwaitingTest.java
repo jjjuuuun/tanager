@@ -18,7 +18,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ConversationRef;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
+import tanager.ui.motion.Loading;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.theme.ThemeColors;
@@ -55,6 +57,20 @@ class SidebarRendererAwaitingTest {
                 false,
                 false,
                 new SidebarItem.Decoration.Dated("1h", Optional.empty(), running));
+    }
+
+    private static SidebarItem loadingFolder() {
+        return new SidebarItem(
+                new NodeKey.Environment(new ShellEnvironment.Wsl("Ubuntu")),
+                "Ubuntu",
+                Optional.empty(),
+                Optional.empty(),
+                SidebarItem.Kind.ENVIRONMENT,
+                false,
+                Optional.empty(),
+                false,
+                false,
+                new SidebarItem.Decoration.Pending(new Loading.Look(Loading.Stage.READING, true)));
     }
 
     private static ConversationLine render(SidebarRenderer renderer, SidebarItem item) {
@@ -111,7 +127,7 @@ class SidebarRendererAwaitingTest {
     @DisplayName("실행 중이 아닌 대화 줄(복원 대기 · 잠시 남은 옛 대화)에는 기다림 점을 그리지 않는다")
     void notRunningConversationHasNoWarnDot() {
         // given
-        SidebarRenderer renderer = new SidebarRenderer();
+        SidebarRenderer renderer = new SidebarRenderer(() -> 0);
         renderer.awaiting(Set.of(TALK));
 
         // when
@@ -120,6 +136,29 @@ class SidebarRendererAwaitingTest {
         // then
         assertThat(pixel(line, line.awaitingDot())).isNotEqualTo(rgb(ColorToken.WARN));
         assertThat(pixel(line, line.runningDot())).isNotEqualTo(rgb(ColorToken.WARN));
+    }
+
+    @Test
+    @DisplayName("준비 중 원호(#401)가 도는 줄과 기다리는 대화 줄을 한 렌더러가 번갈아 그려도 서로 섞이지 않는다")
+    void loadingArcAndAwaitingDotCoexist() {
+        // given
+        SidebarRenderer renderer = new SidebarRenderer(() -> 0.25);
+        renderer.awaiting(Set.of(TALK));
+
+        // when
+        Component env = renderer.getTreeCellRendererComponent(
+                new JTree(), new DefaultMutableTreeNode(loadingFolder()), false, false, false, 0, false);
+        boolean arc = env == renderer && renderer.getIcon() instanceof LoadingIcon;
+        ConversationLine line = render(renderer, conversation(true));
+        Component again = renderer.getTreeCellRendererComponent(
+                new JTree(), new DefaultMutableTreeNode(loadingFolder()), false, false, false, 1, false);
+
+        // then
+        assertThat(arc).as("환경 줄은 준비 중 원호").isTrue();
+        assertThat(pixel(line, line.runningDot())).isEqualTo(rgb(ColorToken.OK));
+        assertThat(pixel(line, line.awaitingDot())).isEqualTo(rgb(ColorToken.WARN));
+        assertThat(again).isSameAs(renderer);
+        assertThat(renderer.getIcon()).isInstanceOf(LoadingIcon.class);
     }
 
     @Test
