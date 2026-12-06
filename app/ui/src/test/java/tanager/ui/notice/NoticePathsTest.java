@@ -41,9 +41,13 @@ class NoticePathsTest {
                 "start with /, a drive letter or **",
                 "no /, \\, . or ..",
                 "/tmp 하나뿐인 폴더",
+                "C:\\Users\\me\\My Docs\\a.txt 를 열지 못했다",
+                "/home/me/my project/src 폴더가 없다",
+                "열지 못했다: D:\\Program Files\\x\\y.exe",
                 "",
             })
-    @DisplayName("절대 경로가 없으면 비어 있다 — 상대 경로 · 주소 · 분수 · 홀로 선 / · 슬래시 명령 · 폴더 하나는 경로가 아니다")
+    @DisplayName(
+            "절대 경로가 없거나 믿을 수 없으면 비어 있다 — 상대 경로 · 주소 · 분수 · 홀로 선 / · 슬래시 명령 · 폴더 하나, 공백 뒤로 경로가 이어져 어디서 끝나는지 모르는 것(복사 단추를 숨긴다)")
     void noPath(String text) {
         assertThat(NoticePaths.find(text)).isEmpty();
     }
