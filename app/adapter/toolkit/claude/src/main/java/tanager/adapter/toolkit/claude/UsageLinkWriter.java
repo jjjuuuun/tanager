@@ -261,7 +261,8 @@ final class UsageLinkWriter {
         Optional<UsageSetup.Shell> shell = switch (interpreter) {
             case BASH -> Optional.of(UsageSetup.Shell.BASH);
             case POWERSHELL -> Optional.of(UsageSetup.Shell.POWERSHELL);
-            case DIRECT, OTHER -> UsageLinks.shellOf(host.get().getFileName().toString(), text);
+            case DIRECT -> UsageLinks.shellOf(host.get().getFileName().toString(), text);
+            case OTHER -> throw new IllegalStateException("다른 해석기는 앞에서 걸렀다");
         };
         Optional<String> edited = shell.flatMap(s -> UsageLinks.withLine(text, s, usage));
         if (edited.isEmpty()) {
