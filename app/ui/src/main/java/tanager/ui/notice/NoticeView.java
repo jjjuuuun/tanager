@@ -41,6 +41,8 @@ public final class NoticeView {
     static final String TOAST_KEY = "Tanager.motion.toast";
 
     private static final int ICON = 16;
+    // 테마에 확인 문구 시간이 없을 때(외부 LaF) — 이슈의 1~2초 가운데
+    private static final int TOAST_FALLBACK_MS = 1500;
 
     /** 시간이 지나면 부르는 일. 실제는 Swing 타이머(EDT), 테스트는 손으로 부른다. */
     interface Timers {
@@ -171,7 +173,8 @@ public final class NoticeView {
         layers.moveToFront(toast);
         toast.validate();
         layers.repaint(toast.getBounds());
-        cancelToast = timers.once(Math.max(1, UIManager.getInt(TOAST_KEY)), this::hideToast);
+        int shown = UIManager.getInt(TOAST_KEY);
+        cancelToast = timers.once(shown > 0 ? shown : TOAST_FALLBACK_MS, this::hideToast);
     }
 
     /** 창을 닫는다 — 타이머를 멈추고 카드 · 문구를 내린다. */
