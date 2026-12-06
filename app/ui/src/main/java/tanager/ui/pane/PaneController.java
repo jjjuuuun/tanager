@@ -22,7 +22,6 @@ import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.beans.PropertyChangeListener;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,7 +60,6 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
-import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyHelp;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
@@ -97,8 +95,8 @@ public final class PaneController {
         /** 탭 자동 이름(셸 · 폴더, #181) · 상태줄 왼쪽 글자가 바뀌었다. */
         void viewChanged(TabTitle.Auto tabTitle, String status);
 
-        /** 사용자에게 알릴 것(상태줄 오른쪽). */
-        void notify(List<String> messages);
+        /** 사용자에게 알릴 것(레일 알림 아이콘, #391). */
+        void notify(List<tanager.ui.notice.Notice> messages);
 
         /** 이 창이 닫혔다(Esc). */
         void removed();
@@ -477,7 +475,7 @@ public final class PaneController {
         switch (effect) {
             case PaneEffect.Launch(Attempt attempt) -> launch(attempt);
             case PaneEffect.Connect(StartedSession session) -> connect(session);
-            case PaneEffect.ShowNotices(List<StartNotice> notices) -> host.notify(describe(notices));
+            case PaneEffect.ShowNotices(List<StartNotice> notices) -> host.notify(StartNotices.of(notices));
             case PaneEffect.CloseStream(TerminalStream closing) -> closing.close();
             case PaneEffect.RemovePane _ -> {
                 dispose();
@@ -899,14 +897,6 @@ public final class PaneController {
         focusBorder.cancel();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removePropertyChangeListener("focusOwner", focusListener);
         widget.close();
-    }
-
-    private static List<String> describe(List<StartNotice> notices) {
-        List<String> messages = new ArrayList<>();
-        for (StartNotice notice : notices) {
-            messages.add(NoticeText.DEFAULT.of(notice));
-        }
-        return messages;
     }
 
     /** 종료 띠(터미널 아래 한 줄) 또는 실패 화면(본문 전체). Enter · Tab · Esc 를 받으려고 포커스를 가진다. */

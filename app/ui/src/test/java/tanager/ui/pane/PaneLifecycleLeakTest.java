@@ -36,6 +36,7 @@ import tanager.domain.shared.Result;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.JediTermColors;
@@ -283,7 +284,7 @@ class PaneLifecycleLeakTest {
         public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
-        public void notify(List<String> messages) {}
+        public void notify(List<Notice> messages) {}
 
         @Override
         public void removed() {}

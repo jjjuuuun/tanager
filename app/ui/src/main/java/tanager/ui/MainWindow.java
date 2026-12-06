@@ -300,7 +300,7 @@ final class MainWindow {
         this.sessions = Objects.requireNonNull(sessions, "sessions");
         this.profiles = Objects.requireNonNull(profiles, "profiles");
         this.commands = Objects.requireNonNull(commands, "commands");
-        this.shellActions = new ShellActions(commands.shells(), background, ui, this::notify);
+        this.shellActions = new ShellActions(commands.shells(), background, ui, this::notice);
         this.settings = Objects.requireNonNull(settings, "settings");
         this.motion = Objects.requireNonNull(motion, "motion");
         this.background = Objects.requireNonNull(background, "background");
@@ -308,7 +308,7 @@ final class MainWindow {
                 Objects.requireNonNull(resources, "resources"),
                 Locale.getDefault(Locale.Category.DISPLAY),
                 ZoneId.systemDefault());
-        this.opener = new PaneOpener(Objects.requireNonNull(open, "open"), background, ui, this::notify);
+        this.opener = new PaneOpener(Objects.requireNonNull(open, "open"), background, ui, this::notice);
         // 창의 머리줄 손잡이를 배치에 다므로 배치를 먼저 만든다(#151)
         this.layout = new LayoutView(
                 workspace.tab().root(),
@@ -1466,9 +1466,9 @@ final class MainWindow {
         }
 
         @Override
-        public void notify(List<String> messages) {
-            // 창 시작 알림 — 창마다 설정을 다시 읽어 같은 경고가 또 온다
-            MainWindow.this.notifyRecurring(messages);
+        public void notify(List<Notice> messages) {
+            // 창 시작 알림 — 자동 반복이고 경로는 구조화돼 온다(StartNotices)
+            messages.forEach(MainWindow.this::notice);
         }
 
         // 끝난 창의 Esc: 작업 공간에서 닫는다. 마지막 창이면 LastPaneClosed 가 와서 빈 화면이 된다(#291)
