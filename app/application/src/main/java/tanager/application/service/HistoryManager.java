@@ -10,6 +10,8 @@ import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.state.AppState;
 import tanager.application.state.StateActor;
 import tanager.application.state.Transition;
+import tanager.domain.history.ConversationKey;
+import tanager.domain.history.ConversationLabel;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
@@ -56,6 +58,51 @@ public final class HistoryManager implements ManageHistoryUseCase {
             Optional<VisitedDirectory> removed = current.history().find(path);
             return apply(current, current.history().forget(path), history -> removed);
         });
+    }
+
+    @Override
+    public CompletionStage<Result<ConversationLabel, HistoryError>> renameConversation(
+            ConversationKey key, Optional<String> name) {
+        Objects.requireNonNull(key, "key");
+        Objects.requireNonNull(name, "name");
+        return labelled(key, history -> history.renameConversation(key, name));
+    }
+
+    @Override
+    public CompletionStage<Result<ConversationLabel, HistoryError>> archiveConversation(
+            ConversationKey key, boolean archived) {
+        Objects.requireNonNull(key, "key");
+        return labelled(key, history -> Result.ok(history.archiveConversation(key, archived)));
+    }
+
+    // 가져온 목록에 있는 대화만 바꾼다(#377). 표시 정보가 그대로면 이벤트를 내지 않는다
+    private CompletionStage<Result<ConversationLabel, HistoryError>> labelled(
+            ConversationKey key, Function<WorkHistory, Result<WorkHistory, HistoryError>> change) {
+        return state.submit(current -> {
+            if (!known(current, key)) {
+                return new Transition<>(current, List.of(), Result.err(new HistoryError.ConversationNotFound(key)));
+            }
+            return change.apply(current.history())
+                    .fold(
+                            history -> {
+                                Result<ConversationLabel, HistoryError> reply =
+                                        Result.ok(history.conversationLabels().of(key));
+                                if (history.conversationLabels()
+                                        .equals(current.history().conversationLabels())) {
+                                    return new Transition<>(current, List.of(), reply);
+                                }
+                                return new Transition<>(
+                                        current.withHistory(history),
+                                        List.of(new AppEvent.HistoryChanged(history)),
+                                        reply);
+                            },
+                            error -> new Transition<>(current, List.of(), Result.err(error)));
+        });
+    }
+
+    private static boolean known(AppState current, ConversationKey key) {
+        return current.conversations().getOrDefault(key.origin(), List.of()).stream()
+                .anyMatch(c -> c.key().equals(key));
     }
 
     // 바꾼 뒤의 항목으로 답한다
