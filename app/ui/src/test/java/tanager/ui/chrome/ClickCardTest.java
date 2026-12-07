@@ -1,4 +1,4 @@
-package tanager.ui.usage;
+package tanager.ui.chrome;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;

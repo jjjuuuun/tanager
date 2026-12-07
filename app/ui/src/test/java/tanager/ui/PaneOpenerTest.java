@@ -25,6 +25,8 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
+import tanager.ui.i18n.NoticeText;
+import tanager.ui.notice.Notice;
 
 class PaneOpenerTest {
     private static final ShellProfile CMD = new ShellProfile(
@@ -45,7 +47,7 @@ class PaneOpenerTest {
         threads.add("ui");
         task.run();
     };
-    private final List<List<String>> notices = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private final PaneOpener opener = new PaneOpener(useCase, background, ui, notices::add);
 
     private static WorkspacePath path(ShellEnvironment env, String raw) {
@@ -53,7 +55,7 @@ class PaneOpenerTest {
     }
 
     @Test
-    @DisplayName("지운 배포판의 폴더를 열면 백그라운드에서 부르고 UI 에서 상태줄 알림 \"배포판 Z 를 찾을 수 없다\"(#91)")
+    @DisplayName("지운 배포판의 폴더를 열면 백그라운드에서 부르고 UI 에서 알림 \"배포판 Z 를 찾을 수 없다\"(#91)")
     void openErrorNotifiesOnUi() {
         // given
         ShellEnvironment.Wsl gone = new ShellEnvironment.Wsl("Z");
@@ -64,8 +66,24 @@ class PaneOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("open /home/me RIGHT");
-        assertThat(notices).containsExactly(List.of("배포판 Z 를 찾을 수 없다"));
+        assertThat(notices).containsExactly(Notice.warning("배포판 Z 를 찾을 수 없다"));
         assertThat(threads).containsExactly("background", "ui");
+    }
+
+    @Test
+    @DisplayName("셸과 환경이 다른 폴더면 그 경로를 구조화해 알린다 — 공백 든 경로도 통째로 복사된다(#391)")
+    void mismatchCarriesPath() {
+        // given
+        WorkspacePath folder = path(new ShellEnvironment.Windows(), "C:\\My Docs\\a");
+        OpenError mismatch = new OpenError.EnvironmentMismatch(CMD.id(), folder);
+        useCase.next = Result.err(mismatch);
+
+        // when
+        opener.open(folder, Optional.of(CMD.id()), Optional.empty());
+
+        // then
+        assertThat(notices)
+                .containsExactly(Notice.warning(NoticeText.DEFAULT.of(mismatch)).at("C:\\My Docs\\a"));
     }
 
     @Test
@@ -93,7 +111,7 @@ class PaneOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("openHome Windows -");
-        assertThat(notices).containsExactly(List.of("Windows 셸을 찾을 수 없다"));
+        assertThat(notices).containsExactly(Notice.warning("Windows 셸을 찾을 수 없다"));
     }
 
     @Test
@@ -108,7 +126,7 @@ class PaneOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("openAt C:\\a " + zone);
-        assertThat(notices).containsExactly(List.of("창 p2 에 실행 중인 셸이 없다"));
+        assertThat(notices).containsExactly(Notice.warning("창 p2 에 실행 중인 셸이 없다"));
         assertThat(threads).containsExactly("background", "ui");
     }
 

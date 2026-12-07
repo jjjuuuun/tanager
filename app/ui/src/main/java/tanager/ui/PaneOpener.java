@@ -1,6 +1,5 @@
 package tanager.ui;
 
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletionStage;
@@ -18,6 +17,7 @@ import tanager.domain.session.ProfileId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.notice.Notice;
 import tanager.ui.sidebar.SidebarOpener;
 
 /**
@@ -30,9 +30,9 @@ final class PaneOpener implements SidebarOpener {
     private final OpenPaneUseCase useCase;
     private final Executor background;
     private final Executor ui;
-    private final Consumer<List<String>> notify;
+    private final Consumer<Notice> notify;
 
-    PaneOpener(OpenPaneUseCase useCase, Executor background, Executor ui, Consumer<List<String>> notify) {
+    PaneOpener(OpenPaneUseCase useCase, Executor background, Executor ui, Consumer<Notice> notify) {
         this.useCase = Objects.requireNonNull(useCase, "useCase");
         this.background = Objects.requireNonNull(background, "background");
         this.ui = Objects.requireNonNull(ui, "ui");
@@ -75,13 +75,25 @@ final class PaneOpener implements SidebarOpener {
                         return;
                     }
                     result.error().ifPresent(error -> {
-                        String text = NoticeText.DEFAULT.of(error);
-                        ui.execute(() -> notify.accept(List.of(text)));
+                        Notice notice = notice(error);
+                        ui.execute(() -> notify.accept(notice));
                     });
                 });
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "창을 열지 못했다", e);
             }
         });
+    }
+
+    /** 창을 열지 못한 이유 — 사용자 동작의 실패라 주의 단계이고, 문장에 든 경로는 구조화해 넘긴다(#391). */
+    static Notice notice(OpenError error) {
+        Notice notice = Notice.warning(NoticeText.DEFAULT.of(error));
+        return switch (error) {
+            case OpenError.EnvironmentMismatch(var profile, var path) -> notice.at(path.path());
+            case OpenError.NoProfileForEnvironment _ -> notice;
+            case OpenError.UnknownProfile _ -> notice;
+            case OpenError.UnknownPane _ -> notice;
+            case OpenError.UnknownSource _ -> notice;
+        };
     }
 }

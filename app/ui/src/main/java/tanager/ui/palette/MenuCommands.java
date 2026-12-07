@@ -72,6 +72,7 @@ public final class MenuCommands {
             case AppMenus.Command.KeySettings keySettings -> "settings.keys";
             case AppMenus.Command.SidebarWider wider -> "view.sidebarWider";
             case AppMenus.Command.SidebarNarrower narrower -> "view.sidebarNarrower";
+            case AppMenus.Command.ShowNotices notices -> "view.notices";
         };
     }
 }

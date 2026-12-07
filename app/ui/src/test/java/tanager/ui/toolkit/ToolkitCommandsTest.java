@@ -25,6 +25,7 @@ import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.domain.toolkit.ToolkitView;
 import tanager.ui.i18n.Msg;
+import tanager.ui.notice.Notice;
 
 /** 도구함 동작(FR-TK-06, #218): 터미널에 입력 · 파일 열기 · 경로 복사. 가짜 창 · 열기기 · 클립보드 · 손으로 비우는 실행기. */
 class ToolkitCommandsTest {
@@ -39,7 +40,7 @@ class ToolkitCommandsTest {
     private final FakeTerminal terminal = new FakeTerminal();
     private final List<Path> opened = new ArrayList<>();
     private final List<String> clipboard = new ArrayList<>();
-    private final List<String> notices = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private final QueueExecutor background = new QueueExecutor();
     private final QueueExecutor ui = new QueueExecutor();
     private Optional<ToolkitView> view = Optional.of(new ToolkitView(WORK, List.of(TDD, MCP), List.of()));
@@ -58,7 +59,7 @@ class ToolkitCommandsTest {
             clipboard::add,
             background,
             ui,
-            notices::addAll);
+            notices::add);
 
     private static WorkspacePath path(String raw) {
         return WorkspacePath.of(UBUNTU, raw).value().orElseThrow();
@@ -105,7 +106,8 @@ class ToolkitCommandsTest {
         // then
         assertThat(enabled).isTrue();
         assertThat(terminal.sent).isEmpty();
-        assertThat(notices).containsExactly(Msg.TOOLKIT_TYPE_OTHER_ENV.text("tdd", "WSL · Ubuntu", "Windows"));
+        assertThat(notices)
+                .containsExactly(Notice.warning(Msg.TOOLKIT_TYPE_OTHER_ENV.text("tdd", "WSL · Ubuntu", "Windows")));
     }
 
     @Test
@@ -173,7 +175,7 @@ class ToolkitCommandsTest {
     }
 
     @Test
-    @DisplayName("열기가 실패하면 경로를 상태줄에 알린다")
+    @DisplayName("열기가 실패하면 경로를 알린다 — 경로는 문장에서 찾지 않고 통째로 넘긴다(#391)")
     void openFailureNotifiesPath() {
         // given
         query.withHost(TDD.source(), HOST);
@@ -184,7 +186,9 @@ class ToolkitCommandsTest {
         drain();
 
         // then
-        assertThat(notices).containsExactly(Msg.TOOLKIT_OPEN_FAILED.text(HOST));
+        assertThat(notices)
+                .containsExactly(
+                        Notice.warning(Msg.TOOLKIT_OPEN_FAILED.text(HOST)).at(HOST.toString()));
     }
 
     @Test
@@ -196,7 +200,9 @@ class ToolkitCommandsTest {
 
         // then
         assertThat(opened).isEmpty();
-        assertThat(notices).containsExactly(Msg.TOOLKIT_OPEN_FAILED.text(SKILL_FILE.path()));
+        assertThat(notices)
+                .containsExactly(Notice.warning(Msg.TOOLKIT_OPEN_FAILED.text(SKILL_FILE.path()))
+                        .at(SKILL_FILE.path()));
     }
 
     @Test
@@ -213,7 +219,9 @@ class ToolkitCommandsTest {
 
         // then
         assertThat(opened).isEmpty();
-        assertThat(notices).containsExactly(Msg.TOOLKIT_OPEN_REFUSED.text("/home/me/work/hook.sh"));
+        assertThat(notices)
+                .containsExactly(Notice.warning(Msg.TOOLKIT_OPEN_REFUSED.text("/home/me/work/hook.sh"))
+                        .at("/home/me/work/hook.sh"));
     }
 
     @Test

@@ -14,6 +14,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.ui.i18n.Msg;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.notice.Notice;
 
 /**
  * 셸 고르기 메뉴의 동작을 {@link ChooseShellUseCase} 로 잇는다(#270). 셸 목록 · 기본 셸 저장은 블로킹될 수 있어 {@code background} 에서
@@ -26,9 +27,9 @@ final class ShellActions {
     private final ChooseShellUseCase shells;
     private final Executor background;
     private final Executor ui;
-    private final Consumer<List<String>> notify;
+    private final Consumer<Notice> notify;
 
-    ShellActions(ChooseShellUseCase shells, Executor background, Executor ui, Consumer<List<String>> notify) {
+    ShellActions(ChooseShellUseCase shells, Executor background, Executor ui, Consumer<Notice> notify) {
         this.shells = Objects.requireNonNull(shells, "shells");
         this.background = Objects.requireNonNull(background, "background");
         this.ui = Objects.requireNonNull(ui, "ui");
@@ -77,10 +78,11 @@ final class ShellActions {
                 result.value().ifPresent(reopened -> {
                     onEdt.accept(pane, reopened);
                     reopened.unreachable()
-                            .ifPresent(path ->
-                                    notify.accept(List.of(Msg.SHELL_REOPENED_AT_HOME.text(path.path(), shell.name()))));
+                            .ifPresent(path -> notify.accept(
+                                    Notice.info(Msg.SHELL_REOPENED_AT_HOME.text(path.path(), shell.name()))
+                                            .at(path.path())));
                 });
-                result.error().ifPresent(error -> notify.accept(List.of(NoticeText.DEFAULT.of(error))));
+                result.error().ifPresent(error -> notify.accept(PaneOpener.notice(error)));
             });
         });
     }
@@ -89,15 +91,18 @@ final class ShellActions {
     void makeDefault(ShellProfile shell) {
         Objects.requireNonNull(shell, "shell");
         background.execute(() -> {
-            String message;
+            Notice message;
             try {
+                // 저장한 것은 확인(정보), 저장하지 못한 것은 주의(#391)
                 message = shells.makeDefault(shell)
-                        .fold(saved -> Msg.SHELL_DEFAULT_SAVED.text(shell.name()), error -> notSaved(shell, error));
+                        .fold(
+                                saved -> Notice.info(Msg.SHELL_DEFAULT_SAVED.text(shell.name())),
+                                error -> Notice.warning(notSaved(shell, error)));
             } catch (RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "기본 셸을 저장하지 못했다", e);
                 return;
             }
-            ui.execute(() -> notify.accept(List.of(message)));
+            ui.execute(() -> notify.accept(message));
         });
     }
 

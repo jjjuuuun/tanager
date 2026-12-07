@@ -47,6 +47,7 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
@@ -1219,8 +1220,10 @@ class PaneControllerTest {
         public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
-        public void notify(List<String> messages) {
-            notices.addAll(messages);
+        public void notify(List<Notice> messages) {
+            for (Notice message : messages) {
+                notices.add(message.text());
+            }
         }
 
         @Override

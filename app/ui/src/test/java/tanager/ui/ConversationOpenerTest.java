@@ -19,10 +19,12 @@ import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.session.ProfileId;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.notice.Notice;
 
 /** 사이드바의 이어서 하기를 {@link ResumeConversationUseCase} 로 잇는다(#219). 블로킹 호출은 백그라운드, 실패 알림은 UI 에서. */
 class ConversationOpenerTest {
@@ -41,7 +43,7 @@ class ConversationOpenerTest {
         threads.add("ui");
         task.run();
     };
-    private final List<List<String>> notices = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private final ConversationOpener opener = new ConversationOpener(useCase, background, ui, notices::add);
 
     @Test
@@ -57,7 +59,7 @@ class ConversationOpenerTest {
     }
 
     @Test
-    @DisplayName("공급자가 없어 열지 못하면 UI 에서 상태줄 알림을 띄운다")
+    @DisplayName("공급자가 없어 열지 못하면 UI 에서 주의 알림을 띄운다")
     void resumeErrorNotifiesOnUi() {
         // given
         OpenError error = new OpenError.UnknownSource(VisitSource.CLAUDE_CODE);
@@ -68,8 +70,26 @@ class ConversationOpenerTest {
 
         // then
         assertThat(useCase.calls).containsExactly("continue C:\\work claude-code -");
-        assertThat(notices).containsExactly(List.of(NoticeText.DEFAULT.of(error)));
+        assertThat(notices).containsExactly(Notice.warning(NoticeText.DEFAULT.of(error)));
         assertThat(threads).containsExactly("background", "ui");
+    }
+
+    @Test
+    @DisplayName("셸과 환경이 다른 폴더면 그 경로를 통째로 넘긴다 — 공백 든 폴더도 앞부분만 복사하지 않는다(#391)")
+    void mismatchCarriesWholePath() {
+        // given
+        WorkspacePath folder = WorkspacePath.of(new ShellEnvironment.Windows(), "C:\\x\\My Project")
+                .value()
+                .orElseThrow();
+        OpenError error = new OpenError.EnvironmentMismatch(new ProfileId("cmd"), folder);
+        useCase.next = Result.err(error);
+
+        // when
+        opener.continueLatest(folder, VisitSource.CLAUDE_CODE, Optional.empty());
+
+        // then
+        assertThat(notices)
+                .containsExactly(Notice.warning(NoticeText.DEFAULT.of(error)).at("C:\\x\\My Project"));
     }
 
     @Test

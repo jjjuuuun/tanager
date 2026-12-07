@@ -29,6 +29,7 @@ import tanager.domain.workspace.PaneSpec;
 import tanager.domain.workspace.TabError;
 import tanager.domain.workspace.Workspace;
 import tanager.ui.i18n.NoticeText;
+import tanager.ui.notice.Notice;
 
 /** 셸 고르기 동작을 유스케이스로 잇는다(#270) — 블로킹 호출은 백그라운드, 결과 · 알림은 UI 에서. */
 class ShellActionsTest {
@@ -55,7 +56,7 @@ class ShellActionsTest {
         threads.add("ui");
         task.run();
     };
-    private final List<List<String>> notices = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private final List<String> applied = new ArrayList<>();
     private final ShellActions actions = new ShellActions(useCase, background, ui, notices::add);
 
@@ -75,7 +76,7 @@ class ShellActionsTest {
     }
 
     @Test
-    @DisplayName("새 셸에서 열 수 없는 경로였으면 홈에서 열었다고 알린다")
+    @DisplayName("새 셸에서 열 수 없는 경로였으면 홈에서 열었다고 정보 단계로 알린다 — 경로는 구조화해 넘긴다(#391)")
     void reopenUnreachableNotifies() {
         // given
         useCase.reopenReply = Result.ok(new Reopened(REOPENED, Optional.of(LINUX_HOME)));
@@ -85,7 +86,9 @@ class ShellActionsTest {
 
         // then
         assertThat(applied).containsExactly("p1");
-        assertThat(notices).containsExactly(List.of("Windows PowerShell 에서는 /home/me 폴더를 열 수 없어 홈 폴더에서 열었다"));
+        assertThat(notices)
+                .containsExactly(Notice.info("Windows PowerShell 에서는 /home/me 폴더를 열 수 없어 홈 폴더에서 열었다")
+                        .at("/home/me"));
     }
 
     @Test
@@ -100,11 +103,11 @@ class ShellActionsTest {
 
         // then
         assertThat(applied).isEmpty();
-        assertThat(notices).containsExactly(List.of(NoticeText.DEFAULT.of(gone)));
+        assertThat(notices).containsExactly(Notice.warning(NoticeText.DEFAULT.of(gone)));
     }
 
     @Test
-    @DisplayName("기본 셸로 지정은 백그라운드에서 저장하고 UI 에서 다음 창부터 쓴다고 알린다")
+    @DisplayName("기본 셸로 지정은 백그라운드에서 저장하고 UI 에서 다음 창부터 쓴다고 정보 단계로 알린다 — 성공은 ⚠ 가 아니다(#391)")
     void makeDefaultNotifiesSaved() {
         // when
         actions.makeDefault(POWERSHELL);
@@ -112,7 +115,7 @@ class ShellActionsTest {
         // then
         assertThat(useCase.calls).containsExactly("makeDefault powershell");
         assertThat(threads).containsExactly("background", "ui");
-        assertThat(notices).containsExactly(List.of("기본 셸을 Windows PowerShell(으)로 정했다 — 다음에 여는 창부터 적용된다"));
+        assertThat(notices).containsExactly(Notice.info("기본 셸을 Windows PowerShell(으)로 정했다 — 다음에 여는 창부터 적용된다"));
     }
 
     @Test
@@ -125,7 +128,7 @@ class ShellActionsTest {
         actions.makeDefault(POWERSHELL);
 
         // then
-        assertThat(notices).containsExactly(List.of("기본 셸을 Windows PowerShell(으)로 정했다 — 다음에 여는 창부터 적용된다"));
+        assertThat(notices).containsExactly(Notice.info("기본 셸을 Windows PowerShell(으)로 정했다 — 다음에 여는 창부터 적용된다"));
     }
 
     @Test
@@ -140,7 +143,8 @@ class ShellActionsTest {
 
         // then
         assertThat(notices)
-                .containsExactly(List.of("Windows PowerShell 을(를) 기본 셸로 저장하지 못했다 — " + NoticeText.DEFAULT.of(broken)));
+                .containsExactly(
+                        Notice.warning("Windows PowerShell 을(를) 기본 셸로 저장하지 못했다 — " + NoticeText.DEFAULT.of(broken)));
     }
 
     @Test

@@ -87,7 +87,7 @@ class AppMenusTest {
 
     @Test
     @DisplayName(
-            "보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 사이드바 넓게 · 좁게(#294) · 상태줄 켜고 끄기(✓) │ 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트 —"
+            "보기: 작업 폴더 · 도구함(사이드바에 보이는 화면 ✓, #287) · 사이드바 넓게 · 좁게(#294) · 상태줄 켜고 끄기(✓) · 알림 보기(#391) │ 글자 크게 · 작게 · 원래 크기 │ 명령 팔레트 —"
                     + " 테마는 설정 메뉴로(#302)")
     void viewMenu() {
         // when
@@ -106,6 +106,7 @@ class AppMenusTest {
                         "사이드바 넓게",
                         "사이드바 좁게",
                         "상태줄 ✓",
+                        "알림 보기",
                         "─",
                         "글자 크게 Ctrl+Alt+=",
                         "글자 작게 Ctrl+Alt+-",
@@ -124,7 +125,10 @@ class AppMenusTest {
         assertThat(view.entries())
                 .filteredOn(AppMenus.Item.class::isInstance)
                 .extracting(entry -> ((AppMenus.Item) entry).command())
-                .contains(new AppMenus.Command.SidebarWider(), new AppMenus.Command.SidebarNarrower());
+                .contains(
+                        new AppMenus.Command.SidebarWider(),
+                        new AppMenus.Command.SidebarNarrower(),
+                        new AppMenus.Command.ShowNotices());
     }
 
     @Test

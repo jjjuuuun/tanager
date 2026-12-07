@@ -17,6 +17,7 @@ import tanager.domain.toolkit.ToolUsage;
 import tanager.domain.toolkit.UsageLimit;
 import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
+import tanager.ui.notice.Notice;
 
 /** 사용률 보고 → 막대 줄과 기준 시각(순수, FR-TK-11, #326). */
 final class UsageText {
@@ -78,13 +79,16 @@ final class UsageText {
         return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
     }
 
-    /** 자동 연결 결과 중 상태줄에 알릴 문장들(#390) — 방금 연결함 · 깨진 설정 · 쓰기 실패. 나머지는 연결 방법 창이 보인다. */
-    List<String> notices(UsageReport report) {
-        List<String> notices = new ArrayList<>();
+    /**
+     * 자동 연결 결과 중 알림 아이콘에 알릴 것(#390 · #391) — 방금 연결함(정보) · 깨진 설정 · 쓰기 실패(주의). 설정이 바뀌면 다시 시도하는 자동 반복이라
+     * 문제는 같은 문장이면 다시 깜빡이지 않는다. 나머지는 연결 방법 창이 보인다.
+     */
+    List<Notice> notices(UsageReport report) {
+        List<Notice> notices = new ArrayList<>();
         for (UsageLink link : report.linked()) {
             String where = environment(link.env());
             if (link.changed()) {
-                notices.add(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where));
+                notices.add(Notice.info(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where)));
                 continue;
             }
             // 식으로 써서 상태가 늘면 컴파일러가 여기를 묻게 한다
@@ -107,7 +111,8 @@ final class UsageText {
                         BUSY,
                         MANUAL -> Optional.empty(); // 연결 방법 창이 보인다
             };
-            notice.ifPresent(msg -> notices.add(messages.text(msg, where)));
+            notice.ifPresent(
+                    msg -> notices.add(Notice.warning(messages.text(msg, where)).quiet()));
         }
         return notices;
     }
