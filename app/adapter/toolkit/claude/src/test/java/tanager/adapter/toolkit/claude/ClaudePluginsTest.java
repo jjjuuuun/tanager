@@ -242,26 +242,32 @@ class ClaudePluginsTest {
     }
 
     @Test
-    @DisplayName("다른 폴더에 프로젝트 범위로 설치한 플러그인은 보이지 않고, 이 폴더에 설치한 것은 보인다")
+    @DisplayName("다른 폴더에 설치한 플러그인은 보이지 않고, 이 폴더에 프로젝트 · 로컬 범위로 설치한 것은 그 범위(Local 그룹)로 보인다")
     void projectScopedInstall() throws IOException {
         // given
         fullPlugin(cache("acme", "here", "1"), "here");
+        fullPlugin(cache("acme", "mine", "1"), "mine");
         fullPlugin(cache("acme", "there", "1"), "there");
         write(plugins().resolve("installed_plugins.json"), """
                 {"version": 2, "plugins": {
                   "here@acme": [{"scope": "project", "projectPath": "/srv/work/app",
                                  "installPath": "/home/dev/.claude/plugins/cache/acme/here/1", "version": "1"}],
+                  "mine@acme": [{"scope": "local", "projectPath": "/srv/work/app",
+                                 "installPath": "/home/dev/.claude/plugins/cache/acme/mine/1", "version": "1"}],
                   "there@acme": [{"scope": "local", "projectPath": "/srv/work/other",
                                   "installPath": "/home/dev/.claude/plugins/cache/acme/there/1", "version": "1"}]
                 }}
                 """);
-        userSettings("{\"enabledPlugins\": {\"here@acme\": true, \"there@acme\": true}}");
+        userSettings("{\"enabledPlugins\": {\"here@acme\": true, \"mine@acme\": true, \"there@acme\": true}}");
 
         // when
         ToolkitScan scan = scan();
 
         // then
-        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).containsExactly("here:s");
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).isEmpty();
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT)).containsExactly("here:s");
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.LOCAL)).containsExactly("mine:s");
+        assertThat(names(scan, ToolkitKind.MCP_SERVER, ToolkitScope.LOCAL)).containsExactly("plugin:mine:srv");
     }
 
     @Test
@@ -473,7 +479,7 @@ class ClaudePluginsTest {
     }
 
     @Test
-    @DisplayName("프로젝트의 .claude/skills/<폴더>/.claude-plugin 도 @skills-dir 플러그인으로 전체 공통에 보인다")
+    @DisplayName("프로젝트의 .claude/skills/<폴더>/.claude-plugin 은 @skills-dir 플러그인으로 이 프로젝트 범위(Local 그룹)에 보인다")
     void projectSkillsDirPlugin() throws IOException {
         // given
         fullPlugin(projectDir.resolve(".claude/skills/pk"), "pk");
@@ -482,7 +488,10 @@ class ClaudePluginsTest {
         ToolkitScan scan = scan();
 
         // then
-        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.USER, "pk:s").origin())
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).isEmpty();
+        assertThat(item(scan, ToolkitKind.SUBAGENT, ToolkitScope.PROJECT, "pk:a"))
+                .isNotNull();
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.PROJECT, "pk:s").origin())
                 .isEqualTo(new ToolkitOrigin.Plugin("pk@skills-dir", true));
     }
 

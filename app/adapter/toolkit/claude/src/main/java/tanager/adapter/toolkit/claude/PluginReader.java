@@ -32,7 +32,7 @@ import tanager.domain.toolkit.ToolkitScope;
  *
  * <p>구성 요소는 표준 위치만 읽는다 — {@code skills/<이름>/SKILL.md}, {@code commands/**}{@code /*.md}, {@code agents/**}{@code
  * /*.md}, {@code hooks/hooks.json}, {@code .mcp.json} 과 매니페스트의 {@code mcpServers} 객체. 이름은 매니페스트 이름 공간을 붙인
- * {@code <플러그인>:<이름>}, MCP 서버는 {@code plugin:<플러그인>:<서버>} 다. 모두 사용자 범위(Global)이고 출처는 {@link
+ * {@code <플러그인>:<이름>}, MCP 서버는 {@code plugin:<플러그인>:<서버>} 다. 범위는 그 플러그인이 적용되는 곳 — 프로젝트 스킬 폴더 · 프로젝트 범위 설치는 PROJECT, 로컬 범위 설치는 LOCAL(Local 그룹), 나머지는 USER(Global) — 이고 출처는 {@link
  * ToolkitOrigin.Plugin}(꺼졌으면 쓸 수 없다고 표시). 비밀값은 기존 파서({@link McpJson} · {@link SettingsJson})가 읽는 자리에서 버린다.
  *
  * <p>길을 정하는 파일(설정 · {@code installed_plugins.json} · 매니페스트)은 {@link Collector#peek} 로 읽는다 — 지문 재기도 같은 폴더를 본다.
@@ -58,8 +58,17 @@ final class PluginReader implements ClaudeReader {
     private static final List<String> APPLY_EVERYWHERE = List.of("user", "managed");
     private static final List<String> APPLY_HERE = List.of("project", "local");
 
-    /** 찾은 플러그인 하나. {@code namespace} 는 구성 요소 이름 앞에 붙는 매니페스트 이름. */
-    private record Plugin(String id, String namespace, Location root, Optional<Location> manifest, boolean enabled) {}
+    /**
+     * 찾은 플러그인 하나. {@code namespace} 는 구성 요소 이름 앞에 붙는 매니페스트 이름, {@code scope} 는 그 플러그인이 적용되는 범위 — 이 폴더에만
+     * 적용되면 PROJECT · LOCAL, 어디서나면 USER.
+     */
+    private record Plugin(
+            String id,
+            String namespace,
+            Location root,
+            Optional<Location> manifest,
+            boolean enabled,
+            ToolkitScope scope) {}
 
     @Override
     public void read(ClaudeLayout layout, Collector out) {
@@ -73,15 +82,18 @@ final class PluginReader implements ClaudeReader {
         plugins.ifPresent(root -> found.addAll(marketplace(layout, root, settings, out)));
         user.get()
                 .child("skills")
-                .ifPresent(dir -> found.addAll(folders(dir, SKILLS_DIR_ORIGIN, false, settings, out)));
+                .ifPresent(
+                        dir -> found.addAll(folders(dir, SKILLS_DIR_ORIGIN, false, ToolkitScope.USER, settings, out)));
         layout.base()
                 .flatMap(base -> base.child(layout.projectDirName()))
                 .flatMap(dir -> dir.child("skills"))
-                .ifPresent(dir -> found.addAll(folders(dir, SKILLS_DIR_ORIGIN, false, settings, out)));
+                .ifPresent(dir ->
+                        found.addAll(folders(dir, SKILLS_DIR_ORIGIN, false, ToolkitScope.PROJECT, settings, out)));
         if (settings.syncPlugins()) {
             plugins.flatMap(root -> root.child(AccountSkillReader.SYNCED))
                     .flatMap(synced -> SyncedBuckets.current(out, synced))
-                    .ifPresent(bucket -> found.addAll(folders(bucket, SYNCED_ORIGIN, true, settings, out)));
+                    .ifPresent(bucket ->
+                            found.addAll(folders(bucket, SYNCED_ORIGIN, true, ToolkitScope.USER, settings, out)));
         }
         Set<String> taken = new HashSet<>();
         Set<Location> roots = new HashSet<>();
@@ -129,7 +141,12 @@ final class PluginReader implements ClaudeReader {
             PluginJson.Manifest read = manifest.flatMap(m -> manifest(m, out)).orElse(PluginJson.Manifest.EMPTY);
             boolean enabled = settings.enabledOf(install.id()).orElse(false);
             plugins.add(new Plugin(
-                    install.id(), read.name().filter(PluginReader::isName).orElse(name), dir.get(), manifest, enabled));
+                    install.id(),
+                    read.name().filter(PluginReader::isName).orElse(name),
+                    dir.get(),
+                    manifest,
+                    enabled,
+                    scopeOf(install)));
         }
         return plugins;
     }
@@ -146,6 +163,15 @@ final class PluginReader implements ClaudeReader {
                                 WorkspacePath.of(layout.project().env(), raw).value())
                         .filter(layout.project()::equals)
                         .isPresent();
+    }
+
+    // 프로젝트 범위 설치는 PROJECT, 로컬 범위는 LOCAL(둘 다 이 폴더에만 적용), 사용자 · 관리형은 USER
+    private static ToolkitScope scopeOf(PluginJson.Install install) {
+        return switch (install.scope().orElse("user")) {
+            case "project" -> ToolkitScope.PROJECT;
+            case "local" -> ToolkitScope.LOCAL;
+            default -> ToolkitScope.USER;
+        };
     }
 
     // installPath 가 plugins/ 안이면 그곳, 아니면 cache/<마켓>/<이름>/<버전>. 폴더가 있는 첫 것
@@ -199,7 +225,12 @@ final class PluginReader implements ClaudeReader {
 
     // 폴더마다 매니페스트가 있는 것(스킬 폴더) 또는 모든 폴더(계정, 매니페스트가 없으면 폴더 이름)
     private static List<Plugin> folders(
-            Location parent, String origin, boolean withoutManifest, PluginSettings settings, Collector out) {
+            Location parent,
+            String origin,
+            boolean withoutManifest,
+            ToolkitScope scope,
+            PluginSettings settings,
+            Collector out) {
         List<Plugin> plugins = new ArrayList<>();
         for (Location dir : out.list(parent)) {
             if (dir.name().startsWith(".")
@@ -219,7 +250,7 @@ final class PluginReader implements ClaudeReader {
             boolean byDefault =
                     read.flatMap(PluginJson.Manifest::defaultEnabled).orElse(true);
             plugins.add(new Plugin(
-                    id, name.get(), dir, manifest, settings.enabledOf(id).orElse(byDefault)));
+                    id, name.get(), dir, manifest, settings.enabledOf(id).orElse(byDefault), scope));
         }
         return plugins;
     }
@@ -237,6 +268,7 @@ final class PluginReader implements ClaudeReader {
 
     private static void components(Plugin plugin, Collector out) {
         ToolkitOrigin origin = new ToolkitOrigin.Plugin(plugin.id(), plugin.enabled());
+        ToolkitScope scope = plugin.scope();
         String prefix = plugin.namespace() + ":";
         plugin.root().child("skills").ifPresent(skills -> {
             for (Location dir : out.list(skills)) {
@@ -248,7 +280,7 @@ final class PluginReader implements ClaudeReader {
                                             origin,
                                             ClaudeItems.item(
                                                     ToolkitKind.SKILL,
-                                                    ToolkitScope.USER,
+                                                    scope,
                                                     prefix + ClaudeItems.declaredName(fm, dir.name()),
                                                     fm,
                                                     file,
@@ -267,7 +299,7 @@ final class PluginReader implements ClaudeReader {
                                         origin,
                                         ClaudeItems.item(
                                                 ToolkitKind.COMMAND,
-                                                ToolkitScope.USER,
+                                                scope,
                                                 prefix + String.join(":", path),
                                                 fm,
                                                 file,
@@ -283,7 +315,7 @@ final class PluginReader implements ClaudeReader {
                                         origin,
                                         ClaudeItems.item(
                                                 ToolkitKind.SUBAGENT,
-                                                ToolkitScope.USER,
+                                                scope,
                                                 prefix + ClaudeItems.declaredName(fm, String.join(":", path)),
                                                 fm,
                                                 file,
@@ -291,11 +323,11 @@ final class PluginReader implements ClaudeReader {
         plugin.root()
                 .child("hooks")
                 .flatMap(dir -> dir.child("hooks.json"))
-                .ifPresent(file -> hooks(file, origin, out));
+                .ifPresent(file -> hooks(file, scope, origin, out));
         servers(plugin, origin, out);
     }
 
-    private static void hooks(Location file, ToolkitOrigin origin, Collector out) {
+    private static void hooks(Location file, ToolkitScope scope, ToolkitOrigin origin, Collector out) {
         out.read(file, SettingsJson::read).ifPresent(read -> {
             read.error().ifPresent(error -> out.malformed(file, error));
             read.value().ifPresent(settings -> {
@@ -304,12 +336,7 @@ final class PluginReader implements ClaudeReader {
                             out,
                             origin,
                             ClaudeItems.item(
-                                    ToolkitKind.HOOK,
-                                    ToolkitScope.USER,
-                                    hook.name(),
-                                    Optional.empty(),
-                                    file,
-                                    hook.attributes()));
+                                    ToolkitKind.HOOK, scope, hook.name(), Optional.empty(), file, hook.attributes()));
                 }
             });
         });
@@ -337,7 +364,7 @@ final class PluginReader implements ClaudeReader {
                     origin,
                     ClaudeItems.item(
                             ToolkitKind.MCP_SERVER,
-                            ToolkitScope.USER,
+                            plugin.scope(),
                             "plugin:" + plugin.namespace() + ":"
                                     + server.server().name(),
                             Optional.empty(),
