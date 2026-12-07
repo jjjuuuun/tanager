@@ -8,13 +8,15 @@ import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
 import javax.swing.AbstractAction;
 import javax.swing.JComponent;
 import javax.swing.JDialog;
 import javax.swing.KeyStroke;
-import javax.swing.SwingUtilities;
 import tanager.application.port.out.Subscription;
 import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.FileChange;
@@ -33,8 +35,9 @@ public final class ChangeWindow {
      */
     public static void open(
             Component parent, ChangedFile file, BiFunction<ChangedFile, Consumer<FileChange>, Subscription> read) {
-        // 창 자신을 넘기면 getWindowAncestor 는 그 위를 찾아 null 이 된다
-        Window owner = parent instanceof Window window ? window : SwingUtilities.getWindowAncestor(parent);
+        Window owner = owner(parent, Window.class::isInstance, Component::getParent)
+                .map(Window.class::cast)
+                .orElse(null);
         ChangeView view = new ChangeView(file.file().file().path());
         String name = ArtifactNodes.name(file.file().file());
         JDialog dialog = new JDialog(owner, Msg.CHANGES_TITLE.text(name), Dialog.ModalityType.MODELESS);
@@ -48,9 +51,7 @@ public final class ChangeWindow {
                 dialog.dispose();
             }
         });
-        Dimension size = owner == null ? MIN : owner.getSize();
-        dialog.setSize(new Dimension(
-                Math.max(MIN.width, (int) (size.width * SHARE)), Math.max(MIN.height, (int) (size.height * SHARE))));
+        dialog.setSize(size(Optional.ofNullable(owner).map(Window::getSize)));
         ConfirmDialog.place(dialog, parent);
         Subscription subscription = read.apply(file, view::show);
         dialog.addWindowListener(new WindowAdapter() {
@@ -60,5 +61,25 @@ public final class ChangeWindow {
             }
         });
         dialog.setVisible(true);
+    }
+
+    /**
+     * 주인 창: {@code parent} 부터 위로 올라가 처음 만나는 창. 창 자신을 넘기면 그 창이다 — {@code SwingUtilities.getWindowAncestor} 는 그 위를 찾아
+     * null 이 된다(560ac99).
+     */
+    static <C> Optional<C> owner(C parent, Predicate<C> window, UnaryOperator<C> parentOf) {
+        for (C at = parent; at != null; at = parentOf.apply(at)) {
+            if (window.test(at)) {
+                return Optional.of(at);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 창 크기: 주인의 75%, 최소 640×400. */
+    static Dimension size(Optional<Dimension> owner) {
+        Dimension base = owner.orElse(MIN);
+        return new Dimension(
+                Math.max(MIN.width, (int) (base.width * SHARE)), Math.max(MIN.height, (int) (base.height * SHARE)));
     }
 }
