@@ -98,6 +98,7 @@ public final class TanagerApp {
                         assembly.resumeConversation(),
                         assembly.toolkit(),
                         assembly.usage(),
+                        assembly.contexts(),
                         assembly.artifacts(),
                         assembly.toolData(),
                         // 순수 계산이라 상태가 없다 — 플랫폼의 경로 규칙만 쓴다

@@ -74,6 +74,7 @@ import tanager.application.port.in.ResumeConversationUseCase;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.StartSessionUseCase;
 import tanager.application.port.in.ToolDataReport;
+import tanager.application.port.in.WatchContextUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
@@ -94,6 +95,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
 import tanager.domain.shared.TabId;
+import tanager.domain.toolkit.ContextUsage;
 import tanager.domain.workspace.PaneSpec;
 import tanager.domain.workspace.Tab;
 import tanager.domain.workspace.WindowState;
@@ -229,6 +231,9 @@ final class MainWindow {
     // 레일의 알림 아이콘과 카드(#391). 상태줄에 알림 문장을 쓰지 않고 여기에 쌓는다
     private final NoticeView noticeView;
     private Optional<Subscription> usageFeed = Optional.empty();
+    // 창 머리줄의 컨텍스트 사용률(#376)
+    private final WatchContextUseCase contexts;
+    private Optional<Subscription> contextFeed = Optional.empty();
     private final SidebarPanel sidebar;
     private final SidebarSlot sidebarSlot;
     private final SidebarSplit sidebarSplit;
@@ -276,6 +281,7 @@ final class MainWindow {
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkitQuery,
             WatchUsageUseCase usage,
+            WatchContextUseCase contexts,
             QueryArtifactsUseCase artifacts,
             QueryToolDataUseCase toolData,
             PasteFilesUseCase filePaste,
@@ -349,6 +355,7 @@ final class MainWindow {
         this.menuBar = new AppMenuBar(this::menus, new MenuHandler());
         this.rail = new ActivityRail(new Rail());
         rail.themeShown(FlatLaf.isLafDark());
+        this.contexts = Objects.requireNonNull(contexts, "contexts");
         this.usageView = new UsageView(
                 Objects.requireNonNull(usage, "usage"),
                 rail.usageButton(),
@@ -463,11 +470,20 @@ final class MainWindow {
         chromeChanged();
     }
 
+    // 창마다 그 창에서 도는 대화의 컨텍스트 사용률(#376). 값이 없는 창은 숨긴다. EDT
+    private void contextsChanged(Map<PaneId, ContextUsage> byPane) {
+        if (closing) {
+            return;
+        }
+        panes.forEach((id, pane) -> pane.contextUsage(Optional.ofNullable(byPane.get(id))));
+    }
+
     /** 창을 띄우고(아직 연결하지 않은 위젯이 놓인다) 첫 셸들을 띄운다. */
     void show(List<String> warnings) {
         frame.setVisible(true);
         resourceFeed = Optional.of(resourceStatus.start());
         usageFeed = Optional.of(usageView.start());
+        contextFeed = Optional.of(contexts.subscribe(this::contextsChanged));
         sidebar.requestRefresh();
         if (!warnings.isEmpty()) {
             notifyRecurring(warnings);
@@ -1420,6 +1436,7 @@ final class MainWindow {
         resourceFeed.ifPresent(Subscription::cancel);
         usageFeed.ifPresent(Subscription::cancel);
         noticeView.close();
+        contextFeed.ifPresent(Subscription::cancel);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(shortcuts);
         MenuSelectionManager.defaultManager().removeChangeListener(menuWatcher);
         List<CompletableFuture<?>> exits = new ArrayList<>();

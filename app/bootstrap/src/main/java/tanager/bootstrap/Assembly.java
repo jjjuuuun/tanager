@@ -40,6 +40,7 @@ import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
+import tanager.application.port.in.WatchContextUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.ArtifactSource;
@@ -66,6 +67,7 @@ import tanager.application.service.AppearanceWatcher;
 import tanager.application.service.ArtifactQueryService;
 import tanager.application.service.AwaitingInputs;
 import tanager.application.service.ColorSchemeLibrary;
+import tanager.application.service.ContextUsageWatcher;
 import tanager.application.service.ConversationImporter;
 import tanager.application.service.ConversationRestorer;
 import tanager.application.service.ConversationResumer;
@@ -138,6 +140,7 @@ final class Assembly {
     private final MissingPathScanner missingPaths;
     private final ToolkitQueryService toolkit;
     private final UsageWatcher usage;
+    private final ContextUsageWatcher contexts;
     private final ArtifactQueryService artifacts;
     private final ToolDataQueryService toolData;
     private final ConversationImporter conversations;
@@ -167,6 +170,7 @@ final class Assembly {
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
             UsageWatcher usage,
+            ContextUsageWatcher contexts,
             ArtifactQueryService artifacts,
             ToolDataQueryService toolData,
             ConversationImporter conversations,
@@ -193,6 +197,7 @@ final class Assembly {
         this.missingPaths = missingPaths;
         this.toolkit = toolkit;
         this.usage = usage;
+        this.contexts = contexts;
         this.artifacts = artifacts;
         this.toolData = toolData;
         this.conversations = conversations;
@@ -363,6 +368,14 @@ final class Assembly {
                 task -> Thread.ofVirtual().name("tanager-usage").start(task),
                 InstantSource.system(),
                 ui);
+        // 창 머리줄의 컨텍스트 사용률(#376). 창에서 대화가 도는 동안 5초마다 가상 스레드에서 대화 하나에 파일 하나만 읽는다
+        ContextUsageWatcher contexts = new ContextUsageWatcher(
+                state,
+                conversationSources,
+                platform.hostFiles(),
+                scheduler,
+                task -> Thread.ofVirtual().name("tanager-context-usage").start(task),
+                ui);
         ArtifactQueryService artifacts = new ArtifactQueryService(
                 loadAll(ArtifactSource.class, "산출물 공급자"),
                 platform.hostFiles(),
@@ -396,6 +409,7 @@ final class Assembly {
                 missingPaths,
                 toolkit,
                 usage,
+                contexts,
                 artifacts,
                 toolData,
                 conversations,
@@ -552,6 +566,11 @@ final class Assembly {
     /** 고른 폴더 · 세션의 도구함(FR-TK-01, #209). 도구함 패널(#217)이 쓴다. */
     QueryToolkitUseCase toolkit() {
         return toolkit;
+    }
+
+    /** 창 머리줄의 컨텍스트 사용률(#376). */
+    WatchContextUseCase contexts() {
+        return contexts;
     }
 
     /** 레일 아이콘의 AI 도구 사용률(FR-TK-11, #326). */

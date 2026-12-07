@@ -9,6 +9,8 @@ public enum Msg {
     HINT_ESC_BACK("hint.esc.back"),
     PANE_PICKING_HEADER("pane.picking.header"),
     PANE_NO_INTEGRATION("pane.noIntegration"),
+    PANE_CONTEXT("pane.context"),
+    PANE_CONTEXT_TIP("pane.context.tip"),
     PANE_EXIT_CODE("pane.exitCode"),
     PANE_ERRORED("pane.errored"),
     PANE_LAUNCH_FAILED("pane.launchFailed"),

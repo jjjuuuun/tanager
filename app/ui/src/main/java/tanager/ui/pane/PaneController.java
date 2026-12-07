@@ -56,6 +56,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.html.Html;
@@ -149,6 +150,8 @@ public final class PaneController {
     private final JLabel warning = new JLabel(WARNING_MARK);
     // Claude Code 가 입력을 기다림(#375). 상태가 정하고 메인 창이 awaitingInput 으로 알린다
     private final AwaitingBadge awaiting = new AwaitingBadge();
+    // 이 창에서 도는 Claude Code 대화의 컨텍스트 사용률(#376). 메인 창이 contextUsage 로 알린다
+    private final ContextBadge context = new ContextBadge();
     // 머리줄 왼쪽 끌기 손잡이(#151). 머리줄 어디를 끌어도 되지만 끌 수 있다는 표시와 안내를 여기에 둔다
     private final JLabel grip = new JLabel(new HeaderIcon(HeaderIcon.Shape.GRIP, ColorToken.MUTED));
     private final JPanel headerBar = new JPanel(new BorderLayout());
@@ -413,12 +416,22 @@ public final class PaneController {
         return header;
     }
 
+    /** 이 창에서 도는 대화의 컨텍스트 사용률을 머리줄에 보인다 — 값이 없으면 숨긴다(#376). EDT 에서 부른다. */
+    public void contextUsage(Optional<ContextUsage> usage) {
+        context.show(Objects.requireNonNull(usage, "usage"));
+    }
+
+    /** 머리줄의 컨텍스트 사용률 표시(테스트용). */
+    JLabel contextBadge() {
+        return context.component();
+    }
+
     /**
-     * 끌어서 이 창을 옮기는 손잡이들(#151): 왼쪽 손잡이(≡) · 머리줄 · 경로 글자 · 경고 표시. 버튼은 빠진다. 끌기 판정은 창 영역({@code
+     * 끌어서 이 창을 옮기는 손잡이들(#151): 왼쪽 손잡이(≡) · 머리줄 · 경로 글자 · 경고 표시 · 컨텍스트 사용률(#376). 버튼은 빠진다. 끌기 판정은 창 영역({@code
      * LayoutView#addDragHandle})이 한다 — 여기서는 클릭(포커스) · 더블클릭(줌)만 받는다.
      */
     public List<JComponent> dragHandles() {
-        return List.of(grip, headerBar, header, warning);
+        return List.of(grip, headerBar, header, warning, context.component());
     }
 
     /** 끌기 손잡이(테스트용). */
@@ -692,6 +705,9 @@ public final class PaneController {
         headerBar.add(headerRight(), BorderLayout.EAST);
         // 라벨은 툴팁 때문에 마우스 사건을 직접 받는다 — 머리줄 어디를 눌러도 같게 넷 모두에 단다
         MouseAdapter headerMouse = headerMouse();
+        // 컨텍스트 사용률(#376)도 툴팁이 있는 라벨이다
+        context.component().addMouseListener(headerMouse);
+        context.component().addMouseListener(hoverMouse);
         headerBar.addMouseListener(headerMouse);
         header.addMouseListener(headerMouse);
         warning.addMouseListener(headerMouse);
@@ -738,6 +754,7 @@ public final class PaneController {
         right.setOpaque(false);
         right.add(awaiting.component());
         right.add(warning);
+        right.add(context.component());
         addButton(right, new LayoutAction.Split(Orientation.ROW), HeaderIcon.Shape.SPLIT_RIGHT, Msg.LAYOUT_SPLIT_RIGHT);
         addButton(
                 right, new LayoutAction.Split(Orientation.COLUMN), HeaderIcon.Shape.SPLIT_DOWN, Msg.LAYOUT_SPLIT_DOWN);

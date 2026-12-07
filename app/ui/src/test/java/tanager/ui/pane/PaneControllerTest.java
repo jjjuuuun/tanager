@@ -43,6 +43,7 @@ import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
@@ -89,6 +90,33 @@ class PaneControllerTest {
             return null;
         });
         drain();
+    }
+
+    @Test
+    @DisplayName("창이 컨텍스트 사용률을 받으면 머리줄에 보이고(위험 단계 색), 값이 없어지면 사라진다(#376)")
+    void headerShowsContextUsage() {
+        // when
+        onEdt(() -> {
+            controller.contextUsage(Optional.of(ContextUsage.ofPercent(91)));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller.contextBadge().isVisible())).isTrue();
+        assertThat(onEdt(() -> controller.contextBadge().getText())).contains("91%");
+        assertThat(onEdt(() -> controller.contextBadge().getParent())).isNotNull();
+        // 툴팁이 있는 라벨이라 마우스 사건을 직접 받는다 — 끌기 손잡이에도 든다
+        assertThat(onEdt(controller::dragHandles)).contains(onEdt(controller::contextBadge));
+        assertThat(onEdt(() -> controller.contextBadge().getForeground())).isEqualTo(ThemeColors.get(ColorToken.BAD));
+
+        // when
+        onEdt(() -> {
+            controller.contextUsage(Optional.empty());
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller.contextBadge().isVisible())).isFalse();
     }
 
     @Test
