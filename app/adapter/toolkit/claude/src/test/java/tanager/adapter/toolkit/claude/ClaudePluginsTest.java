@@ -568,4 +568,25 @@ class ClaudePluginsTest {
         // then
         assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
     }
+
+    @Test
+    @DisplayName("syncClaudeAi* 는 어느 설정이든 false 가 있으면 끈다 — 사용자 false 는 관리형 true 보다도 이긴다")
+    void syncFalseWinsOverManagedTrue() throws IOException {
+        // given
+        Path managed = Files.createDirectories(tmp.resolve("etc"));
+        fixture.mount(path(WSL, "/etc/claude-code"), managed);
+        write(claude().resolve("skills/synced").resolve(BUCKET).resolve("pdf/SKILL.md"), "---\nname: pdf\n---\n");
+        fullPlugin(plugins().resolve("synced").resolve(BUCKET).resolve("team-kit"), "team-kit");
+        userSettings("{\"syncClaudeAiSkills\": false, \"syncClaudeAiPlugins\": false}");
+        write(
+                managed.resolve("managed-settings.json"),
+                "{\"syncClaudeAiSkills\": true, \"syncClaudeAiPlugins\": true}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Account);
+        assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
+    }
 }

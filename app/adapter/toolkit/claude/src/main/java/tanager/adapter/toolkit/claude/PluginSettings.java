@@ -9,7 +9,7 @@ import java.util.Optional;
  * 범위마다의 설정을 합친 플러그인 켜짐 · 계정 동기화(#389). 키마다 우선순위가 가장 높은 범위의 값을 쓴다 — 사용자 {@code ~/.claude/settings.json}
  * &lt; 프로젝트 {@code .claude/settings.json} &lt; 로컬 {@code .claude/settings.local.json} &lt; 관리형({@code managed-settings.json}
  * 다음 {@code managed-settings.d/*.json} 이름순). 문서 plugins/loading "Find where a plugin is enabled"(2026-12-05 확인). 동기화 키
- * {@code syncClaudeAiSkills} · {@code syncClaudeAiPlugins} 는 사용자 · 로컬 · 관리형만 읽고 {@code false} 만 끈다(settings-reference).
+ * {@code syncClaudeAiSkills} · {@code syncClaudeAiPlugins} 는 사용자 · 로컬 · 관리형만 읽고, 그중 어디든 {@code false} 가 있으면 끈다 — 덮어쓰기가 아니라 관리형 {@code true} 보다도 {@code false} 가 이긴다(settings-reference).
  *
  * <p>설정 파일은 {@link Collector#peek} 로 읽는다 — 지문 재기도 같은 길(어느 플러그인 폴더를 볼지)을 걷는다. 형식 경고는 {@link
  * SettingsReader} 가 이미 낸다.
@@ -67,9 +67,10 @@ record PluginSettings(Map<String, Boolean> enabled, boolean syncSkills, boolean 
                 .flatMap(read -> read.value())
                 .ifPresent(settings -> {
                     enabled.putAll(settings.enabled());
+                    // false 만 적는다 — 어느 출처든 false 가 있으면 관리형 true 보다도 이긴다(settings-reference)
                     sync.ifPresent(values -> {
-                        settings.syncSkills().ifPresent(value -> values.put(SKILLS, value));
-                        settings.syncPlugins().ifPresent(value -> values.put(PLUGINS, value));
+                        settings.syncSkills().filter(on -> !on).ifPresent(off -> values.put(SKILLS, off));
+                        settings.syncPlugins().filter(on -> !on).ifPresent(off -> values.put(PLUGINS, off));
                     });
                 });
     }
