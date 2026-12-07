@@ -52,6 +52,9 @@ final class PluginReader implements ClaudeReader {
     /** 길잡이 JSON 에서 읽는 최대 바이트. */
     static final int MAX_JSON_BYTES = 1024 * 1024;
 
+    /** 구성 요소 JSON({@code hooks/hooks.json} · {@code .mcp.json} · 매니페스트의 {@code mcpServers})에서 읽는 최대 바이트. 넘으면 형식 오류. */
+    static final int MAX_COMPONENT_BYTES = 4 * 1024 * 1024;
+
     /** 이름의 최대 길이(코드 포인트). 식별자 {@code 이름@마켓} 이 항목 이름 상한 안에 들게. */
     static final int MAX_NAME = 64;
 
@@ -331,18 +334,24 @@ final class PluginReader implements ClaudeReader {
     }
 
     private static void hooks(Location file, ToolkitScope scope, ToolkitOrigin origin, Collector out) {
-        out.read(file, SettingsJson::read).ifPresent(read -> {
-            read.error().ifPresent(error -> out.malformed(file, error));
-            read.value().ifPresent(settings -> {
-                for (SettingsJson.Entry hook : settings.hooks()) {
-                    emit(
-                            out,
-                            origin,
-                            ClaudeItems.item(
-                                    ToolkitKind.HOOK, scope, hook.name(), Optional.empty(), file, hook.attributes()));
-                }
-            });
-        });
+        out.read(file, in -> SettingsJson.read(new BoundedInputStream(in, MAX_COMPONENT_BYTES)))
+                .ifPresent(read -> {
+                    read.error().ifPresent(error -> out.malformed(file, error));
+                    read.value().ifPresent(settings -> {
+                        for (SettingsJson.Entry hook : settings.hooks()) {
+                            emit(
+                                    out,
+                                    origin,
+                                    ClaudeItems.item(
+                                            ToolkitKind.HOOK,
+                                            scope,
+                                            hook.name(),
+                                            Optional.empty(),
+                                            file,
+                                            hook.attributes()));
+                        }
+                    });
+                });
     }
 
     /** 서버와 그 정의가 있는 파일. */
@@ -353,12 +362,17 @@ final class PluginReader implements ClaudeReader {
         Map<String, Server> byName = new LinkedHashMap<>();
         plugin.root()
                 .child(MCP_FILE)
-                .ifPresent(file -> out.read(file, McpJson::plugin).ifPresent(read -> {
-                    read.error().ifPresent(error -> out.malformed(file, error));
-                    read.value().ifPresent(servers -> servers.forEach(s -> byName.put(s.name(), new Server(s, file))));
-                }));
+                .ifPresent(file -> out.read(file, in -> McpJson.plugin(new BoundedInputStream(in, MAX_COMPONENT_BYTES)))
+                        .ifPresent(read -> {
+                            read.error().ifPresent(error -> out.malformed(file, error));
+                            read.value()
+                                    .ifPresent(
+                                            servers -> servers.forEach(s -> byName.put(s.name(), new Server(s, file))));
+                        }));
         plugin.manifest()
-                .ifPresent(file -> out.read(file, in -> McpJson.read(in, Optional.empty()))
+                .ifPresent(file -> out.read(
+                                file,
+                                in -> McpJson.read(new BoundedInputStream(in, MAX_COMPONENT_BYTES), Optional.empty()))
                         .flatMap(read -> read.value())
                         .ifPresent(config -> config.servers().forEach(s -> byName.put(s.name(), new Server(s, file)))));
         for (Server server : byName.values()) {

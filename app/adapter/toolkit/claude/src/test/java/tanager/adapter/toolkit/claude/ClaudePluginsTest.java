@@ -624,4 +624,47 @@ class ClaudePluginsTest {
         assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
         assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).contains("tdd");
     }
+
+    @Test
+    @DisplayName("플러그인 훅 명령의 Authorization: Bearer 토큰은 가린다")
+    void pluginHookBearerTokenIsMasked() throws IOException {
+        // given
+        Path root = cache("acme", "formatter", "1.0.0");
+        fullPlugin(root, "formatter");
+        write(
+                root.resolve("hooks/hooks.json"),
+                "{\"hooks\": {\"Stop\": [{\"hooks\": [{\"type\": \"command\","
+                        + " \"command\": \"curl -H 'Authorization: Bearer S3CR3T-9' https://example.test\"}]}]}}");
+        installedUser("formatter@acme", "/home/dev/.claude/plugins/cache/acme/formatter/1.0.0", "1.0.0");
+        userSettings("{\"enabledPlugins\": {\"formatter@acme\": true}}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(scan.items()).filteredOn(i -> i.kind() == ToolkitKind.HOOK).isNotEmpty();
+        assertThat(scan.items().toString()).doesNotContain("S3CR3T-9");
+    }
+
+    @Test
+    @DisplayName("4 MiB 를 넘는 플러그인 .mcp.json 은 끝까지 읽지 않고 형식 경고로 남긴다")
+    void oversizedPluginMcpJsonIsCapped() throws IOException {
+        // given
+        Path root = cache("acme", "formatter", "1.0.0");
+        fullPlugin(root, "formatter");
+        write(
+                root.resolve(".mcp.json"),
+                "{\"mcpServers\": {\"srv\": {\"command\": \"" + "x".repeat(5 * 1024 * 1024) + "\"}}}");
+        installedUser("formatter@acme", "/home/dev/.claude/plugins/cache/acme/formatter/1.0.0", "1.0.0");
+        userSettings("{\"enabledPlugins\": {\"formatter@acme\": true}}");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(names(scan, ToolkitKind.MCP_SERVER, ToolkitScope.USER)).isEmpty();
+        assertThat(scan.warnings()).anySatisfy(w -> assertThat(w).isInstanceOf(ToolkitWarning.Malformed.class));
+        assertThat(item(scan, ToolkitKind.SKILL, ToolkitScope.USER, "formatter:s"))
+                .isNotNull();
+    }
 }
