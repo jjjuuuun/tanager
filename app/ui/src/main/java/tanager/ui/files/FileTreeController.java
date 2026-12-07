@@ -67,6 +67,8 @@ public final class FileTreeController<R> {
     private Optional<ConversationScope> target = Optional.empty();
     private Optional<ConversationScope> read = Optional.empty();
     private Optional<Subscription> running = Optional.empty();
+    // 목록은 다 읽었고 덧붙일 보고만 기다린다(#374)
+    private boolean more;
     private boolean visible;
     private boolean asleep;
     private ConversationTitles titles = ConversationTitles.NONE;
@@ -139,15 +141,23 @@ public final class FileTreeController<R> {
         }
     }
 
-    // ↻. 이미 읽는 중이면 아무 일도 없다
+    // ↻. 이미 읽는 중이면 아무 일도 없다. 목록을 다 읽고 덧붙일 것만 기다리는 중(바뀐 줄 세기)이면 그 조회를 끊고 다시 묻는다 — 지난 줄은 둔다
     private void refresh() {
-        if (visible && running.isEmpty()) {
+        if (!visible) {
+            return;
+        }
+        if (running.isPresent() && more) {
+            running.get().cancel();
+            running = Optional.empty();
+        }
+        if (running.isEmpty()) {
             target.ifPresent(this::ask);
         }
     }
 
     private void ask(ConversationScope scope) {
         stop();
+        more = false;
         asleep = false;
         long asked = ++generation;
         slow = false;
@@ -185,10 +195,11 @@ public final class FileTreeController<R> {
         last = Optional.of(report);
         render(scope, report);
         Progress progress = screen.progress(report);
+        more = progress != Progress.READING && screen.more(report);
         if (progress != Progress.READING) {
             read = Optional.of(scope);
             asleep = progress == Progress.ASLEEP;
-            if (!screen.more(report)) {
+            if (!more) {
                 running = Optional.empty();
             }
         }

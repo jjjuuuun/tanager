@@ -262,6 +262,32 @@ class FileTreeControllerTest {
     }
 
     @Test
+    @DisplayName("세는 중에 ↻ 를 누르면 그 조회를 끊고 지난 줄을 둔 채 다시 묻는다. 가렸다 보이면 처음부터 다시 읽는다(#374)")
+    void refreshWhileCounting() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+
+        // when
+        panel.refreshButton().doClick();
+
+        // then
+        assertThat(query.asked).containsExactly(A, A);
+        assertThat(query.cancelled).containsExactly(A);
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when — 다시 세는 중에 가렸다 보인다
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        controller.shown(false);
+        controller.shown(true);
+
+        // then
+        assertThat(query.cancelled).containsExactly(A, A);
+        assertThat(query.asked).containsExactly(A, A, A);
+    }
+
+    @Test
     @DisplayName("↻ 는 다 읽은 뒤에만 다시 묻는다. 부분 보고가 와도 사용자가 접은 묶음 · 고른 줄을 지킨다")
     void refreshAndKeepsExpansion() {
         // given
