@@ -50,7 +50,7 @@ import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
-import tanager.ui.files.ConversationTitles;
+import tanager.ui.files.TitleTracker;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.i18n.Msg;
@@ -157,7 +157,8 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
-        AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
+        // 산출물 · 데이터 화면의 대화 이름 — 대화 목록과 Tanager 표시 정보(#377)를 합친다(#408). 콜백과 창 만들기 모두 EDT 다
+        TitleTracker titles = new TitleTracker();
         // 창별 대화(#386)는 복원 때 창보다 먼저 올 수 있다 — 기다림 표시(#375)가 대화 줄을 찾을 때 쓴다
         AtomicReference<Map<PaneId, ConversationRef>> latestPaneConversations = new AtomicReference<>(Map.of());
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
@@ -181,11 +182,10 @@ public final class SwingUi {
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
             }
-            // 산출물 화면의 대화 이름(#330). 창이 생기기 전에 온 것은 만들 때 넣는다
-            if (event instanceof AppEvent.ConversationsChanged(var listed)) {
-                latestTitles.set(ConversationTitles.of(listed));
-                Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
-            }
+            // 산출물 화면의 대화 이름(#330) — 사이드바에서 바꾼 이름 · 보관도(#408). 창이 생기기 전에 온 것은 만들 때 넣는다
+            titles.accept(event)
+                    .ifPresent(
+                            next -> Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(next)));
             if (event instanceof AppEvent.SessionsChanged(var live)) {
                 Optional.ofNullable(shown.get()).ifPresent(MainWindow::sessionsChanged);
                 // 셸이 끝나거나 창이 닫혀 풀린 기다림(#375)
@@ -267,7 +267,7 @@ public final class SwingUi {
                     osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
-            window.titlesChanged(latestTitles.get());
+            window.titlesChanged(titles.current());
             window.paneConversationsChanged(latestPaneConversations.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(

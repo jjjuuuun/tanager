@@ -126,7 +126,8 @@ final class DataNodes {
     // 폴더 이름이 대화 ID 가 아니면 그대로 보인다
     private static FileNode row(
             Kind kind, String folder, StoredItem item, ConversationTitles titles, Instant now, ZoneId zone) {
-        String label = ConversationId.parse(folder)
+        Optional<ConversationId> conversation = ConversationId.parse(folder);
+        String label = conversation
                 .map(id -> ArtifactNodes.label(item.path().env(), id, titles))
                 .orElse(folder);
         FileNode row = ArtifactNodes.folder(folder, label, item, now, zone);
@@ -134,7 +135,7 @@ final class DataNodes {
             case CONVERSATION -> FileNode.Opens.CONTAINING_FOLDER;
             case REWIND, SESSION_ENV -> FileNode.Opens.FOLDER;
         };
-        return new FileNode(
+        FileNode node = new FileNode(
                 folder,
                 label,
                 row.detail(),
@@ -142,6 +143,10 @@ final class DataNodes {
                 false,
                 Optional.of(new FileNode.Target(item.path(), opens, true)),
                 List.of());
+        // 보관한 대화(#377)의 것은 산출물 화면 · 사이드바처럼 흐리다(#408)
+        return conversation
+                .map(id -> ArtifactNodes.dimIfArchived(node, item.path().env(), id, titles))
+                .orElse(node);
     }
 
     private static String total(List<? extends ToolDataPart> parts) {

@@ -11,6 +11,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.ArtifactReport;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationLabels;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
@@ -125,6 +127,65 @@ class ArtifactNodesTest {
         assertThat(conversation.detail()).isEqualTo("오늘 03:00");
         assertThat(conversation.tooltip()).startsWith("로그인 고치기").contains(ID.value());
         assertThat(groups.getLast().children().getFirst().label()).isEqualTo("작업 출력 · 로그인 고치기");
+    }
+
+    @Test
+    @DisplayName("보관한 대화는 사이드바처럼 흐리게, 툴팁에 보관 표시와 함께 보인다 — 숨기지 않고 그 대화의 파일 줄은 그대로다(#408)")
+    void archivedConversationsAreDim() {
+        // given
+        PastConversation archived =
+                ConversationTitlesTest.conversation(UBUNTU, ID, Optional.of("요약"), Optional.empty());
+        ConversationTitles titles = ConversationTitles.of(
+                ConversationTitlesTest.listed(archived),
+                ConversationLabels.empty()
+                        .rename(archived.key(), Optional.of("로그인 버그"))
+                        .value()
+                        .orElseThrow()
+                        .archive(archived.key(), true));
+        List<ArtifactPart> parts = List.of(
+                new ArtifactPart.Files(new ConversationFiles(
+                        new ProviderId("claude-code"),
+                        ID,
+                        NOW,
+                        List.of(new TouchedFile(path("/etc/hosts"), TouchedFile.Change.EDITED, true)),
+                        0)),
+                new ArtifactPart.Temporary(
+                        ID,
+                        ArtifactPart.TemporaryKind.TASKS,
+                        new StoredItem(path("/tmp/t"), 1, 1, false, Optional.empty())));
+
+        // when
+        List<FileNode> groups =
+                ArtifactNodes.of(new ArtifactReport(ConversationScope.of(WORK), parts, true), titles, NOW, UTC);
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(conversation.label()).isEqualTo("로그인 버그");
+        assertThat(conversation.dim()).isTrue();
+        assertThat(conversation.tooltip()).contains("보관한 대화");
+        FileNode file = conversation.children().getFirst().children().getFirst();
+        assertThat(file.dim()).isFalse();
+        FileNode tasks = groups.getLast().children().getFirst();
+        assertThat(tasks.label()).isEqualTo("작업 출력 · 로그인 버그");
+        assertThat(tasks.dim()).isTrue();
+        assertThat(tasks.tooltip()).contains("보관한 대화");
+    }
+
+    @Test
+    @DisplayName("보관하지 않은 대화는 흐리지 않다(#408)")
+    void keptConversationsAreNotDim() {
+        // when
+        List<FileNode> groups = nodes(new ArtifactPart.Files(new ConversationFiles(
+                new ProviderId("claude-code"),
+                ID,
+                NOW,
+                List.of(new TouchedFile(path("/etc/hosts"), TouchedFile.Change.EDITED, true)),
+                0)));
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(conversation.dim()).isFalse();
+        assertThat(conversation.tooltip()).doesNotContain("보관한 대화");
     }
 
     @Test
