@@ -39,7 +39,9 @@ import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
 import tanager.ui.i18n.Msg;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.ThemeColors;
 
 /**
  * 사이드바의 대화 이름 바꾸기 · 보관(#377). 실제 상태 액터 · 이력 관리 · 트리 조회를 붙여 메뉴 동작부터 다시 그린 트리까지 본다. 이름 · 보관은 이력(→
@@ -387,9 +389,84 @@ class SidebarConversationLabelsTest {
         assertThat(plain).doesNotContain(Msg.SIDEBAR_CONVERSATION_FIRST_MESSAGE.text("첫 메시지"));
     }
 
-    /** 이름 입력 대답을 정해 두고, 입력칸에 처음 보인 값을 적는다. */
+    @Test
+    @DisplayName("폴더에서 F2 는 별칭 입력을 연다")
+    void f2OnFolderEditsAlias() {
+        // given
+        SidebarPanel panel = panel();
+        interactions.aliasAnswer = Optional.of(Optional.of("알파"));
+
+        // when
+        onEdt(() -> {
+            JTree tree = panel.tree();
+            tree.setSelectionPath(pathOf(tree, "/home/me/a"));
+            Object name = tree.getInputMap(javax.swing.JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke("F2"));
+            tree.getActionMap().get(name).actionPerformed(null);
+            return null;
+        });
+
+        // then
+        assertThat(interactions.offered).isEmpty();
+        assertThat(state.snapshot()
+                        .history()
+                        .entries()
+                        .get(A)
+                        .alias()
+                        .orElseThrow()
+                        .value())
+                .isEqualTo("알파");
+    }
+
+    @Test
+    @DisplayName("보관 · 이름 · 실행 중 · 입력 대기(#375)가 한 줄에 함께 그려진다 — 흐린 글자에 이름, 초록 점과 경고색 점")
+    void archivedNamedAwaitingRow() {
+        // given
+        SidebarPanel panel = panel();
+        interactions.nameAnswer = Optional.of(Optional.of("붙인 Tanager 이름"));
+        onEdt(() -> {
+            panel.perform(MenuAction.RENAME_CONVERSATION, item(panel.tree(), "첫 메시지"));
+            panel.perform(MenuAction.ARCHIVE, item(panel.tree(), "첫 메시지"));
+            return null;
+        });
+        state.submit(new RunningConversationsChecked(Set.of(FIRST.ref())));
+
+        // when
+        ConversationLine line = onEdt(() -> {
+            panel.refresh();
+            panel.awaitingConversations(Set.of(FIRST.ref()));
+            JTree tree = panel.tree();
+            TreePath path = pathOf(tree, "붙인 Tanager 이름");
+            java.awt.Component c = tree.getCellRenderer()
+                    .getTreeCellRendererComponent(
+                            tree, path.getLastPathComponent(), false, false, true, tree.getRowForPath(path), false);
+            ConversationLine drawn = (ConversationLine) c;
+            drawn.setSize(320, 24);
+            return drawn;
+        });
+
+        // then
+        assertThat(line.getForeground()).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+        assertThat(pixel(line, line.runningDot())).isEqualTo(rgb(ColorToken.OK));
+        assertThat(pixel(line, line.awaitingDot())).isEqualTo(rgb(ColorToken.WARN));
+    }
+
+    private static int pixel(ConversationLine line, java.awt.Point at) {
+        java.awt.image.BufferedImage image =
+                new java.awt.image.BufferedImage(320, 24, java.awt.image.BufferedImage.TYPE_INT_RGB);
+        java.awt.Graphics2D g = image.createGraphics();
+        line.paint(g);
+        g.dispose();
+        return image.getRGB(at.x, at.y) & 0xFFFFFF;
+    }
+
+    private static int rgb(ColorToken token) {
+        return ThemeColors.get(token).getRGB() & 0xFFFFFF;
+    }
+
+    /** 이름 · 별칭 입력 대답을 정해 두고, 이름 입력칸에 처음 보인 값을 적는다. */
     private static final class Answers implements SidebarInteractions {
         Optional<Optional<String>> nameAnswer = Optional.empty();
+        Optional<Optional<String>> aliasAnswer = Optional.empty();
         final List<Optional<String>> offered = new ArrayList<>();
 
         @Override
@@ -402,7 +479,7 @@ class SidebarConversationLabelsTest {
 
         @Override
         public Optional<Optional<String>> editAlias(Optional<String> current) {
-            return Optional.empty();
+            return aliasAnswer;
         }
 
         @Override
