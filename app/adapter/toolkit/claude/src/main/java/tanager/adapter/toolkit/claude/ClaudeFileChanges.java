@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -147,10 +148,7 @@ final class ClaudeFileChanges {
             // 처음 손대기 전에는 없던 파일 — 빈 파일과 비교한다
             return Optional.of(new Sides(Optional.empty(), now));
         }
-        Optional<Path> backup = recorded.flatMap(name -> name)
-                .filter(ClaudeFileChanges::plainName)
-                .map(history.get()::resolve)
-                .filter(Files::isRegularFile);
+        Optional<Path> backup = recorded.flatMap(name -> name).flatMap(name -> inside(history.get(), name));
         for (String candidate : backup.isPresent()
                 ? List.<String>of()
                 : spellings(file.file().file().path())) {
@@ -168,6 +166,18 @@ final class ClaudeFileChanges {
 
     private synchronized Optional<Optional<String>> recorded(ConversationId conversation, WorkspacePath path) {
         return Optional.ofNullable(firstBackups.get(conversation)).map(backups -> backups.get(path));
+    }
+
+    // 기록이 적은 이름의 백업 파일. 스냅샷 폴더 안 파일 이름이 아니거나(밖 · 절대 경로 · 드라이브) 경로로 만들 수 없으면 empty — 해시 규칙으로 찾는다
+    private static Optional<Path> inside(Path history, String name) {
+        if (!plainName(name)) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(history.resolve(name)).filter(Files::isRegularFile);
+        } catch (InvalidPathException e) {
+            return Optional.empty();
+        }
     }
 
     // 기록이 적은 이름은 그 대화의 스냅샷 폴더 안 파일 이름이어야 한다 — 밖을 가리키면 쓰지 않는다

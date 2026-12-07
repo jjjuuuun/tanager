@@ -226,22 +226,30 @@ record TranscriptFiles(
             }
         }
 
-        // 판 1 이면 백업 이름(null 이면 empty), 아니면 empty
+        // 판 1 이고 이름을 알면 백업 이름(null 이면 empty), 아니면 empty
         private static Optional<Optional<String>> backup(JsonParser p) {
             if (!StreamingJson.enterObject(p)) {
                 return Optional.empty();
             }
-            Optional<String> name = Optional.empty();
+            // null 이면 그때 없던 파일, 글자면 이름. 키가 없거나 다른 모양이면 모른다 — 해시 규칙으로 찾게 넘기지 않는다
+            Optional<Optional<String>> name = Optional.empty();
             boolean first = false;
             for (String key = p.nextName(); key != null; key = p.nextName()) {
                 p.nextToken();
                 switch (key) {
-                    case "backupFileName" -> name = StreamingJson.string(p);
+                    case "backupFileName" -> name = backupName(p);
                     case "version" -> first = StreamingJson.number(p).equals(Optional.of("1"));
                     default -> p.skipChildren();
                 }
             }
-            return first ? Optional.of(name) : Optional.empty();
+            return first ? name : Optional.empty();
+        }
+
+        private static Optional<Optional<String>> backupName(JsonParser p) {
+            if (p.currentToken() == JsonToken.VALUE_NULL) {
+                return Optional.of(Optional.empty());
+            }
+            return StreamingJson.string(p).map(Optional::of);
         }
 
         private void touch(Call call, String text, Optional<String> resultType) {

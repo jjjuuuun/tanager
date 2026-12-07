@@ -244,7 +244,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     }
 
     // 구분자는 cwd 글자에서 안다 — 환경 종류로 가르지 않는다(ADR-0019)
-    private static Optional<WorkspacePath> under(ShellEnvironment env, String folder, String relative) {
+    static Optional<WorkspacePath> under(ShellEnvironment env, String folder, String relative) {
         String separator = folder.indexOf('\\') >= 0 ? "\\" : "/";
         return WorkspacePath.of(env, folder + separator + relative).value();
     }

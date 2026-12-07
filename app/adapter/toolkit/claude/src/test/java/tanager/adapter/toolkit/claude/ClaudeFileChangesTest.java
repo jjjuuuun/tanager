@@ -22,6 +22,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tanager.application.port.out.ProviderQuery;
 import tanager.application.port.out.ScanSink;
 import tanager.domain.history.ConversationId;
@@ -323,15 +325,16 @@ class ClaudeFileChangesTest {
         assertThat(change.summary()).isEqualTo(ChangeSummary.counted(1, 0));
     }
 
-    @Test
-    @DisplayName("스냅샷 줄의 백업 이름이 폴더 밖을 가리키거나 없으면 해시 규칙으로 찾는다")
-    void snapshotLineUnsafeFallsBack() throws IOException {
+    @ParameterizedTest
+    @ValueSource(strings = {"../secret@v1", "..\\secret@v1", "C:secret@v1", "/abs/secret@v1", "missing@v1"})
+    @DisplayName("스냅샷 줄의 백업 이름이 폴더 밖 · 절대 경로 · 드라이브를 가리키거나 그런 파일이 없으면 해시 규칙으로 찾는다")
+    void snapshotLineUnsafeFallsBack(String name) throws IOException {
         // given
         Files.writeString(root.resolve("home/user/.claude/secret@v1"), "secret\n");
         backup(FILE, 1, "a\n");
         now("a\nb\n");
         transcript(
-                snapshot(1, Map.of(FILE, "../secret@v1")),
+                snapshot(1, Map.of(FILE, name)),
                 call("/home/user/work", "t1", "Edit", FILE),
                 updated("/home/user/work", "t1", FILE));
         scan();

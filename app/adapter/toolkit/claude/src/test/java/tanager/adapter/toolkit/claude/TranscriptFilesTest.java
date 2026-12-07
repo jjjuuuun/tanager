@@ -191,4 +191,18 @@ class TranscriptFilesTest {
         assertThat(next.firstBackups())
                 .containsOnly(entry("/w/a.txt", Optional.of("aaaa@v1")), entry("/w/b.txt", Optional.of("bbbb@v1")));
     }
+
+    @Test
+    @DisplayName("백업 이름이 null 일 때만 그때 없던 파일이다 — 키가 없거나 다른 모양이면 모르는 것으로 둔다")
+    void backupNameMustBeNullOrText() throws IOException {
+        // when
+        TranscriptFiles files = read("{\"type\":\"file-history-snapshot\",\"snapshot\":{\"trackedFileBackups\":{"
+                + "\"/w/missing.txt\":{\"version\":1},"
+                + "\"/w/number.txt\":{\"backupFileName\":5,\"version\":1},"
+                + "\"/w/object.txt\":{\"backupFileName\":{\"x\":1},\"version\":1},"
+                + "\"/w/absent.txt\":{\"backupFileName\":null,\"version\":1}}}}");
+
+        // then
+        assertThat(files.firstBackups()).containsOnly(entry("/w/absent.txt", Optional.empty()));
+    }
 }
