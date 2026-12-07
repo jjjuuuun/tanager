@@ -14,6 +14,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.session.ShellLine;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 
 /**
  * {@link ConversationSource} 의 수작업 Fake(#215). 스레드 안전. 환경마다 {@link #answer} 로 정한 결과를 돌려주고, 정하지 않은 환경은
@@ -31,6 +32,9 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final Set<ConversationId> missing = new HashSet<>();
     private final List<ConversationId> recordChecks = new ArrayList<>();
     private Optional<RuntimeException> recordFailure = Optional.empty();
+    private final Map<ShellEnvironment, Map<ConversationId, ContextUsage>> contexts = new HashMap<>();
+    private final List<ConversationId> contextReads = new ArrayList<>();
+    private Optional<RuntimeException> contextFailure = Optional.empty();
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -128,6 +132,35 @@ public final class ScriptedConversationSource implements ConversationSource {
     /** {@link #hasRecord} 가 받은 대화들(받은 순서, 불변 사본). */
     public synchronized List<ConversationId> recordChecks() {
         return List.copyOf(recordChecks);
+    }
+
+    /** {@code env} 의 대화 {@code id} 의 컨텍스트 사용률을 {@code usage} 로 둔다(#376). */
+    public synchronized ScriptedConversationSource context(
+            ShellEnvironment env, ConversationId id, ContextUsage usage) {
+        contexts.computeIfAbsent(Objects.requireNonNull(env, "env"), e -> new HashMap<>())
+                .put(Objects.requireNonNull(id, "id"), Objects.requireNonNull(usage, "usage"));
+        return this;
+    }
+
+    /** {@link #context(ConversationQuery, ConversationId)} 가 이 예외를 던진다(공급자 버그 흉내). 빈 값이면 다시 정상이다. */
+    public synchronized ScriptedConversationSource failContextWith(Optional<RuntimeException> failure) {
+        this.contextFailure = Objects.requireNonNull(failure, "failure");
+        return this;
+    }
+
+    @Override
+    public synchronized Optional<ContextUsage> context(ConversationQuery query, ConversationId id) {
+        Objects.requireNonNull(query, "query");
+        contextReads.add(Objects.requireNonNull(id, "id"));
+        if (contextFailure.isPresent()) {
+            throw contextFailure.get();
+        }
+        return Optional.ofNullable(contexts.getOrDefault(query.env(), Map.of()).get(id));
+    }
+
+    /** {@link #context(ConversationQuery, ConversationId)} 가 받은 대화들(받은 순서, 불변 사본). */
+    public synchronized List<ConversationId> contextReads() {
+        return List.copyOf(contextReads);
     }
 
     @Override

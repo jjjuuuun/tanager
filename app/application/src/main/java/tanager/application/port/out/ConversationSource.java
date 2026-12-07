@@ -1,12 +1,14 @@
 package tanager.application.port.out;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.session.ShellLine;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 
 /**
  * AI 도구의 이전 대화 기록을 읽는 공급자(SPI, FR-TK-09). {@code ServiceLoader} 로 여럿 찾는다. 읽기 전용이다 — 사용자 파일을 쓰지 않는다
@@ -49,6 +51,14 @@ public interface ConversationSource {
      */
     default boolean hasRecord(ConversationQuery query, ConversationId id) {
         return true;
+    }
+
+    /**
+     * 그 대화의 컨텍스트 사용률(#376 — 창 머리줄). 도구(사용자의 상태줄 스크립트)가 남긴 그 대화의 파일만 읽는다 — 로그인 정보 · 도구 설정은 읽지 않는다.
+     * 값이 없거나 읽지 못하면 empty. 블로킹이고 예외를 던지지 않는다. 기본은 empty(그 도구의 대화에는 컨텍스트 표시가 없다).
+     */
+    default Optional<ContextUsage> context(ConversationQuery query, ConversationId id) {
+        return Optional.empty();
     }
 
     /** 그 대화를 이어서 하는 명령(예: {@code claude --resume <id>}). Enter 는 넣지 않는다. */
