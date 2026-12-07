@@ -48,7 +48,8 @@ import tanager.domain.shared.PaneId;
  *   <li>어느 창: 프로세스가 어느 창의 셸에서 시작됐는지 {@link AppProcesses#paneOf} 로 보고 창별 대화({@code PaneConversations})를 갱신한다
  *       (#386 — 다시 켤 때 그 창에서 이어 연다). 판정하는 창은 그 환경에서 셸이 실행 중인 창이다.
  *   <li>그 대화가 돌리는 일: 실행 중이라고 본 프로세스마다 {@link ConversationSource#tasks} 로 서브에이전트 · 백그라운드 명령을 읽어 바뀌었을 때만
- *       {@link AppEvent.RunningTasksChanged} 로 알린다(#378). 점과 같은 대상 · 같은 주기다 — 실행 중이 아닌 대화는 묻지 않는다.
+ *       {@link AppEvent.RunningTasksChanged} 로 알린다(#378). 점과 같은 대상 · 같은 주기다 — 실행 중이 아닌 대화는 묻지 않는다. 점을 알린 뒤
+ *       따로(한 번에 하나, 밀린 요청은 가장 최근 것만) 읽어 다음 확인을 늦추지 않고, 읽다 실패하면 그 대화의 직전 값을 둔다.
  *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다. 앱을 끝낼 때는
  *       {@link #stop()} 으로 멈춘다 — 셸이 끝나는 중의 확인이 창별 대화를 지우지 않게.
  * </ul>
@@ -77,7 +78,11 @@ public final class RunningConversationWatcher {
     private Set<ShellEnvironment> lastOpen = Set.of();
     // 마지막으로 알린 일(#378) — 상태에 두지 않는 표시용 값이라 바뀜만 여기서 가린다
     private Map<ConversationRef, List<RunningTask>> lastTasks = Map.of();
-    private boolean tasksFailureLogged;
+    // 일 읽기(#378)는 점 확인과 따로 돈다 — 한 번에 하나, 도는 중에 온 요청은 가장 최근 것만 남긴다
+    private boolean readingTasks;
+    private Optional<List<Ask>> waitingAsks = Optional.empty();
+    // 마지막으로 WARNING 을 남긴 일 읽기 실패의 원인 — 같은 원인이면 DEBUG 로 낮춘다
+    private Optional<String> tasksFailureLogged = Optional.empty();
     private boolean stopped;
 
     /**
@@ -170,16 +175,58 @@ public final class RunningConversationWatcher {
             if (changed && !stopped()) {
                 state.submit(new RunningConversationsChecked(found.running, found.judged, found.seen));
             }
-            // 일은 점을 알린 뒤에 읽는다 — 일 읽기가 느려도 초록 점 · 창별 대화가 밀리지 않게
-            for (Ask ask : found.asks) {
-                tasks(ask, found);
-            }
-            publishTasks(found.tasks);
+            // 일은 점을 알린 뒤 따로 읽는다 — 일 읽기가 느려도 초록 점 · 창별 대화 · 다음 확인이 밀리지 않게
+            askTasks(found.asks);
         } catch (RuntimeException e) {
             // 공급자 · 플랫폼 구현의 버그 — 이번 확인만 버리고 다음 주기에 다시 해 본다
             LOG.log(Level.WARNING, "실행 중 대화를 확인하다 예외가 났다: {0}", e.getClass().getName());
         } finally {
             finished(watching);
+        }
+    }
+
+    private void askTasks(List<Ask> asks) {
+        synchronized (monitor) {
+            if (stopped) {
+                return;
+            }
+            waitingAsks = Optional.of(List.copyOf(asks));
+            if (readingTasks) {
+                return;
+            }
+            readingTasks = true;
+        }
+        io.execute(this::readTasks);
+    }
+
+    // I/O 스레드. 기다리는 요청이 없을 때까지 가장 최근 요청만 읽는다
+    private void readTasks() {
+        while (true) {
+            List<Ask> asks;
+            Map<ConversationRef, List<RunningTask>> previous;
+            synchronized (monitor) {
+                if (waitingAsks.isEmpty() || stopped) {
+                    waitingAsks = Optional.empty();
+                    readingTasks = false;
+                    return;
+                }
+                asks = waitingAsks.get();
+                waitingAsks = Optional.empty();
+                previous = lastTasks;
+            }
+            Map<ConversationRef, List<RunningTask>> found = new HashMap<>();
+            try {
+                for (Ask ask : asks) {
+                    tasks(ask, previous, found);
+                }
+                publishTasks(found);
+            } catch (RuntimeException e) {
+                // 여기까지 오면 버그 — 이번 읽기만 버리고 다음 요청을 받는다
+                LOG.log(
+                        Level.WARNING,
+                        "대화가 돌리는 일을 알리다 예외가 났다: {0}",
+                        e.getClass().getName());
+            }
         }
     }
 
@@ -252,7 +299,6 @@ public final class RunningConversationWatcher {
         final Set<PaneId> judged = new HashSet<>();
         final Map<PaneId, ConversationRef> seen = new HashMap<>();
         final List<Ask> asks = new ArrayList<>();
-        final Map<ConversationRef, List<RunningTask>> tasks = new HashMap<>();
     }
 
     /** 실행 중이라고 본 프로세스 — 그 대화가 돌리는 일을 물을 것. */
@@ -296,37 +342,37 @@ public final class RunningConversationWatcher {
         }
     }
 
-    // 일을 읽다 난 공급자 버그는 일만 버린다 — 초록 점 판정까지 버리지 않게. 같은 원인이 주기마다 반복되므로 WARNING 은 한 번만
-    private void tasks(Ask ask, Found found) {
+    // 일을 읽다 난 실패(공급자 버그 · 일시적인 I/O)는 그 대화의 직전 값을 그대로 둔다 — 줄이 깜박이지 않게, 초록 점 판정과도 무관하게.
+    // 같은 원인이 주기마다 반복되므로 WARNING 은 원인이 바뀔 때만
+    private void tasks(
+            Ask ask, Map<ConversationRef, List<RunningTask>> previous, Map<ConversationRef, List<RunningTask>> found) {
         ConversationRef ref = ask.ref();
         List<RunningTask> running;
         try {
             running = ask.source().tasks(ask.query(), ask.process());
         } catch (RuntimeException e) {
+            String cause = e.getClass().getName();
             boolean first;
             synchronized (monitor) {
-                first = !tasksFailureLogged;
-                tasksFailureLogged = true;
+                first = !tasksFailureLogged.equals(Optional.of(cause));
+                tasksFailureLogged = Optional.of(cause);
             }
-            LOG.log(
-                    first ? Level.WARNING : Level.DEBUG,
-                    "대화가 돌리는 일을 읽다 예외가 났다: {0}",
-                    e.getClass().getName());
-            return;
+            LOG.log(first ? Level.WARNING : Level.DEBUG, "대화가 돌리는 일을 읽다 예외가 났다: {0}", cause);
+            running = previous.getOrDefault(ref, List.of());
         }
         if (running.isEmpty()) {
             return;
         }
-        // 한 대화를 두 프로세스가 하면(드묾) 합친다 — 같은 ID 는 한 번만
-        Map<String, RunningTask> byId = new LinkedHashMap<>();
-        for (RunningTask task : found.tasks.getOrDefault(ref, List.of())) {
-            byId.put(task.id(), task);
+        // 한 대화를 두 프로세스가 하면(드묾) 합친다 — 같은 (종류, ID) 는 한 번만
+        Map<String, RunningTask> byKey = new LinkedHashMap<>();
+        for (RunningTask task : found.getOrDefault(ref, List.of())) {
+            byKey.put(task.kind() + ":" + task.id(), task);
         }
         for (RunningTask task : running) {
-            byId.putIfAbsent(task.id(), task);
+            byKey.putIfAbsent(task.kind() + ":" + task.id(), task);
         }
-        List<RunningTask> merged = new ArrayList<>(byId.values());
+        List<RunningTask> merged = new ArrayList<>(byKey.values());
         merged.sort(RunningTask.ORDER);
-        found.tasks.put(ref, List.copyOf(merged));
+        found.put(ref, List.copyOf(merged));
     }
 }

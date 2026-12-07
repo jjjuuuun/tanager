@@ -272,6 +272,54 @@ class RunningTasksWatchTest {
     }
 
     @Test
+    @DisplayName("일을 읽다 일시적으로 실패하면 그 대화의 직전 일을 그대로 둔다 — 줄이 깜박이지 않게, 다시 읽히면 새 값")
+    void failureKeepsPreviousTasks() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        source.tasks(C1, List.of(REVIEW, BUILD));
+        imported();
+        sessionStarted();
+
+        // when
+        source.failTasksWith(Optional.of(new java.io.UncheckedIOException(new java.io.IOException("합성"))));
+        nextRound();
+        List<Map<ConversationRef, List<RunningTask>>> during = published();
+        source.failTasksWith(Optional.empty());
+        source.tasks(C1, List.of(BUILD));
+        nextRound();
+
+        // then
+        assertThat(during).containsExactly(Map.of(REF1, List.of(REVIEW, BUILD)));
+        assertThat(published()).containsExactly(Map.of(REF1, List.of(REVIEW, BUILD)), Map.of(REF1, List.of(BUILD)));
+    }
+
+    @Test
+    @DisplayName("일 읽기는 점 확인과 따로 돈다 — 일을 읽기 전에 다음 확인이 예약된다")
+    void taskReadingDoesNotDelayNextCheck() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        source.tasks(C1, List.of(REVIEW));
+        imported();
+        sessionStarted();
+        int asked = source.taskQueries().size();
+
+        // when — 확인만 돌리고 일 읽기는 아직 돌리지 않는다
+        scheduler.advance(RunningConversationWatcher.INTERVAL);
+        io.runNext();
+        actorExecutor.runAll();
+        boolean scheduledBeforeTasks = scheduler.pendingCount() == 1;
+        int waiting = io.pending();
+        int askedBeforeReading = source.taskQueries().size() - asked;
+        settle();
+
+        // then
+        assertThat(scheduledBeforeTasks).isTrue();
+        assertThat(waiting).isEqualTo(1);
+        assertThat(askedBeforeReading).isZero();
+        assertThat(source.taskQueries().size() - asked).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("멈춘 뒤에는 일을 알리지 않는다(앱 종료)")
     void silentAfterStop() {
         // given
