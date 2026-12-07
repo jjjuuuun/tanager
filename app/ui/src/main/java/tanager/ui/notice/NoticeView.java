@@ -2,8 +2,11 @@ package tanager.ui.notice;
 
 import java.awt.Dimension;
 import java.awt.Graphics;
+import java.awt.KeyEventDispatcher;
+import java.awt.KeyboardFocusManager;
 import java.awt.Point;
 import java.awt.Rectangle;
+import java.awt.event.KeyEvent;
 import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.List;
@@ -79,6 +82,11 @@ public final class NoticeView {
     private final Timers timers;
     private final NoticeCard card;
     private final ClickCard popup;
+    // 키보드로 연 카드의 Esc(#391). 마우스로 연 카드는 키를 듣지 않는다 — 터미널(Claude Code)의 Esc 를 먹지 않게
+    private final KeyEventDispatcher escape = this::escapePressed;
+    private boolean watchingEscape;
+    // 카드를 닫은 Esc 의 나머지(입력 글자 · 뗌)도 터미널로 보내지 않는다
+    private boolean swallowingEscape;
     private final ToastLabel toast = new ToastLabel();
     private NoticeBoard board = NoticeBoard.empty();
     // 깜빡이는 중이면 프레임들과 지금 프레임. 비면 깜빡이지 않는다
@@ -177,9 +185,59 @@ public final class NoticeView {
         cancelToast = timers.once(shown > 0 ? shown : TOAST_FALLBACK_MS, this::hideToast);
     }
 
-    /** 카드를 연다 — 메뉴 · 명령 팔레트의 "알림 보기"(아이콘을 누른 것과 같다). 이미 열렸으면 그대로. */
-    public void open() {
+    /**
+     * 메뉴 · 명령 팔레트의 "알림 보기" — 닫혀 있으면 아이콘을 누른 것처럼 열고, 열려 있으면 닫는다. 이렇게 연 카드는 Esc 로도 닫힌다(그 Esc 는 터미널로
+     * 가지 않는다).
+     */
+    public void toggle() {
+        if (popup.shown()) {
+            popup.hide();
+            unwatchEscape();
+            return;
+        }
         popup.show();
+        if (popup.shown() && !watchingEscape) {
+            watchingEscape = true;
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(escape);
+        }
+    }
+
+    // 키보드로 연 카드가 떠 있는 동안의 키. 가로챘으면 true
+    boolean escapePressed(KeyEvent event) {
+        if (!watchingEscape) {
+            return false;
+        }
+        boolean esc = event.getKeyCode() == KeyEvent.VK_ESCAPE || event.getKeyChar() == KeyEvent.VK_ESCAPE;
+        if (swallowingEscape) {
+            if (event.getID() == KeyEvent.KEY_RELEASED && esc) {
+                unwatchEscape();
+                return true;
+            }
+            if (event.getID() == KeyEvent.KEY_TYPED && esc) {
+                return true;
+            }
+        }
+        if (!popup.shown()) {
+            // 카드 밖을 눌러 닫혔다
+            if (!swallowingEscape) {
+                unwatchEscape();
+            }
+            return false;
+        }
+        if (event.getID() == KeyEvent.KEY_PRESSED && esc) {
+            popup.hide();
+            swallowingEscape = true;
+            return true;
+        }
+        return false;
+    }
+
+    private void unwatchEscape() {
+        swallowingEscape = false;
+        if (watchingEscape) {
+            watchingEscape = false;
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().removeKeyEventDispatcher(escape);
+        }
     }
 
     /** 창을 닫는다 — 타이머를 멈추고 카드 · 문구를 내린다. */
@@ -188,6 +246,7 @@ public final class NoticeView {
         cancelToast.run();
         hideToast();
         popup.hide();
+        unwatchEscape();
     }
 
     // 카드를 여는 순간: 안 읽은 줄을 표시한 채 그리고 모두 읽은 것으로 친다

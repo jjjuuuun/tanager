@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Component;
 import java.awt.Dimension;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.time.Duration;
 import java.time.Instant;
@@ -169,20 +170,66 @@ class NoticeViewTest {
     }
 
     @Test
-    @DisplayName("메뉴 · 명령 팔레트의 '알림 보기'(open)는 아이콘을 누른 것처럼 카드를 열고 읽음으로 친다 — 이미 열렸으면 그대로")
-    void openShowsCard() {
+    @DisplayName("메뉴 · 명령 팔레트의 '알림 보기'(toggle)는 아이콘을 누른 것처럼 카드를 열고 읽음으로 친다 — 다시 고르면 닫힌다")
+    void toggleOpensAndCloses() {
         // given
         view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
 
         // when
-        view.open();
-        view.open();
+        view.toggle();
 
         // then
         assertThat(view.cardShown()).isTrue();
         assertThat(view.card().rowCount()).isEqualTo(1);
         assertThat(view.blinking()).isFalse();
         assertThat(shown().badge()).isEmpty();
+
+        // when — 다시 고른다
+        view.toggle();
+
+        // then
+        assertThat(view.cardShown()).isFalse();
+    }
+
+    @Test
+    @DisplayName("키보드로 연 카드는 Esc 로 닫히고, 그 Esc 는 터미널로 가지 않는다 — 닫힌 뒤의 Esc 는 그대로 간다")
+    void escapeClosesKeyboardCard() {
+        // given
+        view.toggle();
+
+        // when
+        boolean consumed = view.escapePressed(key(KeyEvent.VK_ESCAPE));
+
+        // then
+        assertThat(consumed).isTrue();
+        assertThat(view.cardShown()).isFalse();
+        assertThat(view.escapePressed(key(KeyEvent.VK_ESCAPE))).isFalse();
+    }
+
+    @Test
+    @DisplayName("키보드로 연 카드에서 Esc 가 아닌 키는 그대로 간다")
+    void otherKeysPassThrough() {
+        // given
+        view.toggle();
+
+        // when · then
+        assertThat(view.escapePressed(key(KeyEvent.VK_A))).isFalse();
+        assertThat(view.cardShown()).isTrue();
+    }
+
+    @Test
+    @DisplayName("마우스로 연 카드는 Esc 를 가로채지 않는다 — 터미널(Claude Code)의 Esc 를 먹지 않는다")
+    void mouseCardLeavesEscape() {
+        // given
+        click(icon);
+
+        // when · then
+        assertThat(view.escapePressed(key(KeyEvent.VK_ESCAPE))).isFalse();
+        assertThat(view.cardShown()).isTrue();
+    }
+
+    private KeyEvent key(int code) {
+        return new KeyEvent(icon, KeyEvent.KEY_PRESSED, 0L, 0, code, KeyEvent.CHAR_UNDEFINED);
     }
 
     @Test
