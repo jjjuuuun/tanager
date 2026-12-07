@@ -50,6 +50,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.OutdatedTool;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
@@ -116,6 +117,8 @@ public final class ToolkitPanel {
             new ChromeButton(ChromeIcon.Shape.COLLAPSE_LEFT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
     private Runnable onCollapse = () -> {};
     private final ProgressLine progress = new ProgressLine();
+    // 그 환경의 AI 도구가 최소 버전보다 낮다(#392)
+    private final OutdatedBanner outdated = new OutdatedBanner();
     private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
     private final JTextField filter = new JTextField();
     private final JPanel filterRow = new JPanel(new BorderLayout());
@@ -268,6 +271,13 @@ public final class ToolkitPanel {
         filter.selectAll();
     }
 
+    /** 도구함 위의 최소 버전 안내(#392). 비면 숨는다. EDT 에서 부른다. */
+    public void outdated(List<OutdatedTool> tools) {
+        outdated.show(tools);
+        panel.revalidate();
+        panel.repaint();
+    }
+
     /** 컨트롤러가 정한 화면을 그린다. */
     public void show(ToolkitScreen next) {
         Objects.requireNonNull(next, "next");
@@ -303,6 +313,7 @@ public final class ToolkitPanel {
         header.add(buttons, BorderLayout.EAST);
         top.add(header);
         top.add(progress);
+        top.add(outdated.component());
         chips.setOpaque(false);
         fixed(chips, CHIP_ROW_HEIGHT);
         top.add(chips);
@@ -850,6 +861,10 @@ public final class ToolkitPanel {
 
     void clickChip(int index) {
         ((JButton) chips.getComponent(index)).doClick();
+    }
+
+    boolean outdatedVisible() {
+        return outdated.visible();
     }
 
     boolean warningVisible() {

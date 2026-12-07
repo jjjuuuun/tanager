@@ -101,4 +101,9 @@ public interface PlatformModule {
 
     /** 상태줄 항목을 누르면 여는 OS 도구(FR-MON-04, #187). */
     SystemTools systemTools();
+
+    /** 환경 안에서 프로그램을 짧게 돌려 출력을 읽는 방법(#392 — AI 도구 버전). 기본은 아무것도 돌리지 않는다. */
+    default ProgramRunner programs() {
+        return ProgramRunner.none();
+    }
 }

@@ -12,10 +12,29 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
-/** {@link ProcessBuilder} 로 명령을 실행한다. 표준 에러는 버리고 표준 출력만 모은다. */
+/**
+ * {@link ProcessBuilder} 로 명령을 실행한다. 표준 에러는 버리고 표준 출력만 모은다. 상한을 주면 표준 출력은 앞의 그만큼만 담고 나머지는 읽어서 버린다(#392 —
+ * 남의 프로그램을 돌릴 때 메모리를 지킨다).
+ */
 final class ProcessCommandRunner implements CommandRunner {
     private static final Logger LOG = System.getLogger(ProcessCommandRunner.class.getName());
     private static final Duration MIN_DRAIN_GRACE = Duration.ofMillis(200);
+    private static final int DISCARD_CHUNK = 8 * 1024;
+
+    private final int maxStdoutBytes;
+
+    /** 표준 출력을 모두 담는다(이 앱이 아는 명령 — reg.exe · wsl.exe 의 짧은 출력). */
+    ProcessCommandRunner() {
+        this(Integer.MAX_VALUE);
+    }
+
+    /** @param maxStdoutBytes 표준 출력에서 담을 최대 바이트(1 이상) */
+    ProcessCommandRunner(int maxStdoutBytes) {
+        if (maxStdoutBytes < 1) {
+            throw new IllegalArgumentException("표준 출력 상한은 1 이상이다: " + maxStdoutBytes);
+        }
+        this.maxStdoutBytes = maxStdoutBytes;
+    }
 
     @Override
     public CommandOutcome run(List<String> command, Map<String, String> env, Duration timeout) {
@@ -31,7 +50,7 @@ final class ProcessCommandRunner implements CommandRunner {
         closeQuietly(process.getOutputStream());
         InputStream out = process.getInputStream();
         // 출력을 끝까지 읽지 않으면 파이프 버퍼가 차서 자식 프로세스가 멈춘다.
-        CompletableFuture<byte[]> stdout = readAll(out);
+        CompletableFuture<byte[]> stdout = readAll(out, maxStdoutBytes);
         try {
             if (!process.waitFor(timeout.toNanos(), TimeUnit.NANOSECONDS)) {
                 kill(process, out);
@@ -78,15 +97,25 @@ final class ProcessCommandRunner implements CommandRunner {
         }
     }
 
-    private static CompletableFuture<byte[]> readAll(InputStream in) {
+    private static CompletableFuture<byte[]> readAll(InputStream in, int max) {
         CompletableFuture<byte[]> result = new CompletableFuture<>();
         Thread.ofVirtual().name("tanager-command-stdout").start(() -> {
             try (in) {
-                result.complete(in.readAllBytes());
+                result.complete(readBounded(in, max));
             } catch (IOException e) {
                 result.completeExceptionally(e);
             }
         });
         return result;
+    }
+
+    /** 앞의 {@code max} 바이트. 나머지는 끝까지 읽어 버린다 — 읽지 않으면 파이프가 차서 자식 프로세스가 멈춘다. */
+    static byte[] readBounded(InputStream in, int max) throws IOException {
+        byte[] kept = in.readNBytes(max);
+        byte[] discard = new byte[DISCARD_CHUNK];
+        while (in.read(discard) >= 0) {
+            // 버린다
+        }
+        return kept;
     }
 }

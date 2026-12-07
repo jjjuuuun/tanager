@@ -59,6 +59,7 @@ import javax.swing.event.DocumentListener;
 import tanager.application.platform.OsInfo;
 import tanager.application.port.in.ArtifactReport;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.CheckToolVersionsUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
@@ -162,6 +163,7 @@ import tanager.ui.toolkit.ToolkitController;
 import tanager.ui.toolkit.ToolkitFold;
 import tanager.ui.toolkit.ToolkitPanel;
 import tanager.ui.toolkit.ToolkitTarget;
+import tanager.ui.toolkit.VersionNotice;
 import tanager.ui.usage.UsageView;
 
 /**
@@ -281,6 +283,7 @@ final class MainWindow {
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkitQuery,
+            CheckToolVersionsUseCase toolVersions,
             WatchUsageUseCase usage,
             WatchContextUseCase contexts,
             QueryArtifactsUseCase artifacts,
@@ -382,7 +385,13 @@ final class MainWindow {
                 InstantSource.system(),
                 ZoneId.systemDefault());
         Coalescer.Timer timer = Coalescer.Timer.swing();
-        this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, toolkitPanel::show);
+        // 도구함 위의 최소 버전 안내(#392): 도구함이 읽기를 시작할 때마다 그 환경을 묻는다(실제로 읽는 것은 환경마다 한 번)
+        VersionNotice versionNotice =
+                new VersionNotice(Objects.requireNonNull(toolVersions, "toolVersions"), ui, toolkitPanel::outdated);
+        this.toolkit = new ToolkitController(toolkitQuery, ui, timer::after, screen -> {
+            toolkitPanel.show(screen);
+            versionNotice.screen(screen);
+        });
         // 대화를 처음 읽는 동안 환경 · Claude 폴더 줄에 준비 중 표시(#387). 창과 수명이 같아 구독은 끊지 않는다
         sidebar.loading(motion, timer::after);
         conversations.watchReads(reads -> ui.execute(() -> sidebar.conversationReads(reads)));
