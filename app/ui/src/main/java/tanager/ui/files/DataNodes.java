@@ -145,7 +145,7 @@ final class DataNodes {
                 List.of());
         // 보관한 대화(#377)의 것은 산출물 화면 · 사이드바처럼 흐리다(#408)
         return conversation
-                .map(id -> ArtifactNodes.archived(node, item.path().env(), id, titles))
+                .map(id -> ArtifactNodes.dimIfArchived(node, item.path().env(), id, titles))
                 .orElse(node);
     }
 

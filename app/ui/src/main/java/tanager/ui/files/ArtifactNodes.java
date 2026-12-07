@@ -163,11 +163,11 @@ final class ArtifactNodes {
                 String.join(" · ", detail),
                 tip,
                 children);
-        return archived(row, folder.env(), conversation.id(), titles);
+        return dimIfArchived(row, folder.env(), conversation.id(), titles);
     }
 
     /** 보관한 대화(#377)의 줄이면 사이드바처럼 흐리게, 툴팁 끝에 보관 표시를 붙인다(#408). 아니면 그대로. */
-    static FileNode archived(FileNode row, ShellEnvironment env, ConversationId id, ConversationTitles titles) {
+    static FileNode dimIfArchived(FileNode row, ShellEnvironment env, ConversationId id, ConversationTitles titles) {
         if (!titles.archived(env, id)) {
             return row;
         }
@@ -258,7 +258,7 @@ final class ArtifactNodes {
         };
         String label = label(item.path().env(), id, titles);
         FileNode row = folder(id.value() + "/" + kind, name.text() + " · " + label, item, now, zone);
-        return archived(row, item.path().env(), id, titles);
+        return dimIfArchived(row, item.path().env(), id, titles);
     }
 
     /** 크기 · 시각이 붙은 폴더 줄. */

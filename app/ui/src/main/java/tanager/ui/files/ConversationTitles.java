@@ -6,6 +6,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationKey;
 import tanager.domain.history.ConversationLabel;
 import tanager.domain.history.ConversationLabels;
 import tanager.domain.history.ImportOrigin;
@@ -37,15 +38,17 @@ public final class ConversationTitles {
             Map<ImportOrigin, List<PastConversation>> conversations, ConversationLabels labels) {
         Objects.requireNonNull(labels, "labels");
         Map<Key, Shown> shown = new HashMap<>();
-        conversations.forEach((origin, list) -> {
+        for (List<PastConversation> list : conversations.values()) {
             for (PastConversation conversation : list) {
-                ConversationLabel label = labels.of(conversation.key());
+                // 표시 정보와 같은 키에서 환경 · ID 를 꺼낸다 — 키를 만드는 곳은 PastConversation.key 하나다
+                ConversationKey key = conversation.key();
+                ConversationLabel label = labels.of(key);
                 Shown entry = new Shown(label.shownName(conversation), label.archived());
                 if (entry.name().isPresent() || entry.archived()) {
-                    shown.put(new Key(origin.env(), conversation.id()), entry);
+                    shown.put(new Key(key.origin().env(), key.id()), entry);
                 }
             }
-        });
+        }
         return new ConversationTitles(shown);
     }
 
