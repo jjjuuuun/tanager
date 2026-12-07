@@ -136,11 +136,11 @@ public final class ChangeView {
         if (compared.gone()) {
             notes.add(Msg.ARTIFACTS_GONE.text());
         }
-        if (compared.before() != compared.after()
-                && compared.before() != LineEnding.NONE
-                && compared.after() != LineEnding.NONE) {
+        if (compared.before().ending() != compared.after().ending()
+                && compared.before().ending() != LineEnding.NONE
+                && compared.after().ending() != LineEnding.NONE) {
             notes.add(Msg.CHANGES_LINE_ENDINGS.text(
-                    compared.before().name(), compared.after().name()));
+                    compared.before().ending().name(), compared.after().ending().name()));
         }
         summary.setText(String.join(" · ", notes));
         model.rows(diff.rows());

@@ -14,7 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.toolkit.FileChange;
-import tanager.domain.toolkit.FileText.LineEnding;
+import tanager.domain.toolkit.FileText.Format;
 import tanager.domain.toolkit.LineDiff;
 import tanager.ui.i18n.Msg;
 import tanager.ui.theme.ChangeTint;
@@ -172,7 +172,7 @@ class ChangeViewTest {
         LineDiff diff = new LineDiff(List.of(new LineDiff.Line.Removed(1, "a"), new LineDiff.Line.Added(1, "b")), true);
 
         // when
-        view.show(new FileChange.Compared(diff, false, false, LineEnding.LF, LineEnding.LF));
+        view.show(new FileChange.Compared(diff, false, false, Format.EMPTY, Format.EMPTY));
 
         // then
         assertThat(view.summary()).startsWith("≈+1 −1 · ");

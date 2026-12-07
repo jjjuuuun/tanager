@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.FileText.Encoding;
+import tanager.domain.toolkit.FileText.Format;
 import tanager.domain.toolkit.FileText.LineEnding;
 
 /** 대화가 파일 하나에 한 변화(#374). */
@@ -67,9 +69,33 @@ class FileChangeTest {
         // then
         assertThat(change).isInstanceOfSatisfying(FileChange.Compared.class, c -> {
             assertThat(c.diff().added() + c.diff().removed()).isZero();
-            assertThat(c.before()).isEqualTo(LineEnding.CRLF);
-            assertThat(c.after()).isEqualTo(LineEnding.LF);
+            assertThat(c.before()).isEqualTo(new Format(LineEnding.CRLF, Encoding.UTF_8, true));
+            assertThat(c.after()).isEqualTo(new Format(LineEnding.LF, Encoding.UTF_8, true));
         });
+    }
+
+    @Test
+    @DisplayName("마지막 줄바꿈 · BOM 만 바뀌어도 바뀐 줄은 없고 양쪽 모양에 남는다. 없던 쪽 · 없는 쪽은 빈 모양이다")
+    void finalNewlineAndBomOnly() {
+        // when
+        FileChange newline = FileChange.between(text("a\nb"), text("a\nb\n"));
+        FileChange bom = FileChange.between(text("\uFEFFa\n"), text("a\n"));
+        FileChange created = FileChange.between(Optional.empty(), text("a\n"));
+
+        // then
+        assertThat(newline).isInstanceOfSatisfying(FileChange.Compared.class, c -> {
+            assertThat(c.diff().added() + c.diff().removed()).isZero();
+            assertThat(c.before().finalNewline()).isFalse();
+            assertThat(c.after().finalNewline()).isTrue();
+        });
+        assertThat(bom).isInstanceOfSatisfying(FileChange.Compared.class, c -> {
+            assertThat(c.diff().added() + c.diff().removed()).isZero();
+            assertThat(c.before().encoding()).isEqualTo(Encoding.UTF_8_BOM);
+            assertThat(c.after().encoding()).isEqualTo(Encoding.UTF_8);
+        });
+        assertThat(created)
+                .isInstanceOfSatisfying(
+                        FileChange.Compared.class, c -> assertThat(c.before()).isEqualTo(Format.EMPTY));
     }
 
     @Test
@@ -97,7 +123,7 @@ class FileChangeTest {
         LineDiff diff = new LineDiff(List.of(new LineDiff.Line.Added(1, "x")), true);
 
         // when
-        ChangeSummary summary = new FileChange.Compared(diff, false, false, LineEnding.LF, LineEnding.LF).summary();
+        ChangeSummary summary = new FileChange.Compared(diff, false, false, Format.EMPTY, Format.EMPTY).summary();
 
         // then
         assertThat(summary).isEqualTo(ChangeSummary.approximate(1, 0));

@@ -3,7 +3,7 @@ package tanager.domain.toolkit;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import tanager.domain.toolkit.FileText.LineEnding;
+import tanager.domain.toolkit.FileText.Format;
 
 /**
  * 대화가 파일 하나에 한 변화(#374): 그 대화가 처음 손대기 전 내용과 지금 내용의 비교. 읽기 전용 값이다 — 내용은 화면에만 쓰고 저장 · 로그하지 않는다.
@@ -24,11 +24,10 @@ public sealed interface FileChange {
      *
      * @param created 이전에는 없던 파일(대화가 새로 만들었다)
      * @param gone 지금은 없는 파일
-     * @param before 이전의 줄바꿈
-     * @param after 지금의 줄바꿈
+     * @param before 이전의 모양(줄바꿈 · 인코딩 · 마지막 줄바꿈). 없던 파일이면 {@link FileText.Format#EMPTY}
+     * @param after 지금의 모양. 없는 파일이면 {@link FileText.Format#EMPTY}
      */
-    record Compared(LineDiff diff, boolean created, boolean gone, LineEnding before, LineEnding after)
-            implements FileChange {
+    record Compared(LineDiff diff, boolean created, boolean gone, Format before, Format after) implements FileChange {
         public Compared {
             Objects.requireNonNull(diff, "diff");
             Objects.requireNonNull(before, "before");
@@ -43,15 +42,15 @@ public sealed interface FileChange {
      * @param after 지금
      */
     static FileChange between(Optional<byte[]> before, Optional<byte[]> after) {
-        FileText old = before.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), LineEnding.NONE));
-        FileText now = after.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), LineEnding.NONE));
+        FileText old = before.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), Format.EMPTY));
+        FileText now = after.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), Format.EMPTY));
         if (old instanceof FileText.Binary || now instanceof FileText.Binary) {
             return new Binary();
         }
-        if (old instanceof FileText.Text(List<String> oldLines, LineEnding oldEnding)
-                && now instanceof FileText.Text(List<String> nowLines, LineEnding nowEnding)) {
+        if (old instanceof FileText.Text(List<String> oldLines, Format oldFormat)
+                && now instanceof FileText.Text(List<String> nowLines, Format nowFormat)) {
             return new Compared(
-                    LineDiff.of(oldLines, nowLines), before.isEmpty(), after.isEmpty(), oldEnding, nowEnding);
+                    LineDiff.of(oldLines, nowLines), before.isEmpty(), after.isEmpty(), oldFormat, nowFormat);
         }
         // 이진이 아니고 둘 다 글자도 아니면 한쪽이 크다
         return new TooLarge();
