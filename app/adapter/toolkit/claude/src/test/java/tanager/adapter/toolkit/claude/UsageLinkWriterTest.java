@@ -44,6 +44,7 @@ class UsageLinkWriterTest {
     private static final Instant BEFORE = Instant.parse("2026-12-01T00:00:00Z");
     private static final String OUR_SCRIPT = "/home/me/.claude/tanager-statusline.sh";
     private static final String USAGE = "/home/me/.claude/tanager-usage.json";
+    private static final String CONTEXT = "/home/me/.claude/tanager-context";
 
     @TempDir
     Path root;
@@ -153,7 +154,7 @@ class UsageLinkWriterTest {
         // then
         assertThat(link).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
         assertThat(claude.resolve("tanager-statusline.sh"))
-                .hasContent(UsageScripts.bashScript(USAGE).strip());
+                .hasContent(UsageScripts.bashScript(USAGE, CONTEXT).strip());
         assertThat(Files.readString(settings))
                 .isEqualTo("{\n  \"model\": \"opus\",\n  \"env\": {\n    \"TOKEN\": \"secret\"\n  },\n"
                         + "  \"statusLine\": {\n    \"type\": \"command\",\n"
@@ -196,14 +197,15 @@ class UsageLinkWriterTest {
         byte[] bytes = Files.readAllBytes(script);
         assertThat(bytes).startsWith(0xEF, 0xBB, 0xBF);
         assertThat(new String(bytes, 3, bytes.length - 3, StandardCharsets.UTF_8))
-                .isEqualTo(UsageScripts.powerShellScript("C:/Users/me/.claude/tanager-usage.json"));
+                .isEqualTo(UsageScripts.powerShellScript(
+                        "C:/Users/me/.claude/tanager-usage.json", "C:/Users/me/.claude/tanager-context"));
         assertThat(UsageLinks.statusLine(Files.readString(windowsClaude.resolve("settings.json"))))
                 .contains(new UsageLinks.StatusLine.Command("powershell -NoProfile -ExecutionPolicy RemoteSigned"
                         + " -File 'C:/Users/me/.claude/tanager-statusline.ps1'"));
     }
 
     @Test
-    @DisplayName("statusLine 이 기존 스크립트를 부르면: 그 스크립트에 한 줄만 더하고 settings.json 은 바꾸지 않는다. 임시 파일 → 원자적 바꿔치기이고 실행 권한은 그대로다")
+    @DisplayName("statusLine 이 기존 스크립트를 부르면: 그 스크립트에 두 줄만 더하고 settings.json 은 바꾸지 않는다. 임시 파일 → 원자적 바꿔치기이고 실행 권한은 그대로다")
     void editsExistingScript() throws IOException {
         // given
         String settingsText = "{\"statusLine\": {\"type\": \"command\", \"command\": \"~/.claude/statusline.sh\"}}";
@@ -225,8 +227,9 @@ class UsageLinkWriterTest {
         assertThat(Files.readString(script))
                 .startsWith("#!/bin/bash\ninput=$(cat)\ntanager_limits=$(printf '%s' \"$input\" | tr -d '\\r\\n'")
                 .contains("'/home/me/.claude/tanager-usage.json'")
+                .contains("'/home/me/.claude/tanager-context'/\"$tanager_sid.json\"")
                 .endsWith("\necho \"$input\" | jq -r .model.display_name\n");
-        assertThat(Files.readString(script).lines()).hasSize(4);
+        assertThat(Files.readString(script).lines()).hasSize(5);
         assertThat(Files.readString(settings)).isEqualTo(settingsText);
         assertThat(Files.getLastModifiedTime(settings).toInstant()).isEqualTo(BEFORE);
         assertThat(claude.resolve("tanager-statusline.sh")).doesNotExist();
@@ -633,7 +636,7 @@ class UsageLinkWriterTest {
     void keepsExistingOwnScript() throws IOException {
         // given
         Path ours = claude.resolve("tanager-statusline.sh");
-        write(ours, UsageScripts.bashScript(USAGE) + "# 내가 고친 줄\n");
+        write(ours, UsageScripts.bashScript(USAGE, CONTEXT) + "# 내가 고친 줄\n");
 
         // when
         UsageLink link = source.connect(query());
@@ -642,5 +645,95 @@ class UsageLinkWriterTest {
         assertThat(link.changed()).isTrue();
         assertThat(Files.readString(ours)).endsWith("# 내가 고친 줄\n");
         assertThat(settings).exists();
+    }
+
+    /** #390 이 만든 스크립트 그대로 — 사용률 한 줄만 있다. */
+    private static String scriptOf390() {
+        return "#!/usr/bin/env bash\ninput=$(cat)\n" + UsageScripts.bashLine(USAGE) + "\n"
+                + "printf '%s' \"$input\" | tr -d '\\r\\n' | sed -n 's/.*\"display_name\" *: *\"\\([^\"]*\\)\".*/\\1/p'\n";
+    }
+
+    @Test
+    @DisplayName("옛 연결(#390 의 사용률 한 줄만): 보기만 하면 NOT_CONNECTED 이고 아무것도 쓰지 않는다(#376)")
+    void oldLinkIsNotConnected() throws IOException {
+        // given
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash '" + OUR_SCRIPT + "'\"}}");
+        write(claude.resolve("tanager-statusline.sh"), scriptOf390());
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink link = source.link(query());
+
+        // then
+        assertThat(link).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.NOT_CONNECTED));
+        assertThat(snapshot()).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("옛 연결(#390): 연결하면 빠진 컨텍스트 줄만 더하고 옛 줄 · settings.json 은 그대로다. 다시 해도 바뀌지 않는다(#376)")
+    void upgradesOldLink() throws IOException {
+        // given
+        String settingsText = "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash '" + OUR_SCRIPT + "'\"}}";
+        write(settings, settingsText);
+        Path ours = claude.resolve("tanager-statusline.sh");
+        write(ours, scriptOf390());
+
+        // when
+        UsageLink link = source.connect(query());
+
+        // then
+        assertThat(link).isEqualTo(new UsageLink(UBUNTU, UsageLinkState.CONNECTED, true));
+        assertThat(Files.readString(ours))
+                .isEqualTo(UsageLinks.withLines(scriptOf390(), UsageSetup.Shell.BASH, USAGE, CONTEXT)
+                        .orElseThrow());
+        assertThat(Files.readString(ours)).contains(UsageScripts.bashLine(USAGE));
+        assertThat(Files.readString(ours)).contains(UsageScripts.bashContextLine(CONTEXT));
+        assertThat(Files.readString(settings)).isEqualTo(settingsText);
+        assertThat(Files.getLastModifiedTime(settings).toInstant()).isEqualTo(BEFORE);
+
+        // given
+        Files.setLastModifiedTime(ours, FileTime.from(BEFORE));
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink again = source.connect(query());
+
+        // then
+        assertThat(again).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.CONNECTED));
+        assertThat(snapshot()).isEqualTo(before);
+        try (Stream<Path> files = Files.list(claude)) {
+            assertThat(files.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("settings.json", "tanager-statusline.sh");
+        }
+    }
+
+    @Test
+    @DisplayName("옛 연결을 고칠 때도 안전장치가 같다 — 고치는 사이 스크립트가 바뀌면 BUSY, 홈 밖 스크립트는 SCRIPT_OUTSIDE(#376)")
+    void upgradeKeepsSafety() throws IOException {
+        // given
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash '" + OUR_SCRIPT + "'\"}}");
+        Path ours = claude.resolve("tanager-statusline.sh");
+        write(ours, scriptOf390());
+        UsageLinkWriter racing = new UsageLinkWriter(target -> Files.writeString(target, "input=$(cat)\necho b"));
+
+        // when
+        UsageLink busy = racing.connect(query());
+
+        // then
+        assertThat(busy).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.BUSY));
+        assertThat(ours).hasContent("input=$(cat)\necho b");
+
+        // given — 다른 사용자도 쓰는 곳의 옛 스크립트
+        Path outside = Files.createDirectories(root.resolve("usr/local/bin")).resolve("status.sh");
+        write(outside, scriptOf390());
+        write(settings, "{\"statusLine\": {\"type\": \"command\", \"command\": \"bash /usr/local/bin/status.sh\"}}");
+        Map<String, String> before = snapshot();
+
+        // when
+        UsageLink outsideLink = source.connect(query());
+
+        // then
+        assertThat(outsideLink).isEqualTo(UsageLink.of(UBUNTU, UsageLinkState.SCRIPT_OUTSIDE));
+        assertThat(snapshot()).isEqualTo(before);
     }
 }

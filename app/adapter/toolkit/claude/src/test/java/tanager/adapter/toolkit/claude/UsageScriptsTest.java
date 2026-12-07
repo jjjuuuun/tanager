@@ -6,6 +6,9 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -68,7 +71,7 @@ class UsageScriptsTest {
         // given
         Path usage = dir.resolve("it's usage.json");
         Path script = dir.resolve("statusline.sh");
-        Files.writeString(script, UsageScripts.bashScript(slashed(usage)));
+        Files.writeString(script, UsageScripts.bashScript(slashed(usage), slashed(dir.resolve("context"))));
         List<String> command = List.of(bash(), slashed(script));
 
         // when
@@ -173,7 +176,7 @@ class UsageScriptsTest {
         // given
         Path usage = dir.resolve("it's usage.json");
         Path script = dir.resolve("statusline.ps1");
-        Files.writeString(script, UsageScripts.powerShellScript(slashed(usage)));
+        Files.writeString(script, UsageScripts.powerShellScript(slashed(usage), slashed(dir.resolve("context"))));
         // 자동 연결이 쓰는 실행 정책 — 이 컴퓨터에서 만든 파일이라 RemoteSigned 로 돈다(#390)
         List<String> command =
                 new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned"));
@@ -187,6 +190,249 @@ class UsageScriptsTest {
         assertThat(first).isEqualTo(new Run(0, "Opus"));
         assertThat(second).isEqualTo(new Run(0, "Opus"));
         assertSaved(usage);
+    }
+
+    // ---- 대화별 컨텍스트(#376) ----
+
+    /** 공식 문서의 입력에서 대화 · 컨텍스트만 바꾼 것. */
+    static String withContext(String session, String window) {
+        return "{\"cwd\":\"/current/working/directory\",\"session_id\":\"" + session + "\","
+                + "\"transcript_path\":\"/path/to/transcript.jsonl\",\"model\":{\"display_name\":\"Opus\"},"
+                + "\"context_window\":" + window + ","
+                + "\"rate_limits\":{\"five_hour\":{\"used_percentage\":23.5,\"resets_at\":1738425600}}}";
+    }
+
+    static final String WINDOW_45 = "{\"total_input_tokens\":90000,\"context_window_size\":200000,"
+            + "\"used_percentage\":45,\"remaining_percentage\":55,"
+            + "\"current_usage\":{\"input_tokens\":8500,\"output_tokens\":1200}}";
+
+    private void assertContext(Path file, String session, double percent) throws IOException {
+        JsonNode saved = JSON.readTree(Files.readString(file));
+        assertThat(saved.propertyNames()).containsExactlyInAnyOrder("session_id", "context_window");
+        assertThat(saved.at("/session_id").stringValue()).isEqualTo(session);
+        assertThat(saved.at("/context_window/used_percentage").doubleValue()).isEqualTo(percent);
+        // 경로 · 대화 이름 같은 나머지는 남기지 않는다
+        assertThat(Files.readString(file)).doesNotContain("transcript").doesNotContain("/current/working");
+    }
+
+    private String strictBash(Path usage, Path context, String flags) {
+        return "#!/usr/bin/env bash\nset " + flags + "\ninput=$(cat)\n"
+                + UsageScripts.bashLine(slashed(usage)) + "\n"
+                + UsageScripts.bashContextLine(slashed(context)) + "\necho mine\n";
+    }
+
+    @Test
+    @DisplayName("bash 스크립트: 대화마다 <폴더>/<세션 ID>.json 에 세션 ID 와 context_window 만 남긴다 — 두 대화가 섞이지 않는다(#376)")
+    void bashScriptKeepsContextPerSession() throws Exception {
+        // given
+        Path usage = dir.resolve("usage.json");
+        Path context = dir.resolve("it's context");
+        Path script = dir.resolve("statusline.sh");
+        Files.writeString(script, UsageScripts.bashScript(slashed(usage), slashed(context)));
+        List<String> command = List.of(bash(), slashed(script));
+
+        // when
+        Run first = run(command, withContext("s-1", WINDOW_45));
+        Run second = run(command, withContext("s_2", "{\"used_percentage\":80.5,\"current_usage\":null}"));
+        Run noSession = run(command, NO_LIMITS);
+
+        // then
+        assertThat(List.of(first, second, noSession)).containsOnly(new Run(0, "Opus"));
+        assertContext(context.resolve("s-1.json"), "s-1", 45);
+        assertContext(context.resolve("s_2.json"), "s_2", 80.5);
+        try (var files = Files.list(context)) {
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("s-1.json", "s_2.json");
+        }
+        // 사용률 줄은 그대로 돈다
+        assertThat(usage).exists();
+    }
+
+    @Test
+    @DisplayName("bash 컨텍스트 줄: set -Ceuo pipefail 에서 값이 없거나 쓰지 못해도 끝내지 않고, 있던 파일을 덮어쓴다(#376)")
+    void bashContextLineInStrictScript() throws Exception {
+        // given
+        Path usage = dir.resolve("usage.json");
+        Path context = dir.resolve("context");
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(usage, context, "-Ceuo pipefail"));
+        List<String> command = List.of(bash(), slashed(script));
+
+        // when · then
+        assertThat(run(command, NO_LIMITS)).isEqualTo(new Run(0, "mine"));
+        assertThat(context).doesNotExist();
+        assertThat(run(command, withContext("s1", "{\"used_percentage\":10}"))).isEqualTo(new Run(0, "mine"));
+        assertThat(run(command, withContext("s1", WINDOW_45))).isEqualTo(new Run(0, "mine"));
+        assertContext(context.resolve("s1.json"), "s1", 45);
+        try (var files = Files.list(context)) {
+            // 임시 파일(<ID>.json.tmp)은 옮겨져 남지 않는다
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactly("s1.json");
+        }
+
+        // given — 폴더를 만들 수 없는 곳
+        Path nowhere = dir.resolve("missing").resolve("context");
+        Files.writeString(script, strictBash(usage, nowhere, "-Ceuo pipefail"));
+
+        // when · then — 오류 글도 내지 않는다
+        assertThat(run(command, withContext("s1", WINDOW_45))).isEqualTo(new Run(0, "mine"));
+        assertThat(nowhere).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("bash 컨텍스트 줄: 세션 ID 가 파일 이름으로 안전하지 않거나 null 이면(../ · 공백 · - 로 시작) 아무것도 쓰지 않는다(#376)")
+    void bashContextLineRejectsUnsafeSession() throws Exception {
+        // given
+        Path context = dir.resolve("context");
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(dir.resolve("usage.json"), context, "-eu"));
+        List<String> command = List.of(bash(), slashed(script));
+
+        // when
+        for (String session : List.of("../evil", "a b", "-rf", "")) {
+            assertThat(run(command, withContext(session, WINDOW_45))).isEqualTo(new Run(0, "mine"));
+        }
+        // session_id 가 null 이면 다음 키 이름을 ID 로 쓰지 않는다
+        String noSession = withContext("x", WINDOW_45).replace("\"session_id\":\"x\"", "\"session_id\":null");
+        assertThat(run(command, noSession)).isEqualTo(new Run(0, "mine"));
+
+        // then
+        assertThat(context).doesNotExist();
+        assertThat(dir.resolve("evil.json")).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("bash 컨텍스트 줄: 새 대화의 파일을 처음 만들 때 7일 넘게 안 바뀐 파일을 지운다 — 파일 수가 계속 늘지 않는다(#376)")
+    void bashContextLineCleansOldFiles() throws Exception {
+        // given
+        Path context = Files.createDirectories(dir.resolve("context"));
+        Path old = context.resolve("old.json");
+        Path oldTemp = context.resolve("killed.json.tmp");
+        Path recent = context.resolve("recent.json");
+        for (Path file : List.of(old, oldTemp, recent)) {
+            Files.writeString(file, "{}");
+        }
+        FileTime longAgo = FileTime.from(Instant.now().minus(Duration.ofDays(10)));
+        Files.setLastModifiedTime(old, longAgo);
+        Files.setLastModifiedTime(oldTemp, longAgo);
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(dir.resolve("usage.json"), context, "-eu"));
+
+        // when
+        Run run = run(List.of(bash(), slashed(script)), withContext("new", WINDOW_45));
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        try (var files = Files.list(context)) {
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("recent.json", "new.json");
+        }
+    }
+
+    @Test
+    @DisplayName("sh(POSIX — dash 등)로 돌려도 두 줄이 깨지지 않는다 — bash 전용 문법을 쓰지 않는다(#376)")
+    void linesArePosix() throws Exception {
+        // given
+        Optional<Path> sh = List.of(Path.of("/bin/dash"), Path.of("/bin/sh")).stream()
+                .filter(Files::isExecutable)
+                .findFirst();
+        Assumptions.assumeTrue(sh.isPresent(), "sh 가 없다");
+        Path usage = dir.resolve("usage.json");
+        Path context = dir.resolve("context");
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(usage, context, "-Ceu"));
+
+        // when
+        Run run = run(List.of(sh.get().toString(), slashed(script)), withContext("s1", WINDOW_45));
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        assertContext(context.resolve("s1.json"), "s1", 45);
+        assertThat(usage).exists();
+    }
+
+    private static List<String> powerShell(Path script) {
+        return List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "RemoteSigned", "-File", slashed(script));
+    }
+
+    private static String strictPowerShell(Path context) {
+        return "Set-StrictMode -Version Latest\n$ErrorActionPreference = 'Stop'\n"
+                + "$input_json = $input | Out-String | ConvertFrom-Json\n"
+                + UsageScripts.powerShellContextLine(slashed(context))
+                + "\nWrite-Output mine\n";
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 5.1 컨텍스트 줄: StrictMode · Stop 에서 대화마다 파일을 남기고 덮어쓰며, 값이 없거나 쓰지 못해도 끝내지 않는다(#376)")
+    void powerShellContextLine() throws Exception {
+        // given
+        Path context = dir.resolve("it's context");
+        Path script = dir.resolve("mine.ps1");
+        Files.writeString(script, strictPowerShell(context));
+        List<String> command = powerShell(script);
+
+        // when · then
+        assertThat(run(command, NO_LIMITS)).isEqualTo(new Run(0, "mine"));
+        assertThat(context).doesNotExist();
+        assertThat(run(command, withContext("s1", "{\"used_percentage\":10}"))).isEqualTo(new Run(0, "mine"));
+        assertThat(run(command, withContext("s1", WINDOW_45))).isEqualTo(new Run(0, "mine"));
+        assertThat(run(command, withContext("../evil", WINDOW_45))).isEqualTo(new Run(0, "mine"));
+        assertContext(context.resolve("s1.json"), "s1", 45);
+        try (var files = Files.list(context)) {
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactly("s1.json");
+        }
+
+        // given — 폴더를 만들 수 없는 곳(파일 아래)
+        Path blocker = Files.writeString(dir.resolve("blocker"), "x");
+        Files.writeString(script, strictPowerShell(blocker.resolve("context")));
+
+        // when · then
+        assertThat(run(command, withContext("s1", WINDOW_45))).isEqualTo(new Run(0, "mine"));
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 5.1 컨텍스트 줄: 새 대화의 파일을 처음 만들 때 7일 넘게 안 바뀐 파일을 지운다(#376)")
+    void powerShellContextLineCleansOldFiles() throws Exception {
+        // given
+        Path context = Files.createDirectories(dir.resolve("context"));
+        Path old = Files.writeString(context.resolve("old.json"), "{}");
+        Path recent = Files.writeString(context.resolve("recent.json"), "{}");
+        Files.setLastModifiedTime(old, FileTime.from(Instant.now().minus(Duration.ofDays(10))));
+        Path script = dir.resolve("mine.ps1");
+        Files.writeString(script, strictPowerShell(context));
+
+        // when
+        Run run = run(powerShell(script), withContext("new", WINDOW_45));
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        assertThat(recent).exists();
+        try (var files = Files.list(context)) {
+            assertThat(files.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("recent.json", "new.json");
+        }
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 5.1 스크립트: 대화마다 컨텍스트 파일을 남긴다(#376)")
+    void powerShellScriptKeepsContextPerSession() throws Exception {
+        // given
+        Path usage = dir.resolve("usage.json");
+        Path context = dir.resolve("context");
+        Path script = dir.resolve("statusline.ps1");
+        Files.writeString(script, UsageScripts.powerShellScript(slashed(usage), slashed(context)));
+
+        // when
+        Run first = run(powerShell(script), withContext("s-1", WINDOW_45));
+        Run second = run(powerShell(script), withContext("s_2", "{\"used_percentage\":80.5,\"current_usage\":null}"));
+
+        // then
+        assertThat(List.of(first, second)).containsOnly(new Run(0, "Opus"));
+        assertContext(context.resolve("s-1.json"), "s-1", 45);
+        assertContext(context.resolve("s_2.json"), "s_2", 80.5);
+        assertThat(usage).exists();
     }
 
     @Test

@@ -96,10 +96,14 @@ public final class ClaudeUsageSource implements UsageSource {
         if (locations.userDir().isEmpty() || locations.usageFile().isEmpty()) {
             return List.of();
         }
+        if (locations.contextDir().isEmpty()) {
+            return List.of();
+        }
         List<UsageSetup> setups = setups(
                 query.env(),
                 locations.userDir().get().env(),
-                slashed(locations.usageFile().get().env()));
+                slashed(locations.usageFile().get().env()),
+                slashed(locations.contextDir().get().env()));
         UsageLinkState state = link(query).state();
         return setups.stream().map(setup -> setup.withLink(state)).toList();
     }
@@ -115,19 +119,20 @@ public final class ClaudeUsageSource implements UsageSource {
     }
 
     /** 자동 연결이 새로 만들 때 쓰는 방법 — 연결 방법 창의 첫째(Windows 는 PowerShell: Git Bash 가 있든 없든 돈다, 공식 문서). */
-    static UsageSetup recommended(ShellEnvironment env, WorkspacePath userDir, String usage) {
-        return setups(env, userDir, usage).getFirst();
+    static UsageSetup recommended(ShellEnvironment env, WorkspacePath userDir, String usage, String context) {
+        return setups(env, userDir, usage, context).getFirst();
     }
 
-    private static List<UsageSetup> setups(ShellEnvironment env, WorkspacePath userDir, String usage) {
-        UsageSetup bash = bash(env, userDir, usage);
+    private static List<UsageSetup> setups(ShellEnvironment env, WorkspacePath userDir, String usage, String context) {
+        UsageSetup bash = bash(env, userDir, usage, context);
         return switch (env.family()) {
-            case WINDOWS -> List.of(powerShell(env, userDir, usage), bash);
+            case WINDOWS -> List.of(powerShell(env, userDir, usage, context), bash);
             case LINUX, MACOS -> List.of(bash);
         };
     }
 
-    private static UsageSetup bash(ShellEnvironment env, WorkspacePath userDir, String usage) {
+    // 이미 쓰는 스크립트에 붙일 것은 사용률 · 컨텍스트 두 줄이다(#376)
+    private static UsageSetup bash(ShellEnvironment env, WorkspacePath userDir, String usage, String context) {
         String script = slashed(userDir) + "/tanager-statusline.sh";
         return new UsageSetup(
                 env,
@@ -135,12 +140,12 @@ public final class ClaudeUsageSource implements UsageSource {
                 slashed(userDir) + "/settings.json",
                 UsageScripts.settings(UsageScripts.bashCommand(script)),
                 script,
-                UsageScripts.bashScript(usage),
-                UsageScripts.bashLine(usage),
+                UsageScripts.bashScript(usage, context),
+                UsageScripts.bashLine(usage) + "\n" + UsageScripts.bashContextLine(context),
                 UsageLinkState.NOT_CONNECTED);
     }
 
-    private static UsageSetup powerShell(ShellEnvironment env, WorkspacePath userDir, String usage) {
+    private static UsageSetup powerShell(ShellEnvironment env, WorkspacePath userDir, String usage, String context) {
         String script = slashed(userDir) + "/tanager-statusline.ps1";
         return new UsageSetup(
                 env,
@@ -148,8 +153,8 @@ public final class ClaudeUsageSource implements UsageSource {
                 slashed(userDir) + "/settings.json",
                 UsageScripts.settings(UsageScripts.powerShellCommand(script)),
                 script,
-                UsageScripts.powerShellScript(usage),
-                UsageScripts.powerShellLine(usage),
+                UsageScripts.powerShellScript(usage, context),
+                UsageScripts.powerShellLine(usage) + "\n" + UsageScripts.powerShellContextLine(context),
                 UsageLinkState.NOT_CONNECTED);
     }
 

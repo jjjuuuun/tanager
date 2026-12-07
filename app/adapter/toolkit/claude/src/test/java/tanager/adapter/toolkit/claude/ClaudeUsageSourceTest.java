@@ -183,7 +183,7 @@ class ClaudeUsageSourceTest {
     }
 
     @Test
-    @DisplayName("연결 안내는 읽는 그 파일에 쓰는 조각이다 — 리눅스는 bash 하나, Windows 는 PowerShell 다음 bash")
+    @DisplayName("연결 안내는 읽는 그 파일에 쓰는 조각이다 — 리눅스는 bash 하나, Windows 는 PowerShell 다음 bash. 붙일 줄은 사용률 · 컨텍스트 두 줄")
     void setupWritesTheFileItReads() {
         // when
         List<UsageSetup> linux =
@@ -198,13 +198,19 @@ class ClaudeUsageSourceTest {
 
         // then
         assertThat(linux).extracting(UsageSetup::shell).containsExactly(UsageSetup.Shell.BASH);
-        assertThat(linux.getFirst().line()).contains("'/home/me/usage file.json'");
+        assertThat(linux.getFirst().line())
+                .contains("'/home/me/usage file.json'")
+                // 대화별 컨텍스트는 사용률 파일 옆 폴더에 남긴다(#376)
+                .contains("'/home/me/tanager-context'");
+        assertThat(linux.getFirst().line().lines()).hasSize(2);
         assertThat(linux.getFirst().script()).contains(linux.getFirst().line());
         assertThat(linux.getFirst().settingsFile()).isEqualTo("/home/me/.claude/settings.json");
         assertThat(win)
                 .extracting(UsageSetup::shell)
                 .containsExactly(UsageSetup.Shell.POWERSHELL, UsageSetup.Shell.BASH);
-        assertThat(win.getFirst().line()).contains("C:/Users/user/.claude/tanager-usage.json");
+        assertThat(win.getFirst().line())
+                .contains("C:/Users/user/.claude/tanager-usage.json")
+                .contains("'C:/Users/user/.claude/tanager-context'");
         assertThat(win.getFirst().settings())
                 .contains("-File 'C:/Users/user/.claude/tanager-statusline.ps1'")
                 .doesNotContain("C:\\\\Users");
