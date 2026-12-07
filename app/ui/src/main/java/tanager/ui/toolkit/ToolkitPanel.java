@@ -565,7 +565,7 @@ public final class ToolkitPanel {
 
     private JComponent itemRow(Row.Item line, boolean stale) {
         ToolkitItem item = line.item();
-        boolean muted = stale || item.shadowed();
+        boolean muted = stale || item.shadowed() || !item.origin().available();
         JPanel row = fixed(new JPanel(new BorderLayout(6, 0)), ITEM_HEIGHT);
         Themed.background(row, ColorToken.SELECT);
         row.setOpaque(line.expanded());

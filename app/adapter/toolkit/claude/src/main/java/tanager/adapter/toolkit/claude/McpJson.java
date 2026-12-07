@@ -68,6 +68,28 @@ final class McpJson {
         });
     }
 
+    /**
+     * 플러그인의 {@code .mcp.json}(#389). {@code mcpServers} 로 감싼 모양과 서버 맵 그대로인 모양이 둘 다 쓰인다(문서 plugins-reference
+     * "mcpServers", 공식 마켓플레이스에서 확인). 감싼 키가 있으면 그것만, 없으면 맨 위의 객체 값마다 서버 하나다.
+     *
+     * @throws IOException 읽기 실패(형식 오류가 아니다)
+     */
+    static Result<List<McpServer>, FormatError> plugin(InputStream in) throws IOException {
+        return StreamingJson.object(in, p -> {
+            Optional<List<McpServer>> wrapped = Optional.empty();
+            Map<String, McpServer> bare = new LinkedHashMap<>();
+            for (String name = p.nextName(); name != null; name = p.nextName()) {
+                p.nextToken();
+                if (name.equals(MCP_SERVERS)) {
+                    wrapped = Optional.of(servers(p));
+                } else if (enterObject(p)) {
+                    server(name, p).ifPresent(server -> bare.put(server.name(), server));
+                }
+            }
+            return wrapped.orElseGet(() -> List.copyOf(bare.values()));
+        });
+    }
+
     private static List<McpServer> servers(JsonParser p) {
         if (!enterObject(p)) {
             return List.of();

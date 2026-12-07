@@ -74,7 +74,9 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
             new AutoMemoryReader(),
             new RuleReader(),
             new McpReader(),
-            new SettingsReader());
+            new SettingsReader(),
+            // 계정 스킬(AccountSkillReader)도 읽는다 — 설정을 한 번만 합치게
+            new PluginReader());
 
     private final FileOpener opener;
 
