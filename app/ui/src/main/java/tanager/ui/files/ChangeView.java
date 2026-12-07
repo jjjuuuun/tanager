@@ -24,6 +24,8 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.TableColumn;
 import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.FileText;
+import tanager.domain.toolkit.FileText.Encoding;
+import tanager.domain.toolkit.FileText.Format;
 import tanager.domain.toolkit.FileText.LineEnding;
 import tanager.domain.toolkit.LineDiff;
 import tanager.ui.font.TerminalFonts;
@@ -136,11 +138,9 @@ public final class ChangeView {
         if (compared.gone()) {
             notes.add(Msg.ARTIFACTS_GONE.text());
         }
-        if (compared.before().ending() != compared.after().ending()
-                && compared.before().ending() != LineEnding.NONE
-                && compared.after().ending() != LineEnding.NONE) {
-            notes.add(Msg.CHANGES_LINE_ENDINGS.text(
-                    compared.before().ending().name(), compared.after().ending().name()));
+        // 줄 비교에 들지 않는 차이 — 없던 쪽 · 없는 쪽에는 모양이 없다
+        if (!compared.created() && !compared.gone()) {
+            notes.addAll(formatNotes(compared.before(), compared.after()));
         }
         summary.setText(String.join(" · ", notes));
         model.rows(diff.rows());
@@ -151,6 +151,41 @@ public final class ChangeView {
         message.setText("");
         cards.show(center, TABLE);
         firstChange().ifPresent(this::scrollTo);
+    }
+
+    /** 줄바꿈 종류 · 인코딩 · 마지막 줄바꿈이 바뀌었으면 그 알림. */
+    static List<String> formatNotes(Format before, Format after) {
+        List<String> notes = new ArrayList<>();
+        if (before.ending() != after.ending()
+                && before.ending() != LineEnding.NONE
+                && after.ending() != LineEnding.NONE) {
+            notes.add(Msg.CHANGES_LINE_ENDINGS.text(ending(before.ending()), ending(after.ending())));
+        }
+        if (before.encoding() != after.encoding()) {
+            notes.add(Msg.CHANGES_ENCODING.text(encoding(before.encoding()), encoding(after.encoding())));
+        }
+        if (before.finalNewline() != after.finalNewline()) {
+            notes.add((after.finalNewline() ? Msg.CHANGES_FINAL_NEWLINE_ADDED : Msg.CHANGES_FINAL_NEWLINE_REMOVED)
+                    .text());
+        }
+        return notes;
+    }
+
+    private static String ending(LineEnding ending) {
+        return switch (ending) {
+            case NONE, LF -> Msg.CHANGES_ENDING_LF.text();
+            case CRLF -> Msg.CHANGES_ENDING_CRLF.text();
+            case MIXED -> Msg.CHANGES_ENDING_MIXED.text();
+        };
+    }
+
+    private static String encoding(Encoding encoding) {
+        return switch (encoding) {
+            case UTF_8 -> Msg.CHANGES_ENCODING_UTF8.text();
+            case UTF_8_BOM -> Msg.CHANGES_ENCODING_UTF8_BOM.text();
+            case UTF_16LE -> Msg.CHANGES_ENCODING_UTF16LE.text();
+            case UTF_16BE -> Msg.CHANGES_ENCODING_UTF16BE.text();
+        };
     }
 
     // 첫 바뀐 줄 세 줄 위를 맨 위에 — scrollRectToVisible 은 아래로 갈 때 사각형을 아래 끝에 맞춘다

@@ -114,6 +114,29 @@ class ChangeViewTest {
     }
 
     @Test
+    @DisplayName("줄 비교에 들지 않는 차이도 머리에 알린다 — 섞인 줄바꿈 · BOM · 마지막 줄바꿈. 새로 만든 파일에는 없다")
+    void formatNotes() {
+        // given
+        ChangeView mixed = new ChangeView("a");
+        ChangeView bom = new ChangeView("b");
+        ChangeView newline = new ChangeView("c");
+        ChangeView created = new ChangeView("d");
+
+        // when
+        mixed.show(between("a\r\nb\r\n", "a\r\nb\n"));
+        bom.show(between("\uFEFFa\n", "a\n"));
+        newline.show(between("a\nb\n", "a\nb"));
+        created.show(FileChange.between(Optional.empty(), Optional.of("\uFEFFx".getBytes(StandardCharsets.UTF_8))));
+
+        // then
+        assertThat(mixed.summary()).contains("줄바꿈 CRLF → 섞임");
+        assertThat(bom.summary()).contains("인코딩 UTF-8 (BOM) → UTF-8");
+        assertThat(bom.message()).isEqualTo("바뀐 줄 없음");
+        assertThat(newline.summary()).contains("마지막 줄바꿈 없어짐");
+        assertThat(created.summary()).doesNotContain("인코딩").doesNotContain("마지막 줄바꿈");
+    }
+
+    @Test
     @DisplayName("파일 글자가 <html> 로 시작해도 글자 그대로 그린다 — 탭은 칸으로 펼친다")
     void plainText() {
         // given
