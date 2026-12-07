@@ -16,6 +16,8 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.out.ProviderQuery;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ChangeSummary;
 import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.FileChange;
@@ -35,7 +37,7 @@ import tanager.domain.toolkit.TouchedFile;
  * </ul>
  *
  * <p>읽기만 한다. 한쪽에서 {@link FileText#MAX_BYTES} + 1 바이트까지만 읽는다. 요약은 (스냅샷 · 지금 파일의 크기 · 시각)으로 캐시한다 — {@code
- * \\wsl.localhost} 를 거치면 읽기가 비싸다. 내용은 결과로만 넘기고 남기지 않는다.
+ * \\wsl.localhost} 를 거치면 읽기가 비싸다. 읽다 실패한 요약은 캐시하지 않는다. 내용은 결과로만 넘기고 남기지 않는다.
  */
 final class ClaudeFileChanges {
     /** 들고 있을 요약 수(LRU). */
@@ -45,7 +47,7 @@ final class ClaudeFileChanges {
     private static final String FIRST = "@v1";
     private static final int HASH_CHARS = 16;
 
-    private record Key(String conversation, String path) {}
+    private record Key(ConversationId conversation, WorkspacePath path) {}
 
     private record Stamp(long size, FileTime modified) {}
 
@@ -70,6 +72,9 @@ final class ClaudeFileChanges {
         try {
             Optional<Sides> sides = sides(query, file);
             return sides.isEmpty() ? new FileChange.NoSnapshot() : compare(sides.get());
+        } catch (IOException e) {
+            // 읽다 실패한 쪽을 "없다"로 보면 전부 지운 것처럼 보인다
+            return new FileChange.NoSnapshot();
         } catch (RuntimeException e) {
             // 경로로 만들 수 없는 이름 등 — 파일 하나 때문에 대화의 다른 요약을 버리지 않는다(SPI: 예외 없음)
             return new FileChange.NoSnapshot();
@@ -79,17 +84,20 @@ final class ClaudeFileChanges {
     ChangeSummary summary(ProviderQuery query, ChangedFile file) {
         try {
             return counted(query, file);
+        } catch (IOException e) {
+            // 기억하지 않는다 — 다음 조회에서 다시 읽는다(잠깐 잠긴 파일 · 끊긴 \\wsl.localhost)
+            return new FileChange.NoSnapshot().summary();
         } catch (RuntimeException e) {
             return new FileChange.NoSnapshot().summary();
         }
     }
 
-    private ChangeSummary counted(ProviderQuery query, ChangedFile file) {
+    private ChangeSummary counted(ProviderQuery query, ChangedFile file) throws IOException {
         Optional<Sides> sides = sides(query, file);
         if (sides.isEmpty()) {
             return new FileChange.NoSnapshot().summary();
         }
-        Key key = new Key(file.conversation().value(), file.file().file().path());
+        Key key = new Key(file.conversation(), file.file().file());
         Optional<Stamp> backup = sides.get().backup().flatMap(ClaudeFileChanges::stamp);
         Optional<Stamp> now = sides.get().now().flatMap(ClaudeFileChanges::stamp);
         Optional<Entry> known = known(key);
@@ -135,18 +143,13 @@ final class ClaudeFileChanges {
         return List.of(path);
     }
 
-    private FileChange compare(Sides sides) {
-        try {
-            Optional<byte[]> before =
-                    sides.backup().isPresent() ? Optional.of(read(sides.backup().get())) : Optional.empty();
-            Optional<byte[]> after = sides.now().filter(Files::isRegularFile).isPresent()
-                    ? Optional.of(read(sides.now().get()))
-                    : Optional.empty();
-            return FileChange.between(before, after);
-        } catch (IOException e) {
-            // 읽다 실패한 쪽을 "없다"로 보면 전부 지운 것처럼 보인다
-            return new FileChange.NoSnapshot();
-        }
+    private FileChange compare(Sides sides) throws IOException {
+        Optional<byte[]> before =
+                sides.backup().isPresent() ? Optional.of(read(sides.backup().get())) : Optional.empty();
+        Optional<byte[]> after = sides.now().filter(Files::isRegularFile).isPresent()
+                ? Optional.of(read(sides.now().get()))
+                : Optional.empty();
+        return FileChange.between(before, after);
     }
 
     private byte[] read(Path file) throws IOException {

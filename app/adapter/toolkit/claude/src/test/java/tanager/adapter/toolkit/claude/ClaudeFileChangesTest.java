@@ -43,7 +43,11 @@ class ClaudeFileChangesTest {
     Path root;
 
     private final List<Path> opened = new ArrayList<>();
+    private boolean failing;
     private final ClaudeArtifactSource source = new ClaudeArtifactSource(file -> {
+        if (failing) {
+            throw new IOException("synthetic");
+        }
         opened.add(file);
         return Files.newInputStream(file);
     });
@@ -230,5 +234,23 @@ class ClaudeFileChangesTest {
         try (var listing = Files.list(history)) {
             assertThat(listing.toList()).hasSize(1);
         }
+    }
+
+    @Test
+    @DisplayName("읽다 실패한 요약은 기억하지 않는다 — 다음에 다시 읽는다")
+    void ioFailureIsNotCached() throws IOException {
+        // given
+        backup(FILE, 1, "a\n");
+        now("a\nb\n");
+        failing = true;
+
+        // when
+        ChangeSummary failed = source.summary(query(), changed(TouchedFile.Change.EDITED));
+        failing = false;
+        ChangeSummary again = source.summary(query(), changed(TouchedFile.Change.EDITED));
+
+        // then
+        assertThat(failed).isEqualTo(ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT));
+        assertThat(again).isEqualTo(ChangeSummary.counted(1, 0));
     }
 }
