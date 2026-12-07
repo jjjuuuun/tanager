@@ -207,6 +207,22 @@ class SidebarRunningTasksTest {
     }
 
     @Test
+    @DisplayName("창에 붙지 않은 사이드바는 일이 있어도 경과 시간 타이머를 돌리지 않는다 — 떼어 낸 패널이 타이머로 남지 않게")
+    void noTickWhileDetached() {
+        // given
+        SidebarPanel panel = panel();
+
+        // when
+        boolean ticking = onEdt(() -> {
+            panel.runningTasks(Map.of(REF1, List.of(REVIEW)));
+            return panel.ticking();
+        });
+
+        // then
+        assertThat(ticking).isFalse();
+    }
+
+    @Test
     @DisplayName("일이 끝나 빠진 표가 오면 그 줄이 사라진다")
     void finishedTaskDisappears() {
         // given

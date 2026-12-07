@@ -5,6 +5,7 @@ import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.time.Duration;
@@ -199,6 +200,12 @@ public final class SidebarPanel {
         bindMenu();
         bindOpen();
         bindDrag();
+        // 창에 붙거나 떨어질 때 경과 시간 타이머를 맞춘다(#378)
+        tree.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0) {
+                tick();
+            }
+        });
         tree.addTreeSelectionListener(e -> {
             if (!restoring) {
                 selectedItem().flatMap(SidebarPanel::scopeOf).ifPresent(onSelect);
@@ -359,16 +366,30 @@ public final class SidebarPanel {
         Map<ConversationRef, List<RunningTask>> copy = new HashMap<>();
         next.forEach((ref, list) -> copy.put(ref, List.copyOf(list)));
         tasks = Map.copyOf(copy);
-        if (tasks.isEmpty()) {
+        tick();
+        requestRefresh();
+    }
+
+    // 일이 있고 화면에 붙어 있을 때만 1초 타이머를 돌린다 — 떼어 낸 패널이 타이머로 남지 않게
+    private void tick() {
+        if (tasks.isEmpty() || !tree.isDisplayable()) {
             taskTick.stop();
         } else if (!taskTick.isRunning()) {
             taskTick.start();
         }
-        requestRefresh();
+    }
+
+    /** 경과 시간을 다시 그리는 1초 타이머가 도는가(테스트용). */
+    boolean ticking() {
+        return taskTick.isRunning();
     }
 
     // 보이는 일 줄만 다시 그린다 — 줄 모양은 그대로고 경과 시간 글자만 바뀐다
     private void repaintTasks() {
+        if (!tree.isDisplayable()) {
+            taskTick.stop();
+            return;
+        }
         for (int row = 0; row < tree.getRowCount(); row++) {
             Object node = ((DefaultMutableTreeNode) tree.getPathForRow(row).getLastPathComponent()).getUserObject();
             if (node instanceof SidebarItem item && item.kind() == SidebarItem.Kind.TASK) {
