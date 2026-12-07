@@ -28,6 +28,7 @@ import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TerminalSettings;
 import tanager.ui.theme.ColorToken;
@@ -181,7 +182,7 @@ class AwaitingBadgeTest {
         public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
-        public void notify(List<String> messages) {}
+        public void notify(List<Notice> messages) {}
 
         @Override
         public void removed() {}
