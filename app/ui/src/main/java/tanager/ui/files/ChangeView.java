@@ -131,7 +131,7 @@ public final class ChangeView {
     private void compared(FileChange.Compared compared) {
         LineDiff diff = compared.diff();
         List<String> notes = new ArrayList<>();
-        notes.add(Msg.ARTIFACTS_LINES.text(diff.added(), diff.removed()));
+        notes.add(ArtifactNodes.summary(compared.summary()));
         notes.add((compared.created() ? Msg.CHANGES_CREATED : Msg.CHANGES_SINCE_FIRST_EDIT).text());
         if (compared.gone()) {
             notes.add(Msg.ARTIFACTS_GONE.text());

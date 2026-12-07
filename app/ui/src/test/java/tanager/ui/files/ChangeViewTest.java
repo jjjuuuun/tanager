@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Color;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Optional;
 import javax.swing.LookAndFeel;
 import javax.swing.UIManager;
@@ -13,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.toolkit.FileChange;
+import tanager.domain.toolkit.FileText.LineEnding;
 import tanager.domain.toolkit.LineDiff;
 import tanager.ui.i18n.Msg;
 import tanager.ui.theme.ChangeTint;
@@ -160,5 +162,19 @@ class ChangeViewTest {
         assertThat(view.foreground(0, 0)).isEqualTo(ThemeColors.get(ColorToken.MUTED));
         assertThat(view.foreground(1, 0)).isEqualTo(ThemeColors.get(ColorToken.TEXT));
         assertThat(view.foreground(1, 2)).isEqualTo(ThemeColors.get(ColorToken.TEXT));
+    }
+
+    @Test
+    @DisplayName("근사 비교면 수 앞에 ≈ 를 붙인다")
+    void approximateSummary() {
+        // given
+        ChangeView view = new ChangeView("a.txt");
+        LineDiff diff = new LineDiff(List.of(new LineDiff.Line.Removed(1, "a"), new LineDiff.Line.Added(1, "b")), true);
+
+        // when
+        view.show(new FileChange.Compared(diff, false, false, LineEnding.LF, LineEnding.LF));
+
+        // then
+        assertThat(view.summary()).startsWith("≈+1 −1 · ");
     }
 }

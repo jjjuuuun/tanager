@@ -21,6 +21,7 @@ import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.TouchedFile;
+import tanager.ui.i18n.Msg;
 
 /** 산출물 보고 → 화면 줄(FR-TK-12, #330). 글자는 테스트 JVM 의 한국어다. */
 class ArtifactNodesTest {
@@ -168,9 +169,12 @@ class ArtifactNodesTest {
 
         // then
         FileNode conversation = groups.getFirst().children().getFirst();
-        assertThat(conversation.detail()).isEqualTo("+12 −5 · 오늘 03:00");
+        assertThat(conversation.detail()).isEqualTo("+12 −5 · 2개 못 셈 · 오늘 03:00");
+        assertThat(conversation.tooltip()).contains(Msg.ARTIFACTS_LINES_BASIS.text());
         FileNode a = file(conversation, "a.txt");
         assertThat(a.detail()).isEqualTo("+12 −1");
+        assertThat(a.tooltip()).isEqualTo(A.file().path() + " · " + Msg.ARTIFACTS_LINES_BASIS.text());
+        assertThat(file(conversation, "b.bin").tooltip()).isEqualTo(B.file().path());
         assertThat(a.target().orElseThrow().change()).contains(new ChangedFile(CLAUDE, ID, A));
         assertThat(file(conversation, "b.bin").detail()).isEqualTo("이진 파일");
         assertThat(file(conversation, "b.bin").target().orElseThrow().change()).isPresent();
@@ -192,6 +196,22 @@ class ArtifactNodesTest {
         assertThat(a.detail()).isEqualTo("비교할 이전 내용 없음");
         assertThat(a.target().orElseThrow().change()).isEmpty();
         assertThat(conversation.detail()).isEqualTo("오늘 03:00");
+        assertThat(conversation.tooltip()).doesNotContain(Msg.ARTIFACTS_LINES_BASIS.text());
+    }
+
+    @Test
+    @DisplayName("계산 예산을 넘어 근사로 센 수는 ≈ 를 붙인다 — 대화 합계도(#374)")
+    void approximate() {
+        // when
+        List<FileNode> groups = nodes(
+                new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A, C), 0)),
+                new ArtifactPart.Changes(
+                        ID, Map.of(A.file(), ChangeSummary.approximate(3, 3), C.file(), ChangeSummary.counted(1, 0))));
+
+        // then
+        FileNode conversation = groups.getFirst().children().getFirst();
+        assertThat(file(conversation, "a.txt").detail()).isEqualTo("≈+3 −3");
+        assertThat(conversation.detail()).isEqualTo("≈+4 −3 · 오늘 03:00");
     }
 
     @Test

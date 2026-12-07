@@ -108,7 +108,9 @@ final class ArtifactNodes {
         List<FileNode> edited = new ArrayList<>();
         int added = 0;
         int removed = 0;
+        int uncounted = 0;
         boolean counted = false;
+        boolean approximate = false;
         for (TouchedFile file : conversation.files()) {
             Optional<ChangeSummary> summary = Optional.ofNullable(changes.get(file.file()));
             FileNode node = file(folder, conversation, file, summary);
@@ -118,8 +120,11 @@ final class ArtifactNodes {
             }
             if (summary.isPresent() && summary.get().kind() == ChangeSummary.Kind.COUNTED) {
                 counted = true;
+                approximate |= summary.get().approximate();
                 added += summary.get().added();
                 removed += summary.get().removed();
+            } else {
+                uncounted++;
             }
         }
         String when = ToolkitDates.format(conversation.lastActive(), now, zone);
@@ -137,13 +142,24 @@ final class ArtifactNodes {
                     FileNode.group("omitted", Msg.ARTIFACTS_OMITTED.text(conversation.omitted()), "", "", List.of()));
         }
         String about = Msg.ARTIFACTS_CONVERSATION_TIP.text(conversation.id().value());
+        String tip = titles.of(folder.env(), conversation.id())
+                .map(title -> title + " · " + about)
+                .orElse(about);
+        List<String> detail = new ArrayList<>();
+        if (counted) {
+            // 합계에 들지 않은 파일(이진 · 큰 파일 · 이전 내용 없음 · 세는 상한을 넘음)이 있으면 그 수를 같이 보인다
+            detail.add(lines(added, removed, approximate));
+            if (uncounted > 0) {
+                detail.add(Msg.ARTIFACTS_NOT_COUNTED.text(uncounted));
+            }
+            tip = tip + " · " + Msg.ARTIFACTS_LINES_BASIS.text();
+        }
+        detail.add(when);
         return FileNode.group(
                 conversation.id().value(),
                 label(folder.env(), conversation.id(), titles),
-                counted ? Msg.ARTIFACTS_LINES.text(added, removed) + " · " + when : when,
-                titles.of(folder.env(), conversation.id())
-                        .map(title -> title + " · " + about)
-                        .orElse(about),
+                String.join(" · ", detail),
+                tip,
                 children);
     }
 
@@ -167,11 +183,14 @@ final class ArtifactNodes {
                 summary.filter(s -> s.kind() == ChangeSummary.Kind.NO_SNAPSHOT).isPresent()
                         ? Optional.empty()
                         : Optional.of(new ChangedFile(conversation.provider(), conversation.id(), file));
+        // 수가 무엇과 무엇의 비교인지 — 대화 뒤 다른 고침도 들어간다
+        boolean counted =
+                summary.filter(s -> s.kind() == ChangeSummary.Kind.COUNTED).isPresent();
         return new FileNode(
                 path,
                 fileLabel(folder, file.file()),
                 String.join(" · ", detail),
-                path,
+                counted ? path + " · " + Msg.ARTIFACTS_LINES_BASIS.text() : path,
                 !file.exists(),
                 Optional.of(new FileNode.Target(file.file(), FileNode.Opens.FILE, file.exists(), change)),
                 List.of());
@@ -180,11 +199,16 @@ final class ArtifactNodes {
     /** 파일 옆의 바뀐 줄 요약: {@code +N −M} 또는 숫자 대신 이유. */
     static String summary(ChangeSummary summary) {
         return switch (summary.kind()) {
-            case COUNTED -> Msg.ARTIFACTS_LINES.text(summary.added(), summary.removed());
+            case COUNTED -> lines(summary.added(), summary.removed(), summary.approximate());
             case NO_SNAPSHOT -> Msg.ARTIFACTS_NO_SNAPSHOT.text();
             case BINARY -> Msg.ARTIFACTS_BINARY.text();
             case TOO_LARGE -> Msg.ARTIFACTS_TOO_LARGE.text();
         };
+    }
+
+    // 근사(계산 예산을 넘음)면 ≈ 를 붙인다
+    private static String lines(int added, int removed, boolean approximate) {
+        return (approximate ? Msg.ARTIFACTS_LINES_APPROX : Msg.ARTIFACTS_LINES).text(added, removed);
     }
 
     /** "이름 · 담긴 폴더" — 좁은 사이드바에서 뒤가 잘려도 이름은 남는다. 고른 폴더 안이면 그 아래 경로, 바로 아래면 이름만. */
