@@ -42,6 +42,10 @@ import tanager.ui.theme.Themed;
 public final class ChangeView {
     private static final int PAD = 10;
     private static final String TAB = "    ";
+    /** 칸 · 툴팁에 보일 한 줄의 최대 글자 수. */
+    static final int MAX_CHARS = 2000;
+
+    private static final String ELLIPSIS = "\u2026";
     private static final String TABLE = "table";
     private static final String MESSAGE = "message";
     private static final int NUMBER_COLUMN = 56;
@@ -241,6 +245,11 @@ public final class ChangeView {
                 .getForeground();
     }
 
+    String tooltip(int row, int column) {
+        renderer.getTableCellRendererComponent(table, model.getValueAt(row, column), false, false, row, column);
+        return renderer.getToolTipText();
+    }
+
     boolean tooltipRendersHtml() {
         return !Boolean.TRUE.equals(table.createToolTip().getClientProperty("html.disable"));
     }
@@ -290,6 +299,11 @@ public final class ChangeView {
         }
     }
 
+    /** 칸 · 툴팁에 보일 줄 — {@link #MAX_CHARS} 자를 넘으면 자르고 … 를 붙인다(긴 한 줄의 폭 재기 · 툴팁이 무거워지지 않게). */
+    static String clip(String line) {
+        return line.length() <= MAX_CHARS ? line : line.substring(0, MAX_CHARS) + ELLIPSIS;
+    }
+
     /** 바뀐 쪽을 강조하고 탭을 칸으로 펼친다. */
     private final class Renderer extends DefaultTableCellRenderer {
         Renderer() {
@@ -300,7 +314,7 @@ public final class ChangeView {
         public Component getTableCellRendererComponent(
                 JTable owner, Object value, boolean selected, boolean focused, int row, int column) {
             super.getTableCellRendererComponent(owner, value, selected, false, row, column);
-            String text = String.valueOf(value).replace("\t", TAB);
+            String text = clip(String.valueOf(value)).replace("\t", TAB);
             setText(text);
             boolean number = column % 2 == 0;
             // 칸보다 긴 줄은 … 로 잘린다 — 툴팁으로 전체를 본다

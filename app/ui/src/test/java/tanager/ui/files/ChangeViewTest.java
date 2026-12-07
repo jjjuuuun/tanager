@@ -200,4 +200,21 @@ class ChangeViewTest {
         // then
         assertThat(view.summary()).startsWith("≈+1 −1 · ");
     }
+
+    @Test
+    @DisplayName("아주 긴 줄은 칸 · 툴팁에서 2,000자로 잘리고 … 가 붙는다")
+    void longLinesAreClipped() {
+        // given
+        ChangeView view = new ChangeView("a.min.js");
+        String longLine = "x".repeat(5000);
+
+        // when
+        view.show(between("a\n", longLine + "\n"));
+
+        // then
+        String expected = "x".repeat(ChangeView.MAX_CHARS) + "\u2026";
+        assertThat(view.cell(0, 3)).isEqualTo(expected);
+        assertThat(view.tooltip(0, 3)).isEqualTo(expected);
+        assertThat(view.cell(0, 1)).isEqualTo("a");
+    }
 }
