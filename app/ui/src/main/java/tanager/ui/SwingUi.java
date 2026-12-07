@@ -37,6 +37,7 @@ import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
+import tanager.application.port.in.WatchContextUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
@@ -100,6 +101,7 @@ public final class SwingUi {
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
      * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
+     * @param contexts 창 머리줄의 Claude Code 컨텍스트 사용률(#376). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
      * @param toolData Claude 데이터 화면의 조회(FR-TK-13, #330). 화면이 보이는 동안에만 묻는다
      * @param filePaste 탐색기에서 복사하거나 끌어 놓은 파일을 창의 셸 형식 경로로(FR-SES-05, #384)
@@ -131,6 +133,7 @@ public final class SwingUi {
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
             WatchUsageUseCase usage,
+            WatchContextUseCase contexts,
             QueryArtifactsUseCase artifacts,
             QueryToolDataUseCase toolData,
             PasteFilesUseCase filePaste,
@@ -245,6 +248,7 @@ public final class SwingUi {
                     resume,
                     toolkit,
                     usage,
+                    contexts,
                     artifacts,
                     toolData,
                     filePaste,

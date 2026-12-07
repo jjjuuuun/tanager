@@ -1,5 +1,7 @@
 package tanager.adapter.toolkit.claude;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -18,7 +20,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code settings.json} — 엄격한 JSON(도구함의 {@link SettingsJson} 과 같다). 맨 위 객체에 {@code statusLine} 이 없을 때만 그 객체 끝에
  *       키 하나를 더한다. 다른 글자(키 · 순서 · 들여쓰기 · 줄바꿈 · 끝 줄바꿈)는 그대로다. 들여쓰기 · 줄바꿈은 그 파일의 버릇을 따른다.
  *   <li>상태줄 스크립트 — 표준 입력을 변수에 읽는 줄(bash {@code input=$(cat)}, PowerShell {@code $input_json = $input | Out-String |
- *       ConvertFrom-Json} — 공식 문서 statusline 의 예) 바로 다음에 그 변수로 한 줄을 넣는다. 그런 줄이 없으면 고치지 않는다.
+ *       ConvertFrom-Json} — 공식 문서 statusline 의 예) 바로 다음에 그 변수로 빠진 줄(사용률 · 대화별 컨텍스트, #376)을 넣는다. 그런 줄이 없으면 고치지
+ *       않는다.
  * </ul>
  */
 final class UsageLinks {
@@ -154,15 +157,35 @@ final class UsageLinks {
 
     // ---- 스크립트 ----
 
-    /** 그 사용률 파일로 남기는 한 줄이 이미 있는가 — 경로 원문 또는 그 셸의 따옴표 모양으로 찾는다. */
+    /** 그 사용률 파일로 남기는 줄이 이미 있는가 — 경로 원문 또는 그 셸의 따옴표 모양으로 찾는다. */
     static boolean hasLine(String script, String usageFile) {
-        return script.contains(usageFile)
-                || script.contains(UsageScripts.bashQuote(usageFile))
-                || script.contains(UsageScripts.powerShellQuote(usageFile));
+        return mentions(script, usageFile);
     }
 
-    /** 입력을 읽는 첫 줄 바로 다음에 사용률 한 줄을 넣은 글. 그런 줄이 없으면 empty. 줄바꿈은 그 파일의 것을 쓴다. */
-    static Optional<String> withLine(String script, Shell shell, String usageFile) {
+    /** 그 폴더에 대화별 컨텍스트를 남기는 줄이 이미 있는가(#376) — {@link #hasLine} 과 같은 방식. */
+    static boolean hasContextLine(String script, String contextDir) {
+        return mentions(script, contextDir);
+    }
+
+    /**
+     * 연결됨 — 사용률 · 컨텍스트 두 줄이 다 있다(#376). #390 의 옛 연결(사용률 줄만)은 아니다: 빠진 줄을 {@link #withLines} 로 더한다. 사용자가 고친
+     * 줄도 그 경로가 있으면 있는 것으로 보고 건드리지 않는다.
+     */
+    static boolean connected(String script, String usageFile, String contextDir) {
+        return hasLine(script, usageFile) && hasContextLine(script, contextDir);
+    }
+
+    private static boolean mentions(String script, String path) {
+        return script.contains(path)
+                || script.contains(UsageScripts.bashQuote(path))
+                || script.contains(UsageScripts.powerShellQuote(path));
+    }
+
+    /**
+     * 입력을 읽는 첫 줄 바로 다음에 <b>빠진</b> 줄(사용률 · 컨텍스트 순)을 넣은 글. 있던 줄 · 다른 글자는 그대로다 — 옛 연결(#390)은 컨텍스트 줄만
+     * 더해진다(#376). 입력 줄이 없으면 empty. 빠진 줄이 없으면 그대로. 줄바꿈은 그 파일의 것을 쓴다.
+     */
+    static Optional<String> withLines(String script, Shell shell, String usageFile, String contextDir) {
         String newline = script.contains("\r\n") ? "\r\n" : "\n";
         int start = 0;
         while (start <= script.length()) {
@@ -174,10 +197,25 @@ final class UsageLinks {
             }
             Optional<String> variable = inputVariable(line, shell);
             if (variable.isPresent()) {
-                String added = switch (shell) {
-                    case BASH -> UsageScripts.bashLine(usageFile, variable.get());
-                    case POWERSHELL -> UsageScripts.powerShellLine(usageFile, variable.get());
-                };
+                List<String> missing = new ArrayList<>();
+                if (!hasLine(script, usageFile)) {
+                    missing.add(
+                            switch (shell) {
+                                case BASH -> UsageScripts.bashLine(usageFile, variable.get());
+                                case POWERSHELL -> UsageScripts.powerShellLine(usageFile, variable.get());
+                            });
+                }
+                if (!hasContextLine(script, contextDir)) {
+                    missing.add(
+                            switch (shell) {
+                                case BASH -> UsageScripts.bashContextLine(contextDir, variable.get());
+                                case POWERSHELL -> UsageScripts.powerShellContextLine(contextDir, variable.get());
+                            });
+                }
+                if (missing.isEmpty()) {
+                    return Optional.of(script);
+                }
+                String added = String.join(newline, missing);
                 return Optional.of(
                         end < 0
                                 ? script + newline + added

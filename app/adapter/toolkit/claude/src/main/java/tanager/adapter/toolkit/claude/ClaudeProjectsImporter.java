@@ -29,6 +29,7 @@ import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellLine;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 
 /**
  * Claude Code 의 대화 기록({@code ~/.claude/projects/<인코딩된 경로>/<세션ID>.jsonl})을 읽는다(FR-TK-09, ADR-0020). 기록 폴더는 도구함과
@@ -150,6 +151,17 @@ public final class ClaudeProjectsImporter implements ConversationSource {
                 .userDir()
                 .map(dir -> new SessionFiles(opener).read(dir.host().resolve("sessions")))
                 .orElse(List.of());
+    }
+
+    /**
+     * 상태줄 스크립트가 그 대화를 위해 남긴 {@code <사용률 파일 옆>/tanager-context/<id>.json} 하나만 읽는다(#376) — {@link ContextFiles}. 위치를
+     * 모르거나 값이 없으면 empty.
+     */
+    @Override
+    public Optional<ContextUsage> context(ConversationQuery query, ConversationId id) {
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(id, "id");
+        return locationsOf(query).contextDir().flatMap(dir -> new ContextFiles(opener).read(dir.host(), id));
     }
 
     private static ClaudeLocations locationsOf(ConversationQuery query) {

@@ -40,8 +40,9 @@ import tanager.domain.history.WorkspacePath;
  * <ul>
  *   <li>{@code statusLine} 이 없으면 사용률을 남기는 새 스크립트({@code tanager-statusline.*})를 만들고 {@code statusLine} 키 하나를 더한다.
  *       {@code settings.json} 이 없으면 그 키만 든 파일을 만든다.
- *   <li>{@code statusLine} 이 스크립트 파일 하나를 부르면 그 스크립트의 입력 줄 다음에 한 줄을 넣는다. {@code settings.json} 은 고치지 않는다.
- *   <li>이미 한 줄이 있으면(연결됨) 아무것도 쓰지 않는다. 인라인 명령 · 없는 스크립트 · 모르는 언어는 안내만(쓰지 않음).
+ *   <li>{@code statusLine} 이 스크립트 파일 하나를 부르면 그 스크립트의 입력 줄 다음에 빠진 줄(사용률 · 대화별 컨텍스트, #376)을 넣는다. {@code
+ *       settings.json} 은 고치지 않는다. #390 의 옛 연결(사용률 줄만)이면 컨텍스트 줄만 더한다 — 있던 줄은 건드리지 않는다.
+ *   <li>두 줄이 다 있으면(연결됨) 아무것도 쓰지 않는다. 인라인 명령 · 없는 스크립트 · 모르는 언어는 안내만(쓰지 않음).
  * </ul>
  *
  * <p>안전장치: 사용자 폴더가 없으면 만들지 않는다. 깨진 JSON · 링크(보통 파일이 아님) · 홈과 사용자 폴더 밖의 스크립트는 쓰지 않는다. 고치기 직전에 다시
@@ -136,10 +137,12 @@ final class UsageLinkWriter {
             return Optional.empty();
         }
         String usage = slashed(locations.usageFile().get().env());
+        Optional<Location> contextDir = locations.contextDir();
         Optional<Location> settings = userDir.child(SETTINGS);
-        if (settings.isEmpty()) {
+        if (settings.isEmpty() || contextDir.isEmpty()) {
             return Optional.of(new Plan.Guide(UsageLinkState.FAILED));
         }
+        String context = slashed(contextDir.get().env());
         Optional<Text> settingsText = read(settings.get().host());
         if (settingsText.isPresent() && settingsText.get().link()) {
             return Optional.of(new Plan.Guide(UsageLinkState.LINKED_FILE));
@@ -155,18 +158,19 @@ final class UsageLinkWriter {
         }
         return Optional.of(
                 switch (statusLine.get()) {
-                    case UsageLinks.StatusLine.Missing _ -> fresh(query, userDir, settings.get(), settingsText, usage);
+                    case UsageLinks.StatusLine.Missing _ ->
+                        fresh(query, userDir, settings.get(), settingsText, new Lines(usage, context));
                     case UsageLinks.StatusLine.Other _ -> new Plan.Guide(UsageLinkState.INLINE_COMMAND);
                     case UsageLinks.StatusLine.Command(String command) ->
-                        existing(query, userDir.env(), command, usage);
+                        existing(query, userDir.env(), command, new Lines(usage, context));
                 });
     }
 
     // statusLine 이 없다 — 새 스크립트(이미 있으면 그것)와 statusLine 키
     private Plan fresh(
-            ProviderQuery query, Location userDir, Location settings, Optional<Text> settingsText, String usage)
+            ProviderQuery query, Location userDir, Location settings, Optional<Text> settingsText, Lines lines)
             throws IOException {
-        UsageSetup setup = ClaudeUsageSource.recommended(query.env(), userDir.env(), usage);
+        UsageSetup setup = ClaudeUsageSource.recommended(query.env(), userDir.env(), lines.usage(), lines.context());
         String scriptName = setup.scriptFile().substring(setup.scriptFile().lastIndexOf('/') + 1);
         Optional<Location> script = userDir.child(scriptName);
         if (script.isEmpty()) {
@@ -187,14 +191,14 @@ final class UsageLinkWriter {
             return new Plan.Guide(UsageLinkState.LINKED_FILE);
         } else if (current.get().text().isEmpty()) {
             return new Plan.Guide(UsageLinkState.UNKNOWN_SCRIPT);
-        } else if (UsageLinks.hasLine(current.get().text().get(), usage)) {
+        } else if (lines.in(current.get().text().get())) {
             scriptEdit = Optional.empty();
         } else {
-            Optional<String> edited = UsageLinks.withLine(current.get().text().get(), setup.shell(), usage);
+            Optional<String> edited = lines.into(current.get().text().get(), setup.shell());
             if (edited.isEmpty()) {
                 return new Plan.Guide(UsageLinkState.UNKNOWN_SCRIPT);
             }
-            Optional<byte[]> bytes = encode(current.get(), edited.get(), setup.shell(), usage);
+            Optional<byte[]> bytes = encode(current.get(), edited.get(), setup.shell(), lines);
             if (bytes.isEmpty()) {
                 return new Plan.Guide(UsageLinkState.SCRIPT_ENCODING);
             }
@@ -224,8 +228,8 @@ final class UsageLinkWriter {
                         how(query, settings, false).orElseThrow())));
     }
 
-    // statusLine 이 있다 — 그 스크립트에 한 줄. settings.json 은 그대로
-    private Plan existing(ProviderQuery query, WorkspacePath userDir, String command, String usage) throws IOException {
+    // statusLine 이 있다 — 그 스크립트에 빠진 줄. settings.json 은 그대로
+    private Plan existing(ProviderQuery query, WorkspacePath userDir, String command, Lines lines) throws IOException {
         Map<String, String> variables = new HashMap<>(query.variables());
         variables.put("HOME", query.home().path());
         StatusLineCommand parsed = StatusLineCommand.parse(command, query.env().family(), variables);
@@ -251,7 +255,7 @@ final class UsageLinkWriter {
             return new Plan.Guide(UsageLinkState.UNKNOWN_SCRIPT);
         }
         String text = current.get().text().get();
-        if (UsageLinks.hasLine(text, usage)) {
+        if (lines.in(text)) {
             return new Plan.Change(Optional.empty(), Optional.empty());
         }
         // 다른 사용자도 쓸 수 있는 곳(/usr/local/bin 등)의 스크립트는 고치지 않는다
@@ -264,11 +268,11 @@ final class UsageLinkWriter {
             case DIRECT -> UsageLinks.shellOf(host.get().getFileName().toString(), text);
             case OTHER -> throw new IllegalStateException("다른 해석기는 앞에서 걸렀다");
         };
-        Optional<String> edited = shell.flatMap(s -> UsageLinks.withLine(text, s, usage));
+        Optional<String> edited = shell.flatMap(s -> lines.into(text, s));
         if (edited.isEmpty()) {
             return new Plan.Guide(UsageLinkState.UNKNOWN_SCRIPT);
         }
-        Optional<byte[]> bytes = encode(current.get(), edited.get(), shell.get(), usage);
+        Optional<byte[]> bytes = encode(current.get(), edited.get(), shell.get(), lines);
         if (bytes.isEmpty()) {
             return new Plan.Guide(UsageLinkState.SCRIPT_ENCODING);
         }
@@ -314,8 +318,8 @@ final class UsageLinkWriter {
      * 고친 스크립트의 바이트. 있던 BOM 은 그대로 둔다. Windows PowerShell 5.1 은 BOM 없는 파일을 시스템 코드 페이지로 읽으므로, BOM 없는 PowerShell
      * 스크립트에 ASCII 밖 경로를 넣을 때는 원래 ASCII 뿐이면 BOM 을 붙이고(뜻이 그대로다), 아니면 empty — 고치지 않는다(#390 리뷰 R3).
      */
-    private static Optional<byte[]> encode(Text current, String edited, UsageSetup.Shell shell, String usage) {
-        if (shell != UsageSetup.Shell.POWERSHELL || current.bom() || ascii(usage)) {
+    private static Optional<byte[]> encode(Text current, String edited, UsageSetup.Shell shell, Lines lines) {
+        if (shell != UsageSetup.Shell.POWERSHELL || current.bom() || ascii(lines.usage() + lines.context())) {
             return Optional.of(current.encode(edited));
         }
         if (ascii(current.text().orElse(""))) {
@@ -335,6 +339,20 @@ final class UsageLinkWriter {
             case BASH -> body;
             case POWERSHELL -> concat(BOM, body);
         };
+    }
+
+    /**
+     * 스크립트에 있어야 할 두 줄의 경로(그 환경의 경로, 슬래시) — 사용률 파일과 대화별 컨텍스트 폴더(#376). 둘 다 있어야 연결됨이고, 빠진 줄만 넣는다 —
+     * #390 의 옛 연결(사용률 줄만)은 컨텍스트 줄이 더해진다.
+     */
+    private record Lines(String usage, String context) {
+        boolean in(String script) {
+            return UsageLinks.connected(script, usage, context);
+        }
+
+        Optional<String> into(String script, UsageSetup.Shell shell) {
+            return UsageLinks.withLines(script, shell, usage, context);
+        }
     }
 
     /** 할 일. */
