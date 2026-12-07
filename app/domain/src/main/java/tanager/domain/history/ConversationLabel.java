@@ -18,6 +18,15 @@ public record ConversationLabel(Optional<Alias> name, boolean archived) {
         Objects.requireNonNull(name, "name");
     }
 
+    /**
+     * {@code conversation} 에 보일 이름 — Tanager 이름 &gt; 도구 안의 이름({@code /rename}) &gt; 첫 메시지 요약. 모두 없으면 empty. 트리의 줄과
+     * 검색이 같은 이름을 쓰도록 여기 한 곳에서 정한다.
+     */
+    public Optional<String> shownName(PastConversation conversation) {
+        Objects.requireNonNull(conversation, "conversation");
+        return name.map(Alias::value).or(conversation::shownTitle);
+    }
+
     /** 이름도 보관도 없다 — 저장할 것이 없다. */
     public boolean isEmpty() {
         return name.isEmpty() && !archived;

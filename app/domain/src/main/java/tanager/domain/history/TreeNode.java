@@ -105,7 +105,7 @@ public sealed interface TreeNode {
 
         /** 보일 이름: Tanager 이름 > 도구 안의 이름({@code /rename}) > 첫 메시지 요약. 모두 없으면 empty. */
         public Optional<String> label() {
-            return name.map(Alias::value).or(conversation::shownTitle);
+            return new ConversationLabel(name, archived).shownName(conversation);
         }
 
         /** 검색어에 맞지 않고 실행 중이 아닌 대화. */

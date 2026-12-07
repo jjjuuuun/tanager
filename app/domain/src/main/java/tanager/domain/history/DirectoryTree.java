@@ -417,11 +417,7 @@ public final class DirectoryTree {
 
         // 이름 · 요약은 경로가 아니라 글이라 구분자를 바꾸지 않고 검색어 그대로 찾는다. 보이는 이름(Tanager 이름 > /rename > 요약)에서 찾는다.
         boolean matches(PastConversation c, ConversationLabel label) {
-            return label.name()
-                    .map(Alias::value)
-                    .or(c::shownTitle)
-                    .map(t -> normalized(t).contains(text))
-                    .orElse(false);
+            return label.shownName(c).map(t -> normalized(t).contains(text)).orElse(false);
         }
 
         private String pathText(ShellEnvironment env) {
