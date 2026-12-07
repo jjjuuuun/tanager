@@ -36,6 +36,7 @@ import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.ToolTipManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -57,6 +58,7 @@ import tanager.domain.history.HistoryTree;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.PinnedEntry;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitSource;
@@ -66,6 +68,7 @@ import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Delay;
 import tanager.ui.motion.Loading;
@@ -105,6 +108,7 @@ public final class SidebarPanel {
     // 패널 머리 높이와 « 버튼(24×24)
     private static final int HEADER_HEIGHT = 32;
     private static final int COLLAPSE_SIZE = 24;
+    private static final int TASK_TICK_MS = 1000;
 
     private final QueryHistoryTreeUseCase query;
     private final ManageHistoryUseCase manage;
@@ -141,6 +145,9 @@ public final class SidebarPanel {
     private ConversationReads reads = ConversationReads.NONE;
     private final Loop spin;
     private double turn;
+    // 실행 중인 대화가 돌리는 일(#378)과, 일 줄의 경과 시간을 1초마다 다시 그리는 타이머(일이 있을 때만 돈다)
+    private Map<ConversationRef, List<RunningTask>> tasks = Map.of();
+    private final Timer taskTick = new Timer(TASK_TICK_MS, e -> repaintTasks());
     // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
     private boolean restoring;
     private boolean pending;
@@ -178,7 +185,7 @@ public final class SidebarPanel {
             turn = fraction;
             repaintPending();
         });
-        tree.setCellRenderer(new SidebarRenderer(() -> turn));
+        tree.setCellRenderer(new SidebarRenderer(() -> turn, () -> clock.instant(), Messages.of(locale)));
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         Themed.background(tree, ColorToken.SIDEBAR);
         ToolTipManager.sharedInstance().registerComponent(tree);
@@ -340,6 +347,33 @@ public final class SidebarPanel {
         if (tree.getCellRenderer() instanceof SidebarRenderer renderer) {
             renderer.awaiting(conversations);
             tree.repaint();
+        }
+    }
+
+    /**
+     * 실행 중인 대화가 돌리는 서브에이전트 · 백그라운드 명령이 바뀌었다(#378). 실행 중(초록 점)인 대화 줄 바로 아래에 일 줄을 놓도록 다시 투영하고, 일이 있는
+     * 동안 경과 시간을 1초마다 다시 그린다. EDT 에서 부른다.
+     */
+    public void runningTasks(Map<ConversationRef, List<RunningTask>> next) {
+        Objects.requireNonNull(next, "next");
+        Map<ConversationRef, List<RunningTask>> copy = new HashMap<>();
+        next.forEach((ref, list) -> copy.put(ref, List.copyOf(list)));
+        tasks = Map.copyOf(copy);
+        if (tasks.isEmpty()) {
+            taskTick.stop();
+        } else if (!taskTick.isRunning()) {
+            taskTick.start();
+        }
+        requestRefresh();
+    }
+
+    // 보이는 일 줄만 다시 그린다 — 줄 모양은 그대로고 경과 시간 글자만 바뀐다
+    private void repaintTasks() {
+        for (int row = 0; row < tree.getRowCount(); row++) {
+            Object node = ((DefaultMutableTreeNode) tree.getPathForRow(row).getLastPathComponent()).getUserObject();
+            if (node instanceof SidebarItem item && item.kind() == SidebarItem.Kind.TASK) {
+                Optional.ofNullable(tree.getRowBounds(row)).ifPresent(tree::repaint);
+            }
         }
     }
 
@@ -1053,6 +1087,12 @@ public final class SidebarPanel {
                                             ? ConversationText.find(summary, text)
                                             : Optional.empty(),
                                     row.running())));
+            // 실행 중인 대화만 — 끝난 대화의 일이 늦게 남아 있어도 그리지 않는다(#378)
+            if (row.running()) {
+                for (SidebarItem task : TaskRows.of(c.ref(), tasks.getOrDefault(c.ref(), List.of()), zone, locale)) {
+                    add(folderNode, task);
+                }
+            }
         }
         conversations.more().ifPresent(count -> {
             nextPage.put(conversations.folder(), conversations.shownAfterMore());

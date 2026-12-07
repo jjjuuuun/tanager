@@ -86,6 +86,7 @@ import tanager.application.port.out.OpenPlacement;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ThemeMode;
 import tanager.domain.history.ConversationRef;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.DropZone;
@@ -577,6 +578,13 @@ final class MainWindow {
         awaiting.conversationsChanged(conversations);
         if (!closing) {
             sidebar.awaitingConversations(awaiting.conversations());
+        }
+    }
+
+    /** 실행 중인 대화가 돌리는 서브에이전트 · 백그라운드 명령이 바뀌었다(#378) — 사이드바 대화 줄 아래에 그린다. EDT 에서 부른다. */
+    void runningTasksChanged(Map<ConversationRef, List<RunningTask>> tasks) {
+        if (!closing) {
+            sidebar.runningTasks(tasks);
         }
     }
 

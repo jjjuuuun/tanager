@@ -2,6 +2,7 @@ package tanager.ui.sidebar;
 
 import java.util.Objects;
 import java.util.Optional;
+import tanager.domain.history.RunningTask;
 import tanager.ui.motion.Loading;
 
 /**
@@ -38,7 +39,11 @@ record SidebarItem(
         /** 이전 대화 하나. */
         CONVERSATION,
         /** 대화 줄들 끝의 "더 보기 · N". */
-        MORE_CONVERSATIONS
+        MORE_CONVERSATIONS,
+        /** 실행 중인 대화가 돌리는 서브에이전트 · 백그라운드 명령 하나(#378). 대화 줄 바로 뒤에 놓고 들여 그린다. 읽기 전용. */
+        TASK,
+        /** 일 줄들 끝의 "그 밖에 N개 실행 중"(#378). */
+        MORE_TASKS
     }
 
     /** 줄 오른쪽에 붙는 것(시안 B, #219). */
@@ -59,6 +64,13 @@ record SidebarItem(
         record Pending(Loading.Look look) implements Decoration {
             public Pending {
                 Objects.requireNonNull(look, "look");
+            }
+        }
+
+        /** 일 줄(#378) — 종류 표시 · 이름 · 서브에이전트 종류 · 오른쪽 경과 시간(그릴 때 잰다). */
+        record Task(RunningTask task) implements Decoration {
+            public Task {
+                Objects.requireNonNull(task, "task");
             }
         }
 

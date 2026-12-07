@@ -194,6 +194,10 @@ public final class SwingUi {
             if (event instanceof AppEvent.AwaitingInputChanged(var awaiting)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(awaiting));
             }
+            // 실행 중인 대화가 돌리는 일(#378)
+            if (event instanceof AppEvent.RunningTasksChanged(var tasks)) {
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.runningTasksChanged(tasks));
+            }
             if (event instanceof AppEvent.PaneConversationsChanged(var byPane)) {
                 latestPaneConversations.set(byPane);
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.paneConversationsChanged(byPane));

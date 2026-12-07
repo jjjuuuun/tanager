@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.session.ShellLine;
@@ -42,6 +43,15 @@ public interface ConversationSource {
      * 예외를 던지지 않는다. 기본은 없음(그 도구의 대화에는 실행 중 표시가 없다).
      */
     default List<ConversationProcess> processes(ConversationQuery query) {
+        return List.of();
+    }
+
+    /**
+     * 실행 중인 프로세스 {@code process} 의 대화가 지금 돌리는 서브에이전트 · 백그라운드 명령(#378). 부르는 쪽은 {@link AppProcesses} 로 이 앱의 창에서
+     * 실행 중이라고 확인한 프로세스만 묻는다. 그 프로세스가 시작하기 전에 남은 일(비정상 종료 뒤 이어 연 대화)은 빼고 돌려준다. 이름 · 명령의 비밀값은 가린 뒤
+     * 담는다. 블로킹이고 예외를 던지지 않는다 — 읽을 수 없으면 빈 목록. 사용자 파일을 쓰지 않는다. 기본은 없음.
+     */
+    default List<RunningTask> tasks(ConversationQuery query, ConversationProcess process) {
         return List.of();
     }
 

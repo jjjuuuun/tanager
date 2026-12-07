@@ -9,6 +9,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -24,6 +25,7 @@ import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.PastConversation;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkspacePath;
@@ -48,6 +50,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     private final FileOpener opener;
     // 끝부분에서 읽은 /rename 이름(#377). 같은 (크기, 수정 시각)이면 다시 열지 않는다 — 읽을 때 본 파일만 남긴다
     private final Map<Path, TailStamp> tails = new ConcurrentHashMap<>();
+    // 실행 중인 대화가 돌리는 일(#378) — 찾은 기록 위치 · 읽은 자리를 기억한다
+    private final RunningTaskFiles running;
 
     /** {@code ServiceLoader} 용. */
     public ClaudeProjectsImporter() {
@@ -55,7 +59,13 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     }
 
     ClaudeProjectsImporter(FileOpener opener) {
+        this(opener, InstantSource.system());
+    }
+
+    /** @param clock 멈춘 서브에이전트를 가를 지금 시각(#378) */
+    ClaudeProjectsImporter(FileOpener opener, InstantSource clock) {
         this.opener = Objects.requireNonNull(opener, "opener");
+        this.running = new RunningTaskFiles(opener, clock);
     }
 
     @Override
@@ -162,6 +172,20 @@ public final class ClaudeProjectsImporter implements ConversationSource {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(id, "id");
         return locationsOf(query).contextDir().flatMap(dir -> new ContextFiles(opener).read(dir.host(), id));
+    }
+
+    /**
+     * 그 대화의 서브에이전트({@code <세션ID>/subagents/agent-*.meta.json})와 백그라운드 명령(대화 기록의 Bash 결과 · 작업 알림)(#378) — {@link
+     * RunningTaskFiles}. 위치를 모르거나 기록이 없으면 비어 있다.
+     */
+    @Override
+    public List<RunningTask> tasks(ConversationQuery query, ConversationProcess process) {
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(process, "process");
+        return locationsOf(query)
+                .projectsDir()
+                .map(projects -> running.read(projects.host(), process))
+                .orElse(List.of());
     }
 
     private static ClaudeLocations locationsOf(ConversationQuery query) {

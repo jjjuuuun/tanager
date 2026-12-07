@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,8 +25,10 @@ import tanager.application.port.out.Scheduler;
 import tanager.application.state.AppState;
 import tanager.application.state.RunningConversationsChecked;
 import tanager.application.state.StateActor;
+import tanager.application.state.Transition;
 import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ImportOrigin;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.SessionLeaf;
 import tanager.domain.history.SessionStatus;
 import tanager.domain.history.ShellEnvironment;
@@ -44,11 +47,13 @@ import tanager.domain.shared.PaneId;
  *       적은 상태 글자(busy · idle)는 믿지 않는다 — 프로세스가 끝난 뒤에도 남는다.
  *   <li>어느 창: 프로세스가 어느 창의 셸에서 시작됐는지 {@link AppProcesses#paneOf} 로 보고 창별 대화({@code PaneConversations})를 갱신한다
  *       (#386 — 다시 켤 때 그 창에서 이어 연다). 판정하는 창은 그 환경에서 셸이 실행 중인 창이다.
+ *   <li>그 대화가 돌리는 일: 실행 중이라고 본 프로세스마다 {@link ConversationSource#tasks} 로 서브에이전트 · 백그라운드 명령을 읽어 바뀌었을 때만
+ *       {@link AppEvent.RunningTasksChanged} 로 알린다(#378). 점과 같은 대상 · 같은 주기다 — 실행 중이 아닌 대화는 묻지 않는다.
  *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다. 앱을 끝낼 때는
  *       {@link #stop()} 으로 멈춘다 — 셸이 끝나는 중의 확인이 창별 대화를 지우지 않게.
  * </ul>
  *
- * <p>예약 · 진행 중은 {@link #monitor} 로 지킨다. 출력 포트 일정을 조율하는 가변 상태라 규칙 8 의 예외로 application 에 둔다(ADR-0013 과 같은
+ * <p>예약 · 진행 중 · 마지막으로 알린 일은 {@link #monitor} 로 지킨다. 출력 포트 일정을 조율하는 가변 상태라 규칙 8 의 예외로 application 에 둔다(ADR-0013 과 같은
  * 근거).
  */
 public final class RunningConversationWatcher {
@@ -70,6 +75,9 @@ public final class RunningConversationWatcher {
     private boolean checking;
     private boolean again;
     private Set<ShellEnvironment> lastOpen = Set.of();
+    // 마지막으로 알린 일(#378) — 상태에 두지 않는 표시용 값이라 바뀜만 여기서 가린다
+    private Map<ConversationRef, List<RunningTask>> lastTasks = Map.of();
+    private boolean tasksFailureLogged;
     private boolean stopped;
 
     /**
@@ -162,12 +170,25 @@ public final class RunningConversationWatcher {
             if (changed && !stopped()) {
                 state.submit(new RunningConversationsChecked(found.running, found.judged, found.seen));
             }
+            publishTasks(found.tasks);
         } catch (RuntimeException e) {
             // 공급자 · 플랫폼 구현의 버그 — 이번 확인만 버리고 다음 주기에 다시 해 본다
             LOG.log(Level.WARNING, "실행 중 대화를 확인하다 예외가 났다: {0}", e.getClass().getName());
         } finally {
             finished(watching);
         }
+    }
+
+    // 바뀌었을 때만 알린다. 멈춘 뒤에는 알리지 않는다
+    private void publishTasks(Map<ConversationRef, List<RunningTask>> found) {
+        AppEvent.RunningTasksChanged event = new AppEvent.RunningTasksChanged(found);
+        synchronized (monitor) {
+            if (stopped || event.tasks().equals(lastTasks)) {
+                return;
+            }
+            lastTasks = event.tasks();
+        }
+        state.submit(current -> new Transition<>(current, List.<AppEvent>of(event), true));
     }
 
     private boolean stopped() {
@@ -226,6 +247,7 @@ public final class RunningConversationWatcher {
         final Set<ConversationRef> running = new HashSet<>();
         final Set<PaneId> judged = new HashSet<>();
         final Map<PaneId, ConversationRef> seen = new HashMap<>();
+        final Map<ConversationRef, List<RunningTask>> tasks = new HashMap<>();
     }
 
     // 그 환경에서 셸이 실행 중인 창 → 셸 pid
@@ -257,9 +279,49 @@ public final class RunningConversationWatcher {
             if (pane.isPresent()) {
                 found.running.add(ref);
                 found.seen.put(pane.get(), ref);
+                tasks(source, query.get(), process, ref, found);
             } else if (processes.runsInPane(env, process.pid(), process.started())) {
                 found.running.add(ref);
+                tasks(source, query.get(), process, ref, found);
             }
         }
+    }
+
+    // 일을 읽다 난 공급자 버그는 일만 버린다 — 초록 점 판정까지 버리지 않게. 같은 원인이 주기마다 반복되므로 WARNING 은 한 번만
+    private void tasks(
+            ConversationSource source,
+            ConversationQuery query,
+            ConversationProcess process,
+            ConversationRef ref,
+            Found found) {
+        List<RunningTask> running;
+        try {
+            running = source.tasks(query, process);
+        } catch (RuntimeException e) {
+            boolean first;
+            synchronized (monitor) {
+                first = !tasksFailureLogged;
+                tasksFailureLogged = true;
+            }
+            LOG.log(
+                    first ? Level.WARNING : Level.DEBUG,
+                    "대화가 돌리는 일을 읽다 예외가 났다: {0}",
+                    e.getClass().getName());
+            return;
+        }
+        if (running.isEmpty()) {
+            return;
+        }
+        // 한 대화를 두 프로세스가 하면(드묾) 합친다 — 같은 ID 는 한 번만
+        Map<String, RunningTask> byId = new LinkedHashMap<>();
+        for (RunningTask task : found.tasks.getOrDefault(ref, List.of())) {
+            byId.put(task.id(), task);
+        }
+        for (RunningTask task : running) {
+            byId.putIfAbsent(task.id(), task);
+        }
+        List<RunningTask> merged = new ArrayList<>(byId.values());
+        merged.sort(RunningTask.ORDER);
+        found.tasks.put(ref, List.copyOf(merged));
     }
 }
