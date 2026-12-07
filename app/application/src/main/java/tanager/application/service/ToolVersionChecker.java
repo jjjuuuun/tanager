@@ -119,7 +119,20 @@ public final class ToolVersionChecker implements CheckToolVersionsUseCase {
             known.put(place, mine);
         }
         try {
-            io.execute(() -> mine.complete(readNow(source, env, toolkit, place, mine)));
+            io.execute(() -> {
+                try {
+                    mine.complete(readNow(source, env, toolkit, place, mine));
+                } catch (RuntimeException e) {
+                    // 포트 · 구현의 버그 — 기억하지 않고 빈 답으로 끝내야 같은 환경을 다시 물을 수 있다
+                    LOG.log(Level.ERROR, "버전 확인 중 예외: {0}", e.getClass().getName());
+                    forget(place, mine);
+                    mine.complete(Optional.empty());
+                } catch (Error e) {
+                    forget(place, mine);
+                    mine.complete(Optional.empty());
+                    throw e;
+                }
+            });
         } catch (RejectedExecutionException e) {
             // 앱이 끝나는 중 — 기억하지 않는다
             forget(place, mine);

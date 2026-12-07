@@ -2,19 +2,25 @@ package tanager.application.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.AppEvent;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.FakeHostFiles;
+import tanager.application.port.out.HomeError;
+import tanager.application.port.out.HostFiles;
 import tanager.application.port.out.LoadedConfig;
 import tanager.application.port.out.ScriptedProgramRunner;
 import tanager.application.port.out.ScriptedToolVersionSource;
+import tanager.application.port.out.ShellHome;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.application.state.AppState;
 import tanager.application.state.ManualExecutor;
@@ -34,6 +40,7 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
+import tanager.domain.shared.Result;
 import tanager.domain.toolkit.OutdatedTool;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolVersion;
@@ -329,5 +336,74 @@ class ToolVersionCheckerTest {
         assertThat(answer.toCompletableFuture()).isNotDone();
         settle();
         assertThat(answer.toCompletableFuture()).isCompleted();
+    }
+
+    @Test
+    @DisplayName("홈을 묻다 예외가 나도 빈 목록으로 끝나고, 다음에 다시 묻는다")
+    void outdated_homeThrows_completesAndRetries() {
+        // given
+        HostFiles broken = new HostFiles() {
+            private int calls;
+
+            @Override
+            public Optional<Path> hostPath(WorkspacePath path) {
+                return hostFiles.hostPath(path);
+            }
+
+            @Override
+            public Optional<WorkspacePath> workspacePath(Path host) {
+                return Optional.empty();
+            }
+
+            @Override
+            public Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables) {
+                if (calls++ == 0) {
+                    throw new IllegalStateException("구현 버그");
+                }
+                return hostFiles.home(env, variables);
+            }
+        };
+        ToolVersionChecker checker = new ToolVersionChecker(actor, List.of(source), broken, programs, io);
+        settings(ToolkitConfig.defaults());
+        window(WIN);
+        source.answer(WIN, Optional.of(OLD));
+
+        // when
+        CompletionStage<List<OutdatedTool>> first = checker.outdated(WIN);
+        settle();
+        CompletionStage<List<OutdatedTool>> second = checker.outdated(WIN);
+        settle();
+
+        // then
+        assertThat(first.toCompletableFuture()).isCompletedWithValue(List.of());
+        assertThat(second.toCompletableFuture())
+                .isCompletedWithValue(List.of(new OutdatedTool(CLAUDE, WIN, MINIMUM, OLD)));
+    }
+
+    @Test
+    @DisplayName("실행기가 거부하면(종료 중) 빈 목록이고 기억하지 않는다")
+    void outdated_executorRejects_emptyAndNotRemembered() {
+        // given
+        boolean[] reject = {true};
+        Executor closing = task -> {
+            if (reject[0]) {
+                throw new RejectedExecutionException("종료 중");
+            }
+            io.execute(task);
+        };
+        ToolVersionChecker checker = new ToolVersionChecker(actor, List.of(source), hostFiles, programs, closing);
+        settings(ToolkitConfig.defaults());
+        window(WIN);
+        source.answer(WIN, Optional.of(OLD));
+
+        // when
+        CompletionStage<List<OutdatedTool>> first = checker.outdated(WIN);
+        reject[0] = false;
+        CompletionStage<List<OutdatedTool>> second = checker.outdated(WIN);
+        settle();
+
+        // then
+        assertThat(first.toCompletableFuture()).isCompletedWithValue(List.of());
+        assertThat(second.toCompletableFuture().join()).hasSize(1);
     }
 }
