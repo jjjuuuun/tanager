@@ -169,6 +169,23 @@ class NoticeViewTest {
     }
 
     @Test
+    @DisplayName("메뉴 · 명령 팔레트의 '알림 보기'(open)는 아이콘을 누른 것처럼 카드를 열고 읽음으로 친다 — 이미 열렸으면 그대로")
+    void openShowsCard() {
+        // given
+        view.post(NoticeLevel.WARNING, "키 설정을 읽지 못했다");
+
+        // when
+        view.open();
+        view.open();
+
+        // then
+        assertThat(view.cardShown()).isTrue();
+        assertThat(view.card().rowCount()).isEqualTo(1);
+        assertThat(view.blinking()).isFalse();
+        assertThat(shown().badge()).isEmpty();
+    }
+
+    @Test
     @DisplayName("알림 줄을 누르면 전체 문장이 펼쳐지고 다시 누르면 접힌다")
     void rowExpands() {
         // given

@@ -117,6 +117,9 @@ public final class AppMenus {
 
         /** 사이드바 한 칸 좁게(#294). */
         record SidebarNarrower() implements Command {}
+
+        /** 알림 카드 열기 — 레일 알림 아이콘의 키보드 · 메뉴 길(#391). */
+        record ShowNotices() implements Command {}
     }
 
     /**
@@ -214,6 +217,7 @@ public final class AppMenus {
                         plain(Msg.MENU_SIDEBAR_WIDER, new Command.SidebarWider()),
                         plain(Msg.MENU_SIDEBAR_NARROWER, new Command.SidebarNarrower()),
                         toggle(keymap, Msg.MENU_STATUS_BAR, new KeyAction.ToggleStatusBar(), state.statusBar()),
+                        plain(Msg.MENU_NOTICES, new Command.ShowNotices()),
                         new Separator(),
                         run(keymap, Msg.MENU_FONT_BIGGER, new KeyAction.FontBigger()),
                         run(keymap, Msg.MENU_FONT_SMALLER, new KeyAction.FontSmaller()),

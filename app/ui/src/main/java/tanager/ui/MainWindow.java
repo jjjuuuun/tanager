@@ -926,6 +926,7 @@ final class MainWindow {
             case AppMenus.Command.KeySettings keySettings -> openSettingsSection("keys");
             case AppMenus.Command.SidebarWider wider -> sidebarSplit.wider();
             case AppMenus.Command.SidebarNarrower narrower -> sidebarSplit.narrower();
+            case AppMenus.Command.ShowNotices notices -> noticeView.open();
             case AppMenus.Command.ShowKeys show -> showKeys();
             case AppMenus.Command.About about -> about();
         }

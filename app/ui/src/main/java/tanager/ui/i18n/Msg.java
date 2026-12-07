@@ -456,6 +456,7 @@ public enum Msg {
     MENU_TOOLKIT("menu.toolkit"),
     MENU_SIDEBAR_WIDER("menu.sidebarWider"),
     MENU_SIDEBAR_NARROWER("menu.sidebarNarrower"),
+    MENU_NOTICES("menu.notices"),
     MENU_STATUS_BAR("menu.statusBar"),
     MENU_THEME("menu.theme"),
     MENU_THEME_SYSTEM("menu.theme.system"),

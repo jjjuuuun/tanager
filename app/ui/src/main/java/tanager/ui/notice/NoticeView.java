@@ -177,6 +177,11 @@ public final class NoticeView {
         cancelToast = timers.once(shown > 0 ? shown : TOAST_FALLBACK_MS, this::hideToast);
     }
 
+    /** 카드를 연다 — 메뉴 · 명령 팔레트의 "알림 보기"(아이콘을 누른 것과 같다). 이미 열렸으면 그대로. */
+    public void open() {
+        popup.show();
+    }
+
     /** 창을 닫는다 — 타이머를 멈추고 카드 · 문구를 내린다. */
     public void close() {
         stopBlinking();
