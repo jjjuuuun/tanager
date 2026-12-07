@@ -130,26 +130,23 @@ final class DataNodes {
         String label = conversation
                 .map(id -> ArtifactNodes.label(item.path().env(), id, titles))
                 .orElse(folder);
-        // 보관한 대화(#377)의 것은 흐리게, 툴팁에 보관 표시 — 산출물 화면 · 사이드바와 같다(#408)
-        boolean archived = conversation
-                .filter(id -> titles.archived(item.path().env(), id))
-                .isPresent();
         FileNode row = ArtifactNodes.folder(folder, label, item, now, zone);
-        String tip = label + " · " + row.tooltip();
         FileNode.Opens opens = switch (kind) {
             case CONVERSATION -> FileNode.Opens.CONTAINING_FOLDER;
             case REWIND, SESSION_ENV -> FileNode.Opens.FOLDER;
         };
-        return new FileNode(
+        FileNode node = new FileNode(
                 folder,
                 label,
                 row.detail(),
-                conversation
-                        .map(id -> ArtifactNodes.archivedTip(item.path().env(), id, titles, tip))
-                        .orElse(tip),
-                archived,
+                label + " · " + row.tooltip(),
+                false,
                 Optional.of(new FileNode.Target(item.path(), opens, true)),
                 List.of());
+        // 보관한 대화(#377)의 것은 산출물 화면 · 사이드바처럼 흐리다(#408)
+        return conversation
+                .map(id -> ArtifactNodes.archived(node, item.path().env(), id, titles))
+                .orElse(node);
     }
 
     private static String total(List<? extends ToolDataPart> parts) {

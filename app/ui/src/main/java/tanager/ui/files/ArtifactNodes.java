@@ -144,13 +144,9 @@ final class ArtifactNodes {
                     FileNode.group("omitted", Msg.ARTIFACTS_OMITTED.text(conversation.omitted()), "", "", List.of()));
         }
         String about = Msg.ARTIFACTS_CONVERSATION_TIP.text(conversation.id().value());
-        String tip = archivedTip(
-                folder.env(),
-                conversation.id(),
-                titles,
-                titles.of(folder.env(), conversation.id())
-                        .map(title -> title + " · " + about)
-                        .orElse(about));
+        String tip = titles.of(folder.env(), conversation.id())
+                .map(title -> title + " · " + about)
+                .orElse(about);
         List<String> detail = new ArrayList<>();
         if (counted) {
             detail.add(lines(added, removed, approximate));
@@ -161,19 +157,29 @@ final class ArtifactNodes {
             detail.add(Msg.ARTIFACTS_NOT_COUNTED.text(uncounted));
         }
         detail.add(when);
-        return new FileNode(
+        FileNode row = FileNode.group(
                 conversation.id().value(),
                 label(folder.env(), conversation.id(), titles),
                 String.join(" · ", detail),
                 tip,
-                titles.archived(folder.env(), conversation.id()),
-                Optional.empty(),
                 children);
+        return archived(row, folder.env(), conversation.id(), titles);
     }
 
-    /** 보관한 대화(#377)면 툴팁 끝에 보관 표시를 붙인다 — 줄은 사이드바처럼 흐리다(#408). */
-    static String archivedTip(ShellEnvironment env, ConversationId id, ConversationTitles titles, String tip) {
-        return titles.archived(env, id) ? tip + " · " + Msg.SIDEBAR_CONVERSATION_ARCHIVED.text() : tip;
+    /** 보관한 대화(#377)의 줄이면 사이드바처럼 흐리게, 툴팁 끝에 보관 표시를 붙인다(#408). 아니면 그대로. */
+    static FileNode archived(FileNode row, ShellEnvironment env, ConversationId id, ConversationTitles titles) {
+        if (!titles.archived(env, id)) {
+            return row;
+        }
+        return new FileNode(
+                row.id(),
+                row.label(),
+                row.detail(),
+                row.tooltip() + " · " + Msg.SIDEBAR_CONVERSATION_ARCHIVED.text(),
+                true,
+                row.target(),
+                row.children(),
+                row.look());
     }
 
     /** 대화 이름: 사이드바의 제목, 모르면 "대화 0a1b2c3d". */
@@ -252,14 +258,7 @@ final class ArtifactNodes {
         };
         String label = label(item.path().env(), id, titles);
         FileNode row = folder(id.value() + "/" + kind, name.text() + " · " + label, item, now, zone);
-        return new FileNode(
-                row.id(),
-                row.label(),
-                row.detail(),
-                archivedTip(item.path().env(), id, titles, row.tooltip()),
-                titles.archived(item.path().env(), id),
-                row.target(),
-                row.children());
+        return archived(row, item.path().env(), id, titles);
     }
 
     /** 크기 · 시각이 붙은 폴더 줄. */
