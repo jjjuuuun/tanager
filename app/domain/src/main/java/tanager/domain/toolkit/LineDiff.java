@@ -9,16 +9,20 @@ import java.util.Optional;
 
 /**
  * 두 판의 줄 단위 비교(#374) — Myers 의 O(ND) 차이 알고리즘을 선형 공간(가운데 뱀으로 나눠 풀기)으로 쓴다. 메모리는 줄 수에 비례하고, 걸리는 시간은
- * 계산 예산({@link #BUDGET})으로 묶는다. 예산을 다 쓰면 남은 구간을 통째로 바꾼 것으로 보고 {@link #approximate} 로 밝힌다(결과로 양쪽을 다시
- * 만들 수 있지만 최소가 아닐 수 있다). 순수 함수다.
+ * 계산 예산({@link #BUDGET})으로 묶는다. 예산을 다 쓰면 그 뒤 남은 하위 문제는 전부 통째로 바꾼 것으로 보고 {@link #approximate} 로 밝힌다(결과로
+ * 양쪽을 다시 만들 수 있지만 최소가 아닐 수 있다). 같은 줄이 하나도 없으면 예산을 쓰지 않고 곧바로 정확한 통째 교체다. 순수 함수다.
  *
  * @param lines 이전 · 이후 순서대로 섞인 줄(번호는 1부터)
  * @param approximate 예산을 넘어 일부를 통째로 바꾼 것으로 봤다 — 줄 수가 최소보다 클 수 있다
  */
 public record LineDiff(List<Line> lines, boolean approximate) {
 
-    /** 한 비교에서 대각선을 따라 나아가는 걸음 수의 상한. 3만 줄 두 판을 통째로 바꿔도 1초 안팎이다. */
-    public static final long BUDGET = 50_000_000L;
+    /**
+     * 한 비교에서 대각선을 따라 나아가는 걸음 수의 상한. 리뷰 실측으로 5천만 걸음이 약 0.2초라 2억이면 파일 하나에 1초 안쪽이다 — 바뀐 줄 세기는 한
+     * 조회에 30초까지라(ArtifactQueryService) 큰 파일 몇 개가 다른 파일을 다 밀어내지 않는다. 5천만일 때는 8천 줄 넘게 통째로 바꾸거나 1만 줄의
+     * 절반을 바꾸면 근사가 됐다.
+     */
+    public static final long BUDGET = 200_000_000L;
 
     /** 비교 결과의 줄 하나. */
     public sealed interface Line {
@@ -95,8 +99,13 @@ public record LineDiff(List<Line> lines, boolean approximate) {
     static LineDiff of(List<String> before, List<String> after, long budget) {
         int[] a = new int[before.size()];
         int[] b = new int[after.size()];
-        intern(before, after, a, b);
+        int distinctBefore = intern(before, after, a, b);
         Solver solver = new Solver(before, after, a, b, budget);
+        if (!shares(b, distinctBefore)) {
+            // 대각선이 없다 — 최소 편집은 통째 교체뿐이다
+            solver.replace(0, a.length, 0, b.length);
+            return new LineDiff(solver.lines, false);
+        }
         solver.solve(0, a.length, 0, b.length);
         return new LineDiff(solver.lines, solver.approximate);
     }
@@ -158,14 +167,26 @@ public record LineDiff(List<Line> lines, boolean approximate) {
     }
 
     // 줄 비교를 정수 비교로 바꾼다
-    private static void intern(List<String> before, List<String> after, int[] a, int[] b) {
+    // 줄마다 번호를 붙인다. 이전의 번호는 0 부터 차례로라 돌려준 수보다 작으면 이전에도 있는 줄이다
+    private static int intern(List<String> before, List<String> after, int[] a, int[] b) {
         Map<String, Integer> ids = new HashMap<>();
         for (int i = 0; i < a.length; i++) {
             a[i] = ids.computeIfAbsent(before.get(i), key -> ids.size());
         }
+        int distinctBefore = ids.size();
         for (int i = 0; i < b.length; i++) {
             b[i] = ids.computeIfAbsent(after.get(i), key -> ids.size());
         }
+        return distinctBefore;
+    }
+
+    private static boolean shares(int[] b, int distinctBefore) {
+        for (int id : b) {
+            if (id < distinctBefore) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** 가운데 뱀으로 나눠 푸는 한 번의 비교. 이 비교 안에서만 쓰는 가변 상태다. */

@@ -106,7 +106,29 @@ class LineDiffTest {
     }
 
     @Test
-    @DisplayName("계산 예산을 다 쓰면 남은 곳을 통째로 바꾼 것으로 보고 근사라고 밝힌다 — 결과로 양쪽은 그대로 다시 만들어진다")
+    @DisplayName("같은 줄이 하나도 없으면 예산과 상관없이 곧바로 정확한 통째 교체다 — 근사가 아니다")
+    void noCommonLineIsExactReplace() {
+        // given
+        List<String> before = new ArrayList<>();
+        List<String> after = new ArrayList<>();
+        for (int i = 0; i < 10_000; i++) {
+            before.add("old " + i);
+            after.add("new " + i);
+        }
+
+        // when
+        LineDiff diff = LineDiff.of(before, after, 10);
+
+        // then
+        assertThat(diff.approximate()).isFalse();
+        assertThat(diff.removed()).isEqualTo(10_000);
+        assertThat(diff.added()).isEqualTo(10_000);
+        assertThat(LineDiffProperties.rebuildBefore(diff)).isEqualTo(before);
+        assertThat(LineDiffProperties.rebuildAfter(diff)).isEqualTo(after);
+    }
+
+    @Test
+    @DisplayName("계산 예산을 다 쓰면 그 뒤 남은 하위 문제를 전부 통째로 바꾼 것으로 보고 근사라고 밝힌다 — 결과로 양쪽은 그대로 다시 만들어진다")
     void budgetExhaustedIsApproximate() {
         // given
         List<String> before = new ArrayList<>();
