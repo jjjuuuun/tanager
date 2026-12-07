@@ -20,13 +20,13 @@ import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import javax.swing.UIManager;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.chrome.ClickCard;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Spacing;
 import tanager.ui.theme.ThemeColors;
 import tanager.ui.theme.Themed;
-import tanager.ui.usage.ClickCard;
 
 /**
  * 레일 아래쪽 알림 아이콘(#391). 상태줄에 긴 문장을 쓰는 대신 여기에 쌓는다: 평소 흐린 종, 새 알림이 오면 주의 색(warn)으로 몇 번 깜빡인 뒤

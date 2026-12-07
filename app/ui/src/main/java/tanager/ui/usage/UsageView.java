@@ -15,6 +15,7 @@ import tanager.application.port.out.Subscription;
 import tanager.application.port.out.UsageSetup;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.chrome.ClickCard;
 import tanager.ui.i18n.Messages;
 import tanager.ui.motion.Motion;
 import tanager.ui.notice.Notice;

@@ -1,4 +1,4 @@
-package tanager.ui.usage;
+package tanager.ui.chrome;
 
 import java.awt.AWTEvent;
 import java.awt.Component;
@@ -28,7 +28,7 @@ import tanager.ui.theme.Themed;
 /**
  * 아이콘을 누르면 그 오른쪽에 뜨고, 다시 누르거나 카드 밖을 누르면 닫히는 카드(#326, #366). 창의 {@code JLayeredPane} 에 얹는다 — 메뉴 팝업을 쓰면
  * 터미널의 첫 클릭 · Esc 를 먹는다. 닫는 클릭은 듣기만 하고 누른 곳에 그대로 둔다. 포커스를 옮기지 않고 키를 듣지 않는다. 알림 카드(#391)도
- * 같은 동작이라 이것을 쓴다. EDT 에서만 쓴다.
+ * 같은 동작이라 이것을 쓴다 — 그래서 사용률(usage) · 알림(notice) 어느 쪽에도 두지 않고 레일 단추 곁(chrome)에 둔다. EDT 에서만 쓴다.
  */
 public final class ClickCard {
     /** 아이콘과 카드 사이. */
