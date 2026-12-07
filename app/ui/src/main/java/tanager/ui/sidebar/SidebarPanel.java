@@ -13,6 +13,7 @@ import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -124,7 +125,7 @@ public final class SidebarPanel {
     private final Map<WorkspacePath, Integer> shownConversations = new HashMap<>();
     private final Map<WorkspacePath, Integer> nextPage = new HashMap<>();
     // 보관한 대화를 보이는 폴더(#377 "보관한 대화 보기"). 저장하지 않는다
-    private final Set<WorkspacePath> showArchived = new java.util.HashSet<>();
+    private final Set<WorkspacePath> showArchived = new HashSet<>();
     private Optional<ExpansionState> beforeSearch = Optional.empty();
     private Runnable leave = () -> {};
     private Runnable onCollapse = () -> {};
