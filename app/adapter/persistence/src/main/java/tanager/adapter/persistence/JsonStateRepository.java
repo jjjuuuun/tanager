@@ -30,6 +30,7 @@ import tanager.application.port.out.StoreAccess;
 import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.application.port.out.WorkspaceRepository;
 import tanager.domain.history.Alias;
+import tanager.domain.history.ConversationLabels;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.ShellEnvironment;
@@ -52,7 +53,7 @@ import tools.jackson.databind.node.ObjectNode;
  * 저장이든 두 부분의 마지막 값을 한 번에 원자적으로 쓴다. 앱이 쓰는 파일이라 손상은 .bak → 옆으로 옮기기로 복구하고, 상위 버전 · 다른
  * 인스턴스(state.lock)면 읽기 전용으로 연다. .bak 으로 복구하면 손상 원본을 복사해 두고 state.json 을 .bak 내용으로 원자적으로 바꾼다 — 저장 없이
  * 끝나도 다음 실행이 이력을 잃지 않게. 저장할 때 load 때 읽은 모르는 최상위 키 · window 의 모르는 필드를 그대로 다시 쓴다(디스크를 다시 읽지
- * 않는다). 항목별 sources 와 가져오기 워터마크(history.importedUntil)는 도메인 값으로 읽고 쓴다. .bak 은 인스턴스(실행)마다 첫 저장 직전에 한 번
+ * 않는다). 항목별 sources 와 가져오기 워터마크(history.importedUntil), 대화 이름 · 보관(history.conversationLabels, #377)은 도메인 값으로 읽고 쓴다. .bak 은 인스턴스(실행)마다 첫 저장 직전에 한 번
  * 만든다.
  */
 public final class JsonStateRepository implements HistoryRepository, WorkspaceRepository, AutoCloseable {
@@ -66,6 +67,7 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
     private static final String KEY_ENTRIES = "entries";
     private static final String KEY_SOURCES = "sources";
     private static final String KEY_IMPORTED_UNTIL = "importedUntil";
+    private static final String KEY_CONVERSATION_LABELS = "conversationLabels";
 
     private static final DateTimeFormatter CORRUPT_SUFFIX =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
@@ -249,7 +251,8 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
         windowBase = root.map(r -> r.get(KEY_WINDOW))
                 .filter(ObjectNode.class::isInstance)
                 .map(w -> ((ObjectNode) w).deepCopy());
-        lastHistory = WorkHistory.restore(contents.entries(), policy, contents.importedUntil());
+        lastHistory = WorkHistory.restore(
+                contents.entries(), policy, contents.importedUntil(), contents.conversationLabels());
         snapshot = workspace.snapshot();
         StoreAccess access = readOnly.isPresent() ? StoreAccess.READ_ONLY : StoreAccess.WRITABLE;
         return Result.ok(new Document(
@@ -540,9 +543,10 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
             int skipped,
             int repaired,
             long version,
-            Map<ImportOrigin, Instant> importedUntil) {
+            Map<ImportOrigin, Instant> importedUntil,
+            ConversationLabels conversationLabels) {
         static Contents empty() {
-            return new Contents(List.of(), 0, 0, SCHEMA_VERSION, Map.of());
+            return new Contents(List.of(), 0, 0, SCHEMA_VERSION, Map.of(), ConversationLabels.empty());
         }
     }
 
@@ -554,7 +558,7 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
                 .orElse(SCHEMA_VERSION);
         if (!(root.get(KEY_HISTORY) instanceof ObjectNode history)
                 || !(history.get(KEY_ENTRIES) instanceof ArrayNode entries)) {
-            return new Contents(List.of(), 0, 0, version, Map.of());
+            return new Contents(List.of(), 0, 0, version, Map.of(), ConversationLabels.empty());
         }
         List<VisitedDirectory> out = new ArrayList<>();
         int skipped = 0;
@@ -571,7 +575,13 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
                 repaired++;
             }
         }
-        return new Contents(out, skipped, repaired, version, ImportWatermarks.read(history.get(KEY_IMPORTED_UNTIL)));
+        return new Contents(
+                out,
+                skipped,
+                repaired,
+                version,
+                ImportWatermarks.read(history.get(KEY_IMPORTED_UNTIL)),
+                ConversationLabelsJson.read(history.get(KEY_CONVERSATION_LABELS)));
     }
 
     private record ReadEntry(VisitedDirectory directory, boolean repaired) {}
@@ -682,6 +692,10 @@ public final class JsonStateRepository implements HistoryRepository, WorkspaceRe
         // 가져온 적 없으면 쓰지 않는다 — 없으면 빈 맵으로 읽으니 같고, 이전 버전이 쓴 파일 모양이 그대로다
         if (!history.importedUntil().isEmpty()) {
             historyNode.set(KEY_IMPORTED_UNTIL, ImportWatermarks.write(history.importedUntil()));
+        }
+        // 대화 이름 · 보관이 없으면 쓰지 않는다(#377) — 없으면 빈 값으로 읽으니 같다
+        if (!history.conversationLabels().labels().isEmpty()) {
+            historyNode.set(KEY_CONVERSATION_LABELS, ConversationLabelsJson.write(history.conversationLabels()));
         }
         if (workspace.isPresent()) {
             root.set(

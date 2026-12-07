@@ -8,9 +8,10 @@ import tools.jackson.databind.node.ObjectNode;
 /** state.json 마이그레이션 체인(SDD §9.4). 버전마다 {@link Migration} 하나를 더하고 {@link #CURRENT} 를 올린다. */
 final class Migrations {
     /** 이 앱이 쓰는 schemaVersion. */
-    static final long CURRENT = 3;
+    static final long CURRENT = 4;
 
-    private static final List<Migration> CHAIN = List.of(new MigrationV1ToV2(), new MigrationV2ToV3());
+    private static final List<Migration> CHAIN =
+            List.of(new MigrationV1ToV2(), new MigrationV2ToV3(), new MigrationV3ToV4());
 
     private Migrations() {}
 
