@@ -67,6 +67,7 @@ import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Lerp;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.StreamTtyConnector;
 import tanager.ui.terminal.TanagerTermWidget;
@@ -96,7 +97,7 @@ public final class PaneController {
         void viewChanged(TabTitle.Auto tabTitle, String status);
 
         /** 사용자에게 알릴 것(레일 알림 아이콘, #391). */
-        void notify(List<tanager.ui.notice.Notice> messages);
+        void notify(List<Notice> messages);
 
         /** 이 창이 닫혔다(Esc). */
         void removed();
@@ -160,7 +161,7 @@ public final class PaneController {
     private boolean hovered;
     private final RoundedPane root = new RoundedPane(headerBar);
     private final JPanel body = new JPanel(new BorderLayout());
-    private final Notice notice = new Notice();
+    private final ExitPrompt notice = new ExitPrompt();
     private final ShellPickerPanel picker = new ShellPickerPanel(this::dispatch);
     private final PropertyChangeListener focusListener = event -> updateFocus();
     private final Animator focusBorder;
@@ -900,11 +901,11 @@ public final class PaneController {
     }
 
     /** 종료 띠(터미널 아래 한 줄) 또는 실패 화면(본문 전체). Enter · Tab · Esc 를 받으려고 포커스를 가진다. */
-    private static final class Notice extends JPanel {
+    private static final class ExitPrompt extends JPanel {
         private final JTextArea message = new JTextArea();
         private final JLabel hint = new JLabel();
 
-        Notice() {
+        ExitPrompt() {
             super(new BorderLayout(0, 8));
             setFocusable(true);
             // Tab 이 포커스 이동으로 먹히지 않고 키 바인딩에 오게 한다
