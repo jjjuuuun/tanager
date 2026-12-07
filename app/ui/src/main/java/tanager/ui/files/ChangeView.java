@@ -196,6 +196,16 @@ public final class ChangeView {
         return ((JLabel) drawn).getText();
     }
 
+    Color background(int row, int column) {
+        return renderer.getTableCellRendererComponent(table, model.getValueAt(row, column), false, false, row, column)
+                .getBackground();
+    }
+
+    Color foreground(int row, int column) {
+        return renderer.getTableCellRendererComponent(table, model.getValueAt(row, column), false, false, row, column)
+                .getForeground();
+    }
+
     boolean tooltipRendersHtml() {
         return !Boolean.TRUE.equals(table.createToolTip().getClientProperty("html.disable"));
     }
@@ -263,8 +273,11 @@ public final class ChangeView {
             setHorizontalAlignment(number ? SwingConstants.RIGHT : SwingConstants.LEADING);
             setBorder(new EmptyBorder(0, 6, 0, 6));
             if (!selected) {
-                setBackground(background(model.kind(row), column < 2));
-                setForeground(ThemeColors.get(number ? ColorToken.MUTED : ColorToken.TEXT));
+                Color background = background(model.kind(row), column < 2);
+                setBackground(background);
+                // 흐린 번호는 강조 바탕 위에서 대비가 모자란다 — 그때는 본문 글자색
+                boolean plain = background.equals(ThemeColors.get(ColorToken.TERM));
+                setForeground(ThemeColors.get(number && plain ? ColorToken.MUTED : ColorToken.TEXT));
             }
             return this;
         }

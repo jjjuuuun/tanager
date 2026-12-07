@@ -2,6 +2,7 @@ package tanager.ui.files;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.awt.Color;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import javax.swing.LookAndFeel;
@@ -14,7 +15,10 @@ import org.junit.jupiter.api.Test;
 import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.LineDiff;
 import tanager.ui.i18n.Msg;
+import tanager.ui.theme.ChangeTint;
+import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
+import tanager.ui.theme.ThemeColors;
 
 /** 바뀐 내용 보기(#374): 이전 · 지금을 나란히, 바뀐 줄을 강조. 글자는 테스트 JVM 의 한국어다. */
 class ChangeViewTest {
@@ -133,5 +137,28 @@ class ChangeViewTest {
 
         // then
         assertThat(view.tooltipRendersHtml()).isFalse();
+    }
+
+    @Test
+    @DisplayName("뺀 쪽은 왼쪽 칸이, 더한 쪽은 오른쪽 칸이 강조 바탕이고 같은 줄은 터미널 바탕이다")
+    void highlightsChangedSides() {
+        // given
+        ChangeView view = new ChangeView("a.txt");
+
+        // when
+        view.show(between("a\nb\n", "a\nB\n"));
+
+        // then
+        Color term = ThemeColors.get(ColorToken.TERM);
+        assertThat(view.background(0, 1)).isEqualTo(term);
+        assertThat(view.background(0, 3)).isEqualTo(term);
+        assertThat(view.background(1, 0)).isEqualTo(ChangeTint.REMOVED.line());
+        assertThat(view.background(1, 1)).isEqualTo(ChangeTint.REMOVED.line());
+        assertThat(view.background(1, 2)).isEqualTo(ChangeTint.ADDED.line());
+        assertThat(view.background(1, 3)).isEqualTo(ChangeTint.ADDED.line());
+        // 번호는 같은 줄에서 흐리게, 강조 바탕 위에서는 본문 글자색 — 흐린 글자는 강조 바탕 위 대비가 4.5 에 못 미친다
+        assertThat(view.foreground(0, 0)).isEqualTo(ThemeColors.get(ColorToken.MUTED));
+        assertThat(view.foreground(1, 0)).isEqualTo(ThemeColors.get(ColorToken.TEXT));
+        assertThat(view.foreground(1, 2)).isEqualTo(ThemeColors.get(ColorToken.TEXT));
     }
 }
