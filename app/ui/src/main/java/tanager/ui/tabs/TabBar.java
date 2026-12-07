@@ -578,7 +578,13 @@ public final class TabBar {
             if (row.onClose(i, event.getX(), offset)) {
                 return Msg.TAB_CLOSE.text();
             }
-            return tabs.get(i).title().tooltip(row.slots().get(i).truncated()).orElse(null);
+            TabBar.Entry tab = tabs.get(i);
+            Optional<String> tooltip = tab.title().tooltip(row.slots().get(i).truncated());
+            if (awaiting.contains(tab.id())) {
+                // 점의 색만으로 알리지 않는다(#375)
+                return Msg.TAB_AWAITING_INPUT.text(tooltip.orElse(tab.title().text()));
+            }
+            return tooltip.orElse(null);
         }
 
         @Override

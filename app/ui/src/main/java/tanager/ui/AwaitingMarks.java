@@ -48,6 +48,11 @@ final class AwaitingMarks {
         conversations = Map.copyOf(next);
     }
 
+    /** 지금 표시 중인 창들 — 바뀌지 않았으면 다시 그리지 않으려고 쓴다. */
+    Set<PaneId> shown() {
+        return shown;
+    }
+
     /** {@code pane} 의 머리줄에 표시하는가. */
     boolean pane(PaneId pane) {
         return shown.contains(pane);

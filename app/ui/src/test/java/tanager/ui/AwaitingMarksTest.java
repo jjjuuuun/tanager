@@ -151,4 +151,18 @@ class AwaitingMarksTest {
         // then
         assertThat(marks.pane(P1)).isTrue();
     }
+
+    @Test
+    @DisplayName("같은 기다림이 다시 알려지면 표시 중인 창은 그대로다 — 화면이 다시 그리지 않을 수 있다")
+    void sameAwaitingKeepsShown() {
+        // given
+        marks.awaitingChanged(Set.of(P1), Optional.of(P2));
+        Set<PaneId> before = marks.shown();
+
+        // when
+        marks.awaitingChanged(Set.of(P1), Optional.of(P2));
+
+        // then
+        assertThat(marks.shown()).isEqualTo(before).containsExactly(P1);
+    }
 }

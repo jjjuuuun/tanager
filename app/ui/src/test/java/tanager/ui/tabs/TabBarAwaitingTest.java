@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.time.Duration;
 import java.util.List;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.TabId;
+import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
@@ -142,5 +144,28 @@ class TabBarAwaitingTest {
 
         @Override
         public void chooseShell(JComponent invoker) {}
+    }
+
+    @Test
+    @DisplayName("기다리는 탭의 툴팁은 입력 대기를 글로도 알린다 — 점의 색만으로 알리지 않는다")
+    void awaitingTabTooltipSaysSo() {
+        // given
+        TabBar bar = bar();
+        bar.awaiting(Set.of(T2));
+
+        // when
+        String awaitingTip = tooltipAt(bar, bar.awaitingDot(1));
+        String otherTip = tooltipAt(bar, bar.awaitingDot(0));
+
+        // then
+        assertThat(awaitingTip)
+                .isEqualTo(Msg.TAB_AWAITING_INPUT.text(new TabTitle.Auto("cmd", Optional.of("work")).text()));
+        assertThat(otherTip).isNull();
+    }
+
+    private static String tooltipAt(TabBar bar, Point dot) {
+        MouseEvent over = new MouseEvent(
+                bar.component(), MouseEvent.MOUSE_MOVED, System.currentTimeMillis(), 0, dot.x + 20, dot.y, 0, false);
+        return bar.component().getToolTipText(over);
     }
 }

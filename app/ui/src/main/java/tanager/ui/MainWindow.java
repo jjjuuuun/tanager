@@ -526,8 +526,13 @@ final class MainWindow {
         if (closing) {
             return;
         }
-        awaiting.awaitingChanged(next, lookedAt()).ifPresent(this::seen);
-        showAwaiting();
+        Set<PaneId> before = awaiting.shown();
+        Optional<PaneId> seen = awaiting.awaitingChanged(next, lookedAt());
+        seen.ifPresent(this::seen);
+        // 경로가 바뀔 때마다 오는 SessionsChanged 에도 불린다 — 표시가 그대로면 다시 그리지 않는다
+        if (seen.isPresent() || !before.equals(awaiting.shown())) {
+            showAwaiting();
+        }
     }
 
     /** 창마다 그 창에서 도는 대화가 바뀌었다(#386) — 기다리는 창의 대화 줄을 찾는다(#375). EDT 에서 부른다. */

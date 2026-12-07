@@ -168,6 +168,7 @@ public enum Msg {
     SHELL_DEFAULT_NOT_SAVED("shell.defaultNotSaved"),
     TAB_NEW("tab.new"),
     TAB_CLOSE("tab.close"),
+    TAB_AWAITING_INPUT("tab.awaitingInput"),
     TAB_SCROLL_LEFT("tab.scrollLeft"),
     TAB_SCROLL_RIGHT("tab.scrollRight"),
     TAB_RENAME_HINT("tab.renameHint"),
