@@ -44,8 +44,8 @@ public record ChangeSummary(Kind kind, int added, int removed, boolean approxima
         return new ChangeSummary(Kind.COUNTED, added, removed);
     }
 
-    /** 근사로 센 요약. */
-    public static ChangeSummary approximate(int added, int removed) {
+    /** 근사로 센 요약(계산 예산을 넘어 최소보다 클 수 있다). */
+    public static ChangeSummary estimated(int added, int removed) {
         return new ChangeSummary(Kind.COUNTED, added, removed, true);
     }
 

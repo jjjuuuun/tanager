@@ -44,18 +44,26 @@ public sealed interface FileChange {
     static FileChange between(Optional<byte[]> before, Optional<byte[]> after) {
         FileText old = before.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), Format.EMPTY));
         FileText now = after.map(FileText::decode).orElseGet(() -> new FileText.Text(List.of(), Format.EMPTY));
-        if (old instanceof FileText.Binary || now instanceof FileText.Binary) {
-            return new Binary();
-        }
-        if (old instanceof FileText.Text(List<String> oldLines, Format oldFormat)
-                && now instanceof FileText.Text(List<String> nowLines, Format nowFormat)) {
-            return new Compared(
-                    LineDiff.of(oldLines, nowLines), before.isEmpty(), after.isEmpty(), oldFormat, nowFormat);
-        }
-        // 이진이 아니고 둘 다 글자도 아니면 한쪽이 크다
-        return new TooLarge();
+        // sealed 전수 검사 — 이진이 큰 파일보다 먼저다
+        return switch (old) {
+            case FileText.Binary binary -> new Binary();
+            case FileText.TooLarge large -> now instanceof FileText.Binary ? new Binary() : new TooLarge();
+            case FileText.Text(List<String> oldLines, Format oldFormat) ->
+                switch (now) {
+                    case FileText.Binary binary -> new Binary();
+                    case FileText.TooLarge large -> new TooLarge();
+                    case FileText.Text(List<String> nowLines, Format nowFormat) ->
+                        new Compared(
+                                LineDiff.of(oldLines, nowLines),
+                                before.isEmpty(),
+                                after.isEmpty(),
+                                oldFormat,
+                                nowFormat);
+                };
+        };
     }
 
+    /** 목록에 보일 요약. */
     default ChangeSummary summary() {
         return switch (this) {
             case NoSnapshot none -> ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT);

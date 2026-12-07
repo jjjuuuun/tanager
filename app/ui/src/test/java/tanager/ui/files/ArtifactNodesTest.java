@@ -206,7 +206,7 @@ class ArtifactNodesTest {
         List<FileNode> groups = nodes(
                 new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A, C), 0)),
                 new ArtifactPart.Changes(
-                        ID, Map.of(A.file(), ChangeSummary.approximate(3, 3), C.file(), ChangeSummary.counted(1, 0))));
+                        ID, Map.of(A.file(), ChangeSummary.estimated(3, 3), C.file(), ChangeSummary.counted(1, 0))));
 
         // then
         FileNode conversation = groups.getFirst().children().getFirst();

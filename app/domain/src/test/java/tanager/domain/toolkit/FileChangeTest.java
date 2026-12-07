@@ -126,7 +126,7 @@ class FileChangeTest {
         ChangeSummary summary = new FileChange.Compared(diff, false, false, Format.EMPTY, Format.EMPTY).summary();
 
         // then
-        assertThat(summary).isEqualTo(ChangeSummary.approximate(1, 0));
+        assertThat(summary).isEqualTo(ChangeSummary.estimated(1, 0));
         assertThat(summary.approximate()).isTrue();
         assertThat(ChangeSummary.counted(1, 0).approximate()).isFalse();
         assertThatThrownBy(() -> new ChangeSummary(ChangeSummary.Kind.BINARY, 0, 0, true))
