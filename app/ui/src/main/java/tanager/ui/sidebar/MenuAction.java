@@ -25,5 +25,13 @@ enum MenuAction {
     /** 대화의 요약을 클립보드에 넣는다(#219). */
     COPY_SUMMARY,
     /** 그 폴더에서 새 창을 열고 {@code claude --continue}(#219). */
-    CONTINUE_HERE
+    CONTINUE_HERE,
+    /** 대화 이름 바꾸기(#377). Tanager 저장 파일에만 남는다. */
+    RENAME_CONVERSATION,
+    /** 대화 보관(#377) — 트리 · 대화 수에서 숨긴다. 지우지 않는다. */
+    ARCHIVE,
+    /** 보관한 대화를 꺼낸다(#377). */
+    UNARCHIVE,
+    /** 그 폴더의 보관한 대화를 보이거나 감춘다(#377). */
+    TOGGLE_ARCHIVED
 }

@@ -5,14 +5,18 @@ import java.lang.System.Logger.Level;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import tanager.application.port.out.ConversationError;
 import tanager.application.port.out.ConversationProcess;
 import tanager.application.port.out.ConversationQuery;
@@ -31,7 +35,8 @@ import tanager.domain.shared.Result;
  * 같은 {@link ClaudeLocations} 로 정한다 — {@code CLAUDE_CONFIG_DIR} · 설정 {@code userDir} · {@code projectsDir} 로 옮길 수 있다(#251).
  * 폴더 이름의 인코딩은
  * 되돌릴 수 없으므로 파일 안의 {@code cwd} 를 쓴다. 파일마다 앞부분({@link TranscriptHead#MAX_LINES} 줄 · {@link
- * TranscriptHead#MAX_BYTES} 바이트)만 읽고, 파일을 쓰지 않는다. 읽은 내용(요약 포함)은 로그에 남기지 않는다 — 로그는 파일 수 · 건너뛴 수 · 걸린
+ * TranscriptHead#MAX_BYTES} 바이트)과 {@code /rename} 이름을 찾을 끝부분({@link TranscriptTail#MAX_BYTES} 바이트, #377)만 읽고, 파일을 쓰지 않는다.
+ * 끝부분은 앞부분이 파일 전체를 이미 읽었으면 열지 않고, 결과를 (크기, 수정 시각)으로 기억해 바뀌지 않은 파일은 다시 열지 않는다. 읽은 내용(요약 포함)은 로그에 남기지 않는다 — 로그는 파일 수 · 건너뛴 수 · 걸린
  * 시간뿐이다.
  */
 public final class ClaudeProjectsImporter implements ConversationSource {
@@ -40,6 +45,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     private static final String EXTENSION = ".jsonl";
 
     private final FileOpener opener;
+    // 끝부분에서 읽은 /rename 이름(#377). 같은 (크기, 수정 시각)이면 다시 열지 않는다 — 읽을 때 본 파일만 남긴다
+    private final Map<Path, TailStamp> tails = new ConcurrentHashMap<>();
 
     /** {@code ServiceLoader} 용. */
     public ClaudeProjectsImporter() {
@@ -115,6 +122,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
         for (Path file : files) {
             read(env, file, tally).ifPresent(conversations::add);
         }
+        Set<Path> seen = Set.copyOf(files);
+        tails.keySet().removeIf(file -> file.startsWith(projects) && !seen.contains(file));
         conversations.sort(
                 Comparator.comparing(PastConversation::lastActive).reversed().thenComparing(c -> c.id().value()));
         LOG.log(
@@ -223,10 +232,10 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             return Optional.empty();
         }
         TranscriptHead head;
-        Instant modified;
+        BasicFileAttributes attributes;
         try {
-            head = TranscriptHead.read(opener.open(file));
-            modified = Files.getLastModifiedTime(file).toInstant();
+            attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            head = TranscriptHead.read(opener.open(file), attributes.size());
         } catch (IOException e) {
             tally.unreadable++;
             tally.skipped++;
@@ -243,8 +252,33 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             tally.skipped++;
             return Optional.empty();
         }
-        return Optional.of(new PastConversation(VisitSource.CLAUDE_CODE, id.get(), cwd.get(), head.title(), modified));
+        Instant modified = attributes.lastModifiedTime().toInstant();
+        Optional<String> renamed = (head.complete() ? head.customTitle() : customTitle(file, attributes))
+                .flatMap(PastConversation::summarize);
+        return Optional.of(
+                new PastConversation(VisitSource.CLAUDE_CODE, id.get(), cwd.get(), head.title(), modified, renamed));
     }
+
+    // /rename 이름(#377). 끝부분을 못 읽으면 이름 없이 보인다 — 대화 목록은 앞부분만으로 충분하다
+    private Optional<String> customTitle(Path file, BasicFileAttributes attributes) {
+        long size = attributes.size();
+        FileTime modified = attributes.lastModifiedTime();
+        TailStamp known = tails.get(file);
+        if (known != null && known.size() == size && known.modified().equals(modified)) {
+            return known.customTitle();
+        }
+        try {
+            Optional<String> title = TranscriptTail.customTitle(opener.open(file), size);
+            tails.put(file, new TailStamp(size, modified, title));
+            return title;
+        } catch (IOException e) {
+            tails.remove(file);
+            return Optional.empty();
+        }
+    }
+
+    // 끝부분을 읽은 때의 파일 크기 · 수정 시각과 그때 찾은 원문 이름. 내용은 이름 하나뿐이고 로그에 싣지 않는다
+    private record TailStamp(long size, FileTime modified, Optional<String> customTitle) {}
 
     /** 한 번의 scan 안에서만 쓰는 셈. */
     private static final class Tally {

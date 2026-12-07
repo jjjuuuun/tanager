@@ -7,6 +7,7 @@ import java.util.Optional;
 import tanager.domain.history.Alias;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.ui.html.Html;
@@ -52,7 +53,28 @@ final class SidebarText {
      * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 툴팁 기준 폭 — {@link tanager.ui.theme.Spacing#TOOLTIP_WIDTH}) · 절대 시각과 세션 ID 앞 8자 · (실행 중이면 그 사실) · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
      */
     static String conversationTooltip(PastConversation conversation, boolean running, ZoneId zone, Locale locale) {
-        String summary = ConversationText.summary(conversation);
+        return conversationTooltip(
+                conversation, ConversationText.summary(conversation), Optional.empty(), running, false, zone, locale);
+    }
+
+    /**
+     * 트리의 대화 줄 툴팁 — 보이는 이름(#377)으로, 이름이 첫 메시지 요약과 다르면 요약을 한 줄 더 보이고, 보관한 대화면 그 사실을 붙인다.
+     */
+    static String conversationTooltip(TreeNode.Conversation row, ZoneId zone, Locale locale) {
+        String label = ConversationText.label(row);
+        Optional<String> firstMessage = row.conversation().title().filter(title -> !title.equals(label));
+        return conversationTooltip(
+                row.conversation(), label, firstMessage, row.running(), row.archived(), zone, locale);
+    }
+
+    private static String conversationTooltip(
+            PastConversation conversation,
+            String summary,
+            Optional<String> firstMessage,
+            boolean running,
+            boolean archived,
+            ZoneId zone,
+            Locale locale) {
         String id = conversation.id().value();
         String shortId = id.substring(0, Math.min(ID_PREFIX, id.length()));
         // 긴 요약은 툴팁 기준 폭에서 낱말 사이로 줄을 바꾼다(#306 — 전의 <div style="width"> 는 한글을 글자마다 끊었다)
@@ -60,10 +82,16 @@ final class SidebarText {
         for (String line : Html.tooltipLines(summary)) {
             html.append(Html.escape(line)).append("<br>");
         }
+        if (firstMessage.isPresent()) {
+            for (String line : Html.tooltipLines(Msg.SIDEBAR_CONVERSATION_FIRST_MESSAGE.text(firstMessage.get()))) {
+                html.append(Html.escape(line)).append("<br>");
+            }
+        }
         return html
                 + Html.escape(ConversationDates.full(conversation.lastActive(), zone, locale)) + " · "
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
                 + (running ? Html.escape(Msg.SIDEBAR_CONVERSATION_RUNNING.text()) + "<br>" : "")
+                + (archived ? Html.escape(Msg.SIDEBAR_CONVERSATION_ARCHIVED.text()) + "<br>" : "")
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
     }
 

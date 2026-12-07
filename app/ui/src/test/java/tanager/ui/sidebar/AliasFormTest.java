@@ -8,6 +8,7 @@ import java.util.function.Supplier;
 import javax.swing.SwingUtilities;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.ui.i18n.Msg;
 
 /** 별칭 입력칸: 확인을 누르면 검사하고, 틀리면 칸 안에 오류를 보이며 닫히지 않는다(#86). */
 class AliasFormTest {
@@ -93,5 +94,37 @@ class AliasFormTest {
     void prefillsCurrentAlias() {
         assertThat(onEdt(() -> new AliasForm(Optional.of("작업")).field().getText()))
                 .isEqualTo("작업");
+    }
+
+    @Test
+    @DisplayName("대화 이름 칸: 미리 채운 70자 /rename 이름을 그대로 확인하면 검사 없이 그 값이다 — 64자 검사에 막히지 않는다(#377)")
+    void unchangedLongConversationNamePasses() {
+        // given
+        String renamed = "가".repeat(70);
+
+        // when
+        AliasForm form = onEdt(() -> AliasForm.conversationName(Optional.of(renamed)));
+        Optional<Optional<String>> result = onEdt(form::submit);
+
+        // then
+        assertThat(result).contains(Optional.of(renamed));
+        assertThat(onEdt(() -> form.error().isVisible())).isFalse();
+    }
+
+    @Test
+    @DisplayName("대화 이름 칸: 고친 값은 그대로 64자 검사를 받는다(#377)")
+    void editedLongConversationNameRejected() {
+        // given
+        AliasForm form = onEdt(() -> AliasForm.conversationName(Optional.of("가".repeat(70))));
+
+        // when
+        Optional<Optional<String>> result = onEdt(() -> {
+            form.field().setText("나".repeat(70));
+            return form.submit();
+        });
+
+        // then
+        assertThat(result).isEmpty();
+        assertThat(onEdt(() -> form.error().getText())).isEqualTo(Msg.CONVERSATION_NAME_TOO_LONG.text(64));
     }
 }

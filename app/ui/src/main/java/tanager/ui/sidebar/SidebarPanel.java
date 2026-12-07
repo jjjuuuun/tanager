@@ -13,6 +13,7 @@ import java.time.InstantSource;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -48,6 +49,7 @@ import tanager.application.port.in.OpenChoices;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.Alias;
+import tanager.domain.history.ConversationLabel;
 import tanager.domain.history.ConversationRef;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryError;
@@ -97,6 +99,7 @@ public final class SidebarPanel {
     private static final String ESCAPE = "tanager.sidebar.escape";
     private static final String TO_TREE = "tanager.sidebar.toTree";
     private static final String OPEN_KEY = "tanager.sidebar.open";
+    private static final String RENAME_KEY = "tanager.sidebar.rename";
     // 시안 B 의 줄 높이
     private static final int ROW_HEIGHT = 26;
     // 패널 머리 높이와 « 버튼(24×24)
@@ -121,6 +124,8 @@ public final class SidebarPanel {
     // 폴더별 보일 대화 수("더 보기"로 늘린 것)와, 다시 그린 트리에서 더 보기를 누르면 보일 수
     private final Map<WorkspacePath, Integer> shownConversations = new HashMap<>();
     private final Map<WorkspacePath, Integer> nextPage = new HashMap<>();
+    // 보관한 대화를 보이는 폴더(#377 "보관한 대화 보기"). 저장하지 않는다
+    private final Set<WorkspacePath> showArchived = new HashSet<>();
     private Optional<ExpansionState> beforeSearch = Optional.empty();
     private Runnable leave = () -> {};
     private Runnable onCollapse = () -> {};
@@ -369,7 +374,7 @@ public final class SidebarPanel {
         if (nowSearching && !searching) {
             beforeSearch = Optional.of(before);
         }
-        HistoryTree next = query.tree(text, showHidden, Map.copyOf(shownConversations));
+        HistoryTree next = query.tree(text, showHidden, Map.copyOf(shownConversations), Set.copyOf(showArchived));
         rebuild(next, nowSearching);
         model.reload();
         ExpansionState.Restored restored;
@@ -410,8 +415,9 @@ public final class SidebarPanel {
     private static Optional<ConversationScope> scopeOf(SidebarItem item) {
         return item.target().flatMap(target -> switch (target) {
             case MenuTarget.Folder folder -> Optional.of(ConversationScope.of(folder.path()));
-            case MenuTarget.Conversation(var conversation) ->
-                Optional.of(new ConversationScope(conversation.cwd(), Optional.of(conversation.id())));
+            case MenuTarget.Conversation c ->
+                Optional.of(new ConversationScope(
+                        c.conversation().cwd(), Optional.of(c.conversation().id())));
             case MenuTarget.Environment _ -> Optional.empty();
         });
     }
@@ -493,15 +499,14 @@ public final class SidebarPanel {
     }
 
     private static Optional<PastConversation> conversationOf(MenuTarget target) {
-        return target instanceof MenuTarget.Conversation(PastConversation c) ? Optional.of(c) : Optional.empty();
+        return target instanceof MenuTarget.Conversation c ? Optional.of(c.conversation()) : Optional.empty();
     }
 
     // 폴더는 포커스 창 옆에 그 경로를, 대화는 그 자리에서 이어서 한다
     private void openBeside(MenuTarget target, OpenPlacement placement) {
         switch (target) {
             case MenuTarget.Folder folder -> opener.open(folder.path(), Optional.empty(), Optional.of(placement));
-            case MenuTarget.Conversation(var conversation) ->
-                conversations.resume(conversation, Optional.of(placement));
+            case MenuTarget.Conversation c -> conversations.resume(c.conversation(), Optional.of(placement));
             case MenuTarget.Environment _ -> {}
         }
     }
@@ -601,16 +606,44 @@ public final class SidebarPanel {
                 showHidden = !showHidden;
                 refresh();
             }
+            case RENAME_CONVERSATION -> conversationTarget(target.orElseThrow()).ifPresent(this::rename);
+            case ARCHIVE, UNARCHIVE ->
+                conversationTarget(target.orElseThrow())
+                        .ifPresent(c -> reportLabel(
+                                manage.archiveConversation(c.conversation().key(), action == MenuAction.ARCHIVE)));
+            case TOGGLE_ARCHIVED -> {
+                if (target.orElseThrow() instanceof MenuTarget.Folder folder) {
+                    if (!showArchived.remove(folder.path())) {
+                        showArchived.add(folder.path());
+                    }
+                    refresh();
+                }
+            }
             case EXPAND_ALL, COLLAPSE_ALL -> expandAll(item.key(), action == MenuAction.EXPAND_ALL);
             // 열기 동작은 open(MenuItem, …) 이 한다 — FolderMenu 항목이 아니라 여기까지 오지 않는다
             case OPEN_RIGHT, OPEN_DOWN, OPEN_WITH, NEW_PANE, OPEN_NEW_TAB, CONTINUE_HERE -> {}
         }
     }
 
+    private static Optional<MenuTarget.Conversation> conversationTarget(MenuTarget target) {
+        return target instanceof MenuTarget.Conversation c ? Optional.of(c) : Optional.empty();
+    }
+
+    // 입력칸에는 Tanager 이름, 없으면 Claude Code /rename 이름을 먼저 보인다(#377). /rename 이름을 그대로 두고 확인하면 Tanager 이름을
+    // 지운다 — 같은 글자를 저장해 두면 나중에 Claude Code 에서 바꾼 이름이 가려진다
+    private void rename(MenuTarget.Conversation target) {
+        PastConversation c = target.conversation();
+        interactions
+                .editConversationName(target.name().or(c::customTitle))
+                .map(name ->
+                        name.map(String::strip).filter(n -> !c.customTitle().equals(Optional.of(n))))
+                .ifPresent(name -> reportLabel(manage.renameConversation(c.key(), name)));
+    }
+
     private static Optional<WorkspacePath> pathOf(MenuTarget target) {
         return switch (target) {
             case MenuTarget.Folder folder -> Optional.of(folder.path());
-            case MenuTarget.Conversation(var conversation) -> Optional.of(conversation.cwd());
+            case MenuTarget.Conversation c -> Optional.of(c.conversation().cwd());
             case MenuTarget.Environment _ -> Optional.empty();
         };
     }
@@ -628,6 +661,21 @@ public final class SidebarPanel {
                 LOG.log(System.Logger.Level.WARNING, "이력을 바꾸지 못했다", failure);
             } else {
                 result.error().ifPresent(error -> LOG.log(System.Logger.Level.INFO, "이력 변경 거부: {0}", error));
+            }
+        });
+    }
+
+    // 바뀐 표시 정보는 HistoryChanged 로 트리에 다시 그려진다. 거부(그사이 대화가 사라짐 등)는 남기기만 한다 — 내용은 로그에 싣지 않는다
+    private static void reportLabel(CompletionStage<Result<ConversationLabel, HistoryError>> reply) {
+        reply.whenComplete((result, failure) -> {
+            if (failure != null) {
+                LOG.log(System.Logger.Level.WARNING, "대화 표시 정보를 바꾸지 못했다", failure);
+            } else {
+                result.error()
+                        .ifPresent(error -> LOG.log(
+                                System.Logger.Level.INFO,
+                                "대화 표시 정보 변경 거부: {0}",
+                                error.getClass().getSimpleName()));
             }
         });
     }
@@ -672,6 +720,17 @@ public final class SidebarPanel {
                 Optional.ofNullable(tree.getSelectionPath()).ifPresent(path -> {
                     Rectangle bounds = tree.getPathBounds(path);
                     showMenu(path, bounds.x, bounds.y + bounds.height);
+                });
+            }
+        });
+        // F2: 대화는 이름 바꾸기, 폴더는 별칭(#377). JTree 기본 F2(편집 시작)는 편집하지 않는 트리라 쓰지 않는다
+        tree.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("F2"), RENAME_KEY);
+        tree.getActionMap().put(RENAME_KEY, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                selectedItem().ifPresent(item -> {
+                    perform(MenuAction.RENAME_CONVERSATION, item);
+                    perform(MenuAction.ALIAS, item);
                 });
             }
         });
@@ -937,7 +996,11 @@ public final class SidebarPanel {
                                     Optional.of(tooltip),
                                     SidebarItem.Kind.FOLDER,
                                     folder.matched(),
-                                    Optional.of(new MenuTarget.Folder(folder.path(), folder.visit())),
+                                    Optional.of(new MenuTarget.Folder(
+                                            folder.path(),
+                                            folder.visit(),
+                                            folder.archived(),
+                                            showArchived.contains(folder.path()))),
                                     folder.visit().map(v -> v.hidden()).orElse(false),
                                     folder.missing(),
                                     decoration(claude, waiting, folder.conversations())));
@@ -970,18 +1033,19 @@ public final class SidebarPanel {
         String text = folderText();
         for (TreeNode.Conversation row : conversations.rows()) {
             PastConversation c = row.conversation();
-            String summary = ConversationText.summary(c);
+            String summary = ConversationText.label(row);
             add(
                     folderNode,
                     new SidebarItem(
                             Nodes.keyOf(row),
                             summary,
                             Optional.empty(),
-                            Optional.of(SidebarText.conversationTooltip(c, row.running(), zone, locale)),
+                            Optional.of(SidebarText.conversationTooltip(row, zone, locale)),
                             SidebarItem.Kind.CONVERSATION,
                             row.matched(),
-                            Optional.of(new MenuTarget.Conversation(c)),
-                            false,
+                            Optional.of(
+                                    new MenuTarget.Conversation(c, row.name().map(Alias::value), row.archived())),
+                            row.archived(),
                             false,
                             new SidebarItem.Decoration.Dated(
                                     ConversationDates.compact(c.lastActive(), clock.instant(), zone),

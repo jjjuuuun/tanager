@@ -652,10 +652,10 @@ class JsonStateRepositoryTest {
 
     static Stream<Arguments> reshapedNewerFiles() {
         return Stream.of(
-                Arguments.of("history 가 배열 · .bak 있음", "v4-reshaped.json", true),
-                Arguments.of("history 가 배열 · .bak 없음", "v4-reshaped.json", false),
-                Arguments.of("entries 가 객체 · .bak 있음", "v4-reshaped-entries.json", true),
-                Arguments.of("entries 가 객체 · .bak 없음", "v4-reshaped-entries.json", false));
+                Arguments.of("history 가 배열 · .bak 있음", "newer-reshaped.json", true),
+                Arguments.of("history 가 배열 · .bak 없음", "newer-reshaped.json", false),
+                Arguments.of("entries 가 객체 · .bak 있음", "newer-reshaped-entries.json", true),
+                Arguments.of("entries 가 객체 · .bak 없음", "newer-reshaped-entries.json", false));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -664,7 +664,7 @@ class JsonStateRepositoryTest {
     void newerSchemaWithReshapedHistoryIsReadOnlyNotCorrupt(String caseName, String fixtureName, boolean withBackup)
             throws IOException {
         // given
-        write(file(), fixture(fixtureName));
+        write(file(), NewerState.fixture(fixtureName));
         byte[] before = Files.readAllBytes(file());
         if (withBackup) {
             write(dir.resolve("state.json.bak"), fixture("v1-history.json"));
@@ -677,7 +677,7 @@ class JsonStateRepositoryTest {
 
         // then
         assertThat(result.access()).isEqualTo(StoreAccess.READ_ONLY);
-        assertThat(result.notices()).containsExactly(new HistoryLoadNotice.NewerSchema(4));
+        assertThat(result.notices()).containsExactly(new HistoryLoadNotice.NewerSchema(NewerState.VERSION));
         assertThat(result.history()).isEqualTo(WorkHistory.empty(HistoryPolicy.DEFAULT));
         assertThat(saved.error()).containsInstanceOf(HistoryStoreError.ReadOnly.class);
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
@@ -711,10 +711,10 @@ class JsonStateRepositoryTest {
     }
 
     @Test
-    @DisplayName("schemaVersion 4 은 읽을 수 있는 만큼 읽고 읽기 전용이며 저장은 ReadOnly 이고 파일은 그대로다")
+    @DisplayName("상위 버전(지금 + 1)은 읽을 수 있는 만큼 읽고 읽기 전용이며 저장은 ReadOnly 이고 파일은 그대로다")
     void newerSchemaOpensReadOnly() throws IOException {
         // given
-        write(file(), fixture("v4-newer.json"));
+        write(file(), NewerState.fixture("newer.json"));
         byte[] before = Files.readAllBytes(file());
         JsonStateRepository repository = repository();
 
@@ -725,7 +725,7 @@ class JsonStateRepositoryTest {
         // then
         assertThat(result.history().find(path(WINDOWS, "C:\\work\\infra"))).isPresent();
         assertThat(result.access()).isEqualTo(StoreAccess.READ_ONLY);
-        assertThat(result.notices()).containsExactly(new HistoryLoadNotice.NewerSchema(4));
+        assertThat(result.notices()).containsExactly(new HistoryLoadNotice.NewerSchema(NewerState.VERSION));
         assertThat(saved.error()).containsInstanceOf(HistoryStoreError.ReadOnly.class);
         assertThat(Files.readAllBytes(file())).isEqualTo(before);
         assertThat(dir.resolve("state.json.bak")).doesNotExist();
@@ -734,14 +734,14 @@ class JsonStateRepositoryTest {
     static Stream<Arguments> integralNewerVersions() {
         return Stream.of(
                 Arguments.of("int 범위를 넘는 정수", "3000000000", 3_000_000_000L),
-                Arguments.of("정수 값인 소수", "4.0", 4L),
+                Arguments.of("정수 값인 소수", NewerState.VERSION + ".0", NewerState.VERSION),
                 Arguments.of("long 범위를 넘는 정수", "100000000000000000000000000000", Long.MAX_VALUE),
                 Arguments.of("long 범위를 넘는 정수 값인 소수", "1e30", Long.MAX_VALUE));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("integralNewerVersions")
-    @DisplayName("정수 값인 schemaVersion 이 현재(3)보다 크면 형식과 범위에 상관없이 상위 버전이다 — 읽기 전용 · 파일 그대로 · 옮기지 않음")
+    @DisplayName("정수 값인 schemaVersion 이 현재 버전보다 크면 형식과 범위에 상관없이 상위 버전이다 — 읽기 전용 · 파일 그대로 · 옮기지 않음")
     void integralVersionAboveCurrentIsNewerSchema(String caseName, String version, long expected) throws IOException {
         // given
         String content = "{ \"schemaVersion\": " + version + ", \"history\": { \"entries\": ["
@@ -1106,7 +1106,7 @@ class JsonStateRepositoryTest {
 
         // then
         JsonNode root = JSON.readTree(Files.readAllBytes(file()));
-        assertThat(root.get("schemaVersion").intValue()).isEqualTo(3);
+        assertThat(root.get("schemaVersion").intValue()).isEqualTo(4);
         JsonNode wsl = entryAt(root, "/home/me/proj");
         assertThat(wsl.get("env")).isEqualTo(JSON.readTree("{\"kind\":\"wsl\",\"distro\":\"Ubuntu-24.04\"}"));
         assertThat(wsl.get("firstVisited").stringValue()).isEqualTo("2026-11-20T09:12:03Z");
@@ -1151,7 +1151,7 @@ class JsonStateRepositoryTest {
                 .isEqualTo(JSON.readTree("{\"env\":{\"kind\":\"windows\"},\"path\":\"C:\\\\work\\\\infra\"}"));
         assertThat(after.get("window")).isEqualTo(original.get("window"));
         assertThat(after.get("futureFeature")).isEqualTo(original.get("futureFeature"));
-        assertThat(after.get("schemaVersion").intValue()).isEqualTo(3);
+        assertThat(after.get("schemaVersion").intValue()).isEqualTo(4);
         assertThat(after.get("history").get("entries")).hasSize(3);
     }
 

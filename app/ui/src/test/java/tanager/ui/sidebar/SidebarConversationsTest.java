@@ -30,6 +30,8 @@ import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationKey;
+import tanager.domain.history.ConversationLabel;
 import tanager.domain.history.ConversationRef;
 import tanager.domain.history.DirectoryTree;
 import tanager.domain.history.HistoryError;
@@ -67,7 +69,7 @@ class SidebarConversationsTest {
     private final AtomicReference<Set<ConversationRef>> running = new AtomicReference<>(Set.of());
     private final List<Map<WorkspacePath, Integer>> asked = new ArrayList<>();
     // HistoryTreeQuery 와 같은 규칙: 평소에는 20개 + 폴더별 보일 수, 검색 중에는 맞은 대화를 모두
-    private final QueryHistoryTreeUseCase query = (text, showHidden, shown) -> {
+    private final QueryHistoryTreeUseCase query = (text, showHidden, shown, showArchived) -> {
         asked.add(shown);
         boolean searching = !text.isBlank();
         return DirectoryTree.project(
@@ -79,7 +81,8 @@ class SidebarConversationsTest {
                         List.of(UBUNTU),
                         searching ? Integer.MAX_VALUE : TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER,
                         Set.of(),
-                        searching ? Map.of() : shown),
+                        searching ? Map.of() : shown,
+                        showArchived),
                 Set.of(),
                 running.get());
     };
@@ -770,6 +773,11 @@ class SidebarConversationsTest {
         public Optional<Optional<String>> editAlias(Optional<String> current) {
             return Optional.empty();
         }
+
+        @Override
+        public Optional<Optional<String>> editConversationName(Optional<String> current) {
+            return Optional.empty();
+        }
     }
 
     private static final class NoManage implements ManageHistoryUseCase {
@@ -796,6 +804,18 @@ class SidebarConversationsTest {
         @Override
         public CompletionStage<Result<VisitedDirectory, HistoryError>> forget(WorkspacePath path) {
             return never();
+        }
+
+        @Override
+        public CompletionStage<Result<ConversationLabel, HistoryError>> renameConversation(
+                ConversationKey key, Optional<String> name) {
+            return new CompletableFuture<>();
+        }
+
+        @Override
+        public CompletionStage<Result<ConversationLabel, HistoryError>> archiveConversation(
+                ConversationKey key, boolean archived) {
+            return new CompletableFuture<>();
         }
     }
 }
