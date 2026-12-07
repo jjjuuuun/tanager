@@ -121,4 +121,17 @@ class ChangeViewTest {
         assertThat(view.rendersHtml()).isFalse();
         assertThat(view.cell(1, 3)).isEqualTo("    z");
     }
+
+    @Test
+    @DisplayName("줄 툴팁도 HTML 로 그리지 않는다 — <html> 로 시작하는 줄이 원격 이미지를 부르지 않게")
+    void tooltipIsPlainText() {
+        // given
+        ChangeView view = new ChangeView("a.html");
+
+        // when
+        view.show(between("<html><img src=x>\n", "y\n"));
+
+        // then
+        assertThat(view.tooltipRendersHtml()).isFalse();
+    }
 }

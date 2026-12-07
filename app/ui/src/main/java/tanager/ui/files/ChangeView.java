@@ -16,6 +16,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JToolTip;
 import javax.swing.SwingConstants;
 import javax.swing.border.EmptyBorder;
 import javax.swing.table.AbstractTableModel;
@@ -50,7 +51,15 @@ public final class ChangeView {
     private final JPanel center = new JPanel(cards);
     private final JLabel message = new JLabel("", SwingConstants.CENTER);
     private final Model model = new Model();
-    private final JTable table = new JTable(model);
+    private final JTable table = new JTable(model) {
+        // 툴팁은 줄 글자 그대로다 — 남이 쓴 <html> 이 원격 이미지를 부르지 않게
+        @Override
+        public JToolTip createToolTip() {
+            JToolTip tip = super.createToolTip();
+            tip.putClientProperty("html.disable", Boolean.TRUE);
+            return tip;
+        }
+    };
     private final Renderer renderer = new Renderer();
 
     /** @param file 머리에 보일 경로 */
@@ -185,6 +194,10 @@ public final class ChangeView {
         Component drawn =
                 renderer.getTableCellRendererComponent(table, model.getValueAt(row, column), false, false, row, column);
         return ((JLabel) drawn).getText();
+    }
+
+    boolean tooltipRendersHtml() {
+        return !Boolean.TRUE.equals(table.createToolTip().getClientProperty("html.disable"));
     }
 
     boolean rendersHtml() {
