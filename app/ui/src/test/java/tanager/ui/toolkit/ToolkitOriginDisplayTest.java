@@ -6,9 +6,11 @@ import static tanager.ui.toolkit.Items.item;
 
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.domain.toolkit.SourceRef;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitOrigin;
@@ -81,5 +83,32 @@ class ToolkitOriginDisplayTest {
         // then
         assertThat(off).isEqualTo(new Decision.Disabled(Reason.UNAVAILABLE));
         assertThat(on).isEqualTo(new Decision.Send("/formatter:s "));
+    }
+
+    @Test
+    @DisplayName("상세의 원본 줄은 계정 버킷(조직_계정 UUID) 폴더 이름을 … 로 줄이고, 항목의 원본 경로는 그대로다")
+    void accountBucketIsShortenedInDetailOnly() {
+        // given — UUID 는 합성
+        String bucket = "00000000-0000-4000-8000-00000000000a_00000000-0000-4000-8000-00000000000b";
+        ToolkitItem account = new ToolkitItem(
+                Items.CLAUDE,
+                ToolkitKind.SKILL,
+                "anthropic-skills:pdf",
+                ToolkitScope.USER,
+                Optional.empty(),
+                new SourceRef(Items.path("/home/me/.claude/skills/synced/" + bucket + "/pdf/SKILL.md")),
+                List.of(),
+                false,
+                ACCOUNT);
+
+        // when
+        ToolkitDetail detail = ToolkitDetail.of(account, Optional.empty(), Optional.empty(), NOW, SEOUL);
+
+        // then
+        assertThat(detail.source()).isEqualTo("/home/me/.claude/skills/synced/…/pdf/SKILL.md");
+        assertThat(account.source().file().path()).contains(bucket);
+        assertThat(ToolkitDetail.of(skill("tdd", ON), Optional.empty(), Optional.empty(), NOW, SEOUL)
+                        .source())
+                .isEqualTo(skill("tdd", ON).source().file().path());
     }
 }
