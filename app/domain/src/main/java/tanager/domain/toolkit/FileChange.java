@@ -48,25 +48,15 @@ public sealed interface FileChange {
         if (old instanceof FileText.Binary || now instanceof FileText.Binary) {
             return new Binary();
         }
-        return switch (old) {
-            case FileText.Binary binary -> new Binary();
-            case FileText.TooLarge large -> new TooLarge();
-            case FileText.Text(List<String> oldLines, LineEnding oldEnding) ->
-                switch (now) {
-                    case FileText.Binary binary -> new Binary();
-                    case FileText.TooLarge large -> new TooLarge();
-                    case FileText.Text(List<String> nowLines, LineEnding nowEnding) ->
-                        new Compared(
-                                LineDiff.of(oldLines, nowLines),
-                                before.isEmpty(),
-                                after.isEmpty(),
-                                oldEnding,
-                                nowEnding);
-                };
-        };
+        if (old instanceof FileText.Text(List<String> oldLines, LineEnding oldEnding)
+                && now instanceof FileText.Text(List<String> nowLines, LineEnding nowEnding)) {
+            return new Compared(
+                    LineDiff.of(oldLines, nowLines), before.isEmpty(), after.isEmpty(), oldEnding, nowEnding);
+        }
+        // 이진이 아니고 둘 다 글자도 아니면 한쪽이 크다
+        return new TooLarge();
     }
 
-    /** 목록에 보일 요약. */
     default ChangeSummary summary() {
         return switch (this) {
             case NoSnapshot none -> ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT);
