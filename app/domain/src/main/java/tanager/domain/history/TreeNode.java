@@ -20,7 +20,10 @@ public sealed interface TreeNode {
      * <p>{@code missing} 은 방문 기록이 있는 폴더가 더 이상 없다고 확인됐는지다(FR-HIS-08). 모르면 {@code false}.
      *
      * <p>{@code conversations} 는 이 폴더에 붙을 수 있는 이전 대화의 수다 — 보일 수 · 펼침 · 검색어와 상관없다(사이드바의 "대화 N" · "대화 2 /
-     * 40", #219). 대화를 보이지 않는 조건(보일 수 0)이면 0. 불변식: conversations ≥ 0.
+     * 40", #219). 보관한 대화는 세지 않는다(#377). 대화를 보이지 않는 조건(보일 수 0)이면 0.
+     *
+     * <p>{@code archived} 는 이 폴더에 붙을 수 있는 대화 중 보관한 것의 수다("보관한 대화 보기", #377). 불변식: conversations ≥ 0 ·
+     * archived ≥ 0.
      */
     record Folder(
             WorkspacePath path,
@@ -29,7 +32,8 @@ public sealed interface TreeNode {
             boolean matched,
             List<TreeNode> children,
             boolean missing,
-            int conversations)
+            int conversations,
+            int archived)
             implements TreeNode {
         public Folder {
             Objects.requireNonNull(path, "path");
@@ -41,7 +45,22 @@ public sealed interface TreeNode {
             if (conversations < 0) {
                 throw new IllegalArgumentException("폴더의 대화 수는 0 이상이어야 한다: " + conversations);
             }
+            if (archived < 0) {
+                throw new IllegalArgumentException("폴더의 보관한 대화 수는 0 이상이어야 한다: " + archived);
+            }
             children = List.copyOf(children);
+        }
+
+        /** 보관한 대화가 없는 폴더. */
+        public Folder(
+                WorkspacePath path,
+                String label,
+                Optional<VisitedDirectory> visit,
+                boolean matched,
+                List<TreeNode> children,
+                boolean missing,
+                int conversations) {
+            this(path, label, visit, matched, children, missing, conversations, 0);
         }
 
         /** 대화가 붙지 않은 폴더. */
@@ -67,12 +86,26 @@ public sealed interface TreeNode {
     }
 
     /**
-     * 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 맨 앞(하위 폴더 앞)에 최근 순으로 온다(#322). {@code matched} 는 검색 중에 요약이 검색어에
-     * 맞았는지다(검색하지 않으면 늘 {@code false}). {@code running} 은 지금 이 앱의 창에서 실행 중인 대화인지다.
+     * 방문 폴더 아래의 이전 대화(FR-TK-09). 폴더의 자식 맨 앞(하위 폴더 앞)에 최근 순으로 온다(#322). {@code matched} 는 검색 중에 보이는 이름이
+     * 검색어에 맞았는지다(검색하지 않으면 늘 {@code false}). {@code running} 은 지금 이 앱의 창에서 실행 중인 대화인지다. {@code name} 은 Tanager 에서
+     * 바꾼 이름, {@code archived} 는 보관한 대화인지다(#377 — 보관한 대화는 실행 중이거나 "보관한 대화 보기"일 때만 온다).
      */
-    record Conversation(PastConversation conversation, boolean matched, boolean running) implements TreeNode {
+    record Conversation(
+            PastConversation conversation, boolean matched, boolean running, Optional<Alias> name, boolean archived)
+            implements TreeNode {
         public Conversation {
             Objects.requireNonNull(conversation, "conversation");
+            Objects.requireNonNull(name, "name");
+        }
+
+        /** 이름을 바꾸지 않고 보관하지 않은 대화. */
+        public Conversation(PastConversation conversation, boolean matched, boolean running) {
+            this(conversation, matched, running, Optional.empty(), false);
+        }
+
+        /** 보일 이름: Tanager 이름 > 도구 안의 이름({@code /rename}) > 첫 메시지 요약. 모두 없으면 empty. */
+        public Optional<String> label() {
+            return name.map(Alias::value).or(conversation::shownTitle);
         }
 
         /** 검색어에 맞지 않고 실행 중이 아닌 대화. */

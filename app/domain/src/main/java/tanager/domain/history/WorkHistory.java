@@ -22,12 +22,18 @@ import tanager.domain.shared.Result;
  *
  * <p>제외 규칙(FR-HIS-09): 제외 경로 방문은 기록하지 않는다. {@link #restore} · {@link #withPolicy} 는 제외 규칙에 맞는 고정 안 된 항목을
  * 지운다. 고정 항목은 사용자가 고른 것이라 남긴다.
+ *
+ * <p>대화 표시 정보(#377): Tanager 에서 바꾼 대화 이름과 보관 여부를 {@code conversationLabels} 로 함께 든다. 이력 항목 연산은 이것을 바꾸지 않는다.
  */
 public record WorkHistory(
-        Map<WorkspacePath, VisitedDirectory> entries, HistoryPolicy policy, Map<ImportOrigin, Instant> importedUntil) {
+        Map<WorkspacePath, VisitedDirectory> entries,
+        HistoryPolicy policy,
+        Map<ImportOrigin, Instant> importedUntil,
+        ConversationLabels conversationLabels) {
 
     public WorkHistory {
         Objects.requireNonNull(policy, "policy");
+        Objects.requireNonNull(conversationLabels, "conversationLabels");
         entries = Map.copyOf(entries);
         importedUntil = Map.copyOf(importedUntil);
         for (var e : entries.entrySet()) {
@@ -36,6 +42,14 @@ public record WorkHistory(
                         "키와 항목 경로가 다르다: " + e.getKey() + " ≠ " + e.getValue().path());
             }
         }
+    }
+
+    /** 대화 표시 정보가 없는 이력. */
+    public WorkHistory(
+            Map<WorkspacePath, VisitedDirectory> entries,
+            HistoryPolicy policy,
+            Map<ImportOrigin, Instant> importedUntil) {
+        this(entries, policy, importedUntil, ConversationLabels.empty());
     }
 
     /** 가져온 적 없는 이력. */
@@ -59,11 +73,24 @@ public record WorkHistory(
     /** {@link #restore(Collection, HistoryPolicy)} 에 저장된 가져오기 워터마크를 더한다. */
     public static WorkHistory restore(
             Collection<VisitedDirectory> entries, HistoryPolicy policy, Map<ImportOrigin, Instant> importedUntil) {
+        return restore(entries, policy, importedUntil, ConversationLabels.empty());
+    }
+
+    /** {@link #restore(Collection, HistoryPolicy, Map)} 에 저장된 대화 표시 정보(#377)를 더한다. */
+    public static WorkHistory restore(
+            Collection<VisitedDirectory> entries,
+            HistoryPolicy policy,
+            Map<ImportOrigin, Instant> importedUntil,
+            ConversationLabels conversationLabels) {
         Map<WorkspacePath, VisitedDirectory> merged = new LinkedHashMap<>();
         for (VisitedDirectory v : entries) {
             merged.merge(v.path(), v, VisitedDirectory::mergedWith);
         }
-        return new WorkHistory(evict(withoutExcluded(merged, policy), policy, Optional.empty()), policy, importedUntil);
+        return new WorkHistory(
+                evict(withoutExcluded(merged, policy), policy, Optional.empty()),
+                policy,
+                importedUntil,
+                conversationLabels);
     }
 
     /**
@@ -78,13 +105,14 @@ public record WorkHistory(
         }
         Map<WorkspacePath, VisitedDirectory> next = new HashMap<>(entries);
         next.merge(path, VisitedDirectory.firstVisit(path, at), (old, fresh) -> old.visitedAgain(at));
-        return new WorkHistory(evict(next, policy, Optional.of(path)), policy, importedUntil);
+        return new WorkHistory(evict(next, policy, Optional.of(path)), policy, importedUntil, conversationLabels);
     }
 
     /** 정책을 바꾼다. 제외 규칙에 맞는 고정 안 된 항목을 지우고, 새 한도를 넘으면 고정 안 된 항목을 오래된 순으로 지운다. */
     public WorkHistory withPolicy(HistoryPolicy next) {
         Objects.requireNonNull(next, "next");
-        return new WorkHistory(evict(withoutExcluded(entries, next), next, Optional.empty()), next, importedUntil);
+        return new WorkHistory(
+                evict(withoutExcluded(entries, next), next, Optional.empty()), next, importedUntil, conversationLabels);
     }
 
     /**
@@ -123,7 +151,7 @@ public record WorkHistory(
         }
         Map<ImportOrigin, Instant> nextUntil = new HashMap<>(importedUntil);
         nextUntil.put(origin, nextWatermark);
-        return new WorkHistory(evict(next, policy, Optional.empty()), policy, nextUntil);
+        return new WorkHistory(evict(next, policy, Optional.empty()), policy, nextUntil, conversationLabels);
     }
 
     /** {@code origin} 을 마지막으로 가져온 시각(워터마크). 가져온 적 없으면 empty. */
@@ -164,7 +192,17 @@ public record WorkHistory(
         }
         Map<WorkspacePath, VisitedDirectory> next = new HashMap<>(entries);
         next.remove(path);
-        return Result.ok(new WorkHistory(next, policy, importedUntil));
+        return Result.ok(new WorkHistory(next, policy, importedUntil, conversationLabels));
+    }
+
+    /** 대화 이름을 바꾸거나 지운다(#377, 규칙은 {@link ConversationLabels#rename}). 대화가 있는지는 부르는 쪽이 본다. */
+    public Result<WorkHistory, HistoryError> renameConversation(ConversationKey key, Optional<String> raw) {
+        return conversationLabels.rename(key, raw).map(next -> new WorkHistory(entries, policy, importedUntil, next));
+    }
+
+    /** 대화를 보관하거나 꺼낸다(#377). 대화를 지우지 않는다. */
+    public WorkHistory archiveConversation(ConversationKey key, boolean archived) {
+        return new WorkHistory(entries, policy, importedUntil, conversationLabels.archive(key, archived));
     }
 
     /** {@code path} 의 항목. */
@@ -181,7 +219,7 @@ public record WorkHistory(
         }
         Map<WorkspacePath, VisitedDirectory> next = new HashMap<>(entries);
         next.put(path, change.apply(current));
-        return Result.ok(new WorkHistory(next, policy, importedUntil));
+        return Result.ok(new WorkHistory(next, policy, importedUntil, conversationLabels));
     }
 
     // 배치 안에서 같은 경로의 두 방문 — 경로 표기는 먼저 나온 것

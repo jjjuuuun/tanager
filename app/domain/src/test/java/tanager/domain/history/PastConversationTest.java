@@ -120,4 +120,28 @@ class PastConversationTest {
         assertThatThrownBy(() -> new PastConversation(VisitSource.CLAUDE_CODE, ID, cwd(), title, AT))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    @DisplayName("도구 안에서 붙인 이름(Claude Code /rename)이 있으면 보일 제목은 그것이고, 없으면 첫 메시지 요약이다(#377)")
+    void shownTitlePrefersCustomTitle() {
+        // given
+        var plain = new PastConversation(VisitSource.CLAUDE_CODE, ID, cwd(), Optional.of("요약"), AT);
+        var renamed =
+                new PastConversation(VisitSource.CLAUDE_CODE, ID, cwd(), Optional.of("요약"), AT, Optional.of("붙인 이름"));
+
+        // when / then
+        assertThat(plain.customTitle()).isEmpty();
+        assertThat(plain.shownTitle()).contains("요약");
+        assertThat(renamed.shownTitle()).contains("붙인 이름");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " 앞 공백", "줄\n바꿈", "‮뒤집기"})
+    @DisplayName("도구 안에서 붙인 이름도 요약 규칙에 맞아야 한다")
+    void rejectsUnnormalizedCustomTitle(String customTitle) {
+        // given / when / then
+        assertThatThrownBy(() -> new PastConversation(
+                        VisitSource.CLAUDE_CODE, ID, cwd(), Optional.empty(), AT, Optional.of(customTitle)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }
