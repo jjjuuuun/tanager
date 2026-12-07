@@ -783,10 +783,10 @@ class JsonStateWorkspaceTest {
     // ---- 읽기 전용 · 거부 ----
 
     @Test
-    @DisplayName("schemaVersion 5 는 load 뒤 saveWorkspace 가 ReadOnly 이고 파일은 그대로다")
+    @DisplayName("상위 버전(지금 + 1)은 load 뒤 saveWorkspace 가 ReadOnly 이고 파일은 그대로다")
     void newerSchemaIsReadOnly() throws IOException {
         // given
-        write(file(), fixture("v5-newer.json"));
+        write(file(), NewerState.fixture("newer.json"));
         byte[] before = Files.readAllBytes(file());
         JsonStateRepository repository = repository();
 
