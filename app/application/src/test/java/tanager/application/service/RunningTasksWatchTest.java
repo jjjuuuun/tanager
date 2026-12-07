@@ -320,6 +320,58 @@ class RunningTasksWatchTest {
     }
 
     @Test
+    @DisplayName("일을 연달아 못 읽으면(모름) 직전 값을 잠시 두다가, 정해진 횟수를 넘으면 비운다 — 굳은 줄이 남지 않게")
+    void unknownTasksExpire() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        source.tasks(C1, List.of(REVIEW));
+        imported();
+        sessionStarted();
+
+        // when
+        source.tasksUnknown(true);
+        for (int i = 0; i < RunningConversationWatcher.KEEP_FAILED_READS; i++) {
+            nextRound();
+        }
+        List<Map<ConversationRef, List<RunningTask>>> kept = published();
+        nextRound();
+
+        // then
+        assertThat(kept).containsExactly(Map.of(REF1, List.of(REVIEW)));
+        assertThat(published()).containsExactly(Map.of(REF1, List.of(REVIEW)), Map.of());
+    }
+
+    @Test
+    @DisplayName("일을 읽는 중에 확인이 두 번 오면 마지막 확인의 대상만 이어서 읽는다")
+    void readsOnlyLatestWaitingRequest() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        source.tasks(C1, List.of(REVIEW));
+        imported();
+        sessionStarted();
+        int before = source.taskQueries().size();
+        java.util.concurrent.atomic.AtomicBoolean nested = new java.util.concurrent.atomic.AtomicBoolean();
+        source.beforeTasks(() -> {
+            if (nested.compareAndSet(false, true)) {
+                scheduler.advance(RunningConversationWatcher.INTERVAL);
+                io.runNext();
+                processes.running(UBUNTU, 200, "888");
+                scheduler.advance(RunningConversationWatcher.INTERVAL);
+                io.runNext();
+            }
+        });
+
+        // when
+        nextRound();
+
+        // then
+        List<ConversationProcess> asked = source.taskQueries();
+        assertThat(asked.subList(before, asked.size()))
+                .extracting(ConversationProcess::id)
+                .containsExactly(C1, C1, C2);
+    }
+
+    @Test
     @DisplayName("멈춘 뒤에는 일을 알리지 않는다(앱 종료)")
     void silentAfterStop() {
         // given

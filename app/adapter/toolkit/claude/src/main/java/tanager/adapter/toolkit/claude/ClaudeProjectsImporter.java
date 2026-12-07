@@ -1,6 +1,7 @@
 package tanager.adapter.toolkit.claude;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.System.Logger.Level;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -186,13 +187,23 @@ public final class ClaudeProjectsImporter implements ConversationSource {
      * RunningTaskFiles}. 위치를 모르거나 기록이 없으면 비어 있다.
      */
     @Override
-    public List<RunningTask> tasks(ConversationQuery query, ConversationProcess process) {
+    public Optional<List<RunningTask>> tasks(ConversationQuery query, ConversationProcess process) {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(process, "process");
-        return locationsOf(query)
-                .projectsDir()
-                .map(projects -> running.read(projects.host(), process))
-                .orElse(List.of());
+        Optional<Location> projects = locationsOf(query).projectsDir();
+        if (projects.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        try {
+            return Optional.of(running.read(projects.get().host(), process));
+        } catch (UncheckedIOException e) {
+            // 일시적으로 읽지 못함 — "모름". 경로 · 내용이 담길 수 있어 메시지는 남기지 않는다
+            LOG.log(
+                    Level.DEBUG,
+                    "대화가 돌리는 일을 읽지 못했다: {0}",
+                    e.getCause().getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     private static ClaudeLocations locationsOf(ConversationQuery query) {

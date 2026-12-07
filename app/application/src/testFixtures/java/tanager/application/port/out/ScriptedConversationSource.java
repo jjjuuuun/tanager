@@ -40,6 +40,7 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final List<ConversationProcess> taskQueries = new ArrayList<>();
     private Optional<RuntimeException> tasksFailure = Optional.empty();
     private Runnable beforeTasks = () -> {};
+    private boolean tasksUnknown;
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -123,20 +124,28 @@ public final class ScriptedConversationSource implements ConversationSource {
         this.tasksFailure = Objects.requireNonNull(failure, "failure");
     }
 
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 "모름"(일시적으로 읽지 못함)을 돌려준다. false 면 다시 정상이다. */
+    public synchronized void tasksUnknown(boolean unknown) {
+        this.tasksUnknown = unknown;
+    }
+
     /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 답하기 전에 {@code hook} 을 부른다(부르는 순서를 보는 테스트용). */
     public synchronized void beforeTasks(Runnable hook) {
         this.beforeTasks = Objects.requireNonNull(hook, "hook");
     }
 
     @Override
-    public synchronized List<RunningTask> tasks(ConversationQuery query, ConversationProcess process) {
+    public synchronized Optional<List<RunningTask>> tasks(ConversationQuery query, ConversationProcess process) {
         Objects.requireNonNull(query, "query");
         beforeTasks.run();
         taskQueries.add(Objects.requireNonNull(process, "process"));
         if (tasksFailure.isPresent()) {
             throw tasksFailure.get();
         }
-        return tasks.getOrDefault(process.id(), List.of());
+        if (tasksUnknown) {
+            return Optional.empty();
+        }
+        return Optional.of(tasks.getOrDefault(process.id(), List.of()));
     }
 
     /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 받은 프로세스들(받은 순서, 불변 사본). */

@@ -2,8 +2,6 @@ package tanager.adapter.toolkit.claude;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.nio.file.DirectoryIteratorException;
-import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -46,6 +44,7 @@ final class RunningTaskFiles {
 
     private final FileOpener opener;
     private final InstantSource clock;
+    private final FolderEntries entries;
     private final SubagentFiles subagents;
     private final Map<String, Path> transcripts = lru();
     private final Map<String, Instant> notFound = lru();
@@ -57,6 +56,7 @@ final class RunningTaskFiles {
     RunningTaskFiles(FileOpener opener, InstantSource clock, FolderEntries entries) {
         this.opener = Objects.requireNonNull(opener, "opener");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.entries = Objects.requireNonNull(entries, "entries");
         this.subagents = new SubagentFiles(opener, entries);
     }
 
@@ -166,19 +166,26 @@ final class RunningTaskFiles {
         return found;
     }
 
-    private static Optional<Path> search(Path projects, String name) {
+    private Optional<Path> search(Path projects, String name) {
         if (!Files.isDirectory(projects)) {
             return Optional.empty();
         }
-        try (DirectoryStream<Path> folders = Files.newDirectoryStream(projects)) {
-            for (Path folder : folders) {
-                Path candidate = folder.resolve(name);
-                if (Files.isRegularFile(candidate)) {
-                    return Optional.of(candidate);
+        List<Path> folders = new ArrayList<>();
+        try {
+            entries.list(projects, (folder, attributes) -> {
+                if (attributes.isDirectory()) {
+                    folders.add(folder);
                 }
-            }
-        } catch (IOException | DirectoryIteratorException e) {
+            });
+        } catch (IOException e) {
             // 목록을 읽지 못하면 이번에는 없다
+            return Optional.empty();
+        }
+        for (Path folder : folders) {
+            Path candidate = folder.resolve(name);
+            if (Files.isRegularFile(candidate)) {
+                return Optional.of(candidate);
+            }
         }
         return Optional.empty();
     }

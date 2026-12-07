@@ -1,10 +1,8 @@
 package tanager.adapter.toolkit.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -56,6 +54,7 @@ class ClaudeRunningTasksTest {
     private final AtomicReference<Instant> now = new AtomicReference<>(SINCE.plusSeconds(600));
     private final List<String> opened = new ArrayList<>();
     private final AtomicLong readBytes = new AtomicLong();
+    // 서브에이전트 폴더 목록을 읽은 횟수
     private final AtomicInteger listings = new AtomicInteger();
     // 목록이 줄 속성을 바꿔 끼운다(파일 이름 → 수정 시각) — 판정이 목록의 속성을 쓰는지 본다
     private final Map<String, Instant> listedTimes = new HashMap<>();
@@ -82,7 +81,9 @@ class ClaudeRunningTasksTest {
 
                     @Override
                     public void list(Path folder, BiConsumer<Path, BasicFileAttributes> each) throws IOException {
-                        listings.incrementAndGet();
+                        if (folder.endsWith("subagents")) {
+                            listings.incrementAndGet();
+                        }
                         FolderEntries.SYSTEM.list(folder, (file, attributes) -> {
                             Instant at = listedTimes.get(file.getFileName().toString());
                             each.accept(file, at == null ? attributes : new Retimed(attributes, FileTime.from(at)));
@@ -145,7 +146,7 @@ class ClaudeRunningTasksTest {
     }
 
     private List<RunningTask> tasks() {
-        return importer.tasks(query(), PROCESS);
+        return importer.tasks(query(), PROCESS).orElseThrow();
     }
 
     // ---- 서브에이전트 ----
@@ -748,7 +749,7 @@ class ClaudeRunningTasksTest {
     }
 
     @Test
-    @DisplayName("기록을 읽다 I/O 가 실패하면 빈 목록이 아니라 실패로 알린다 — 부르는 쪽이 직전 값을 두게")
+    @DisplayName("기록을 읽다 I/O 가 실패하면 빈 목록이 아니라 '모름'(비어 있음)으로 알린다 — 부르는 쪽이 직전 값을 두게")
     void ioFailureIsReported() throws IOException {
         // given
         append(
@@ -761,7 +762,7 @@ class ClaudeRunningTasksTest {
                 now::get);
 
         // when / then
-        assertThatThrownBy(() -> failing.tasks(query(), PROCESS)).isInstanceOf(UncheckedIOException.class);
+        assertThat(failing.tasks(query(), PROCESS)).isEmpty();
     }
 
     // ---- 프로세스 시작 시각 ----
@@ -810,8 +811,8 @@ class ClaudeRunningTasksTest {
                 new ConversationQuery(UBUNTU, HOME, Map.of(), Map.of(), path -> Optional.empty());
 
         // when / then
-        assertThat(importer.tasks(query(), fresh)).isEmpty();
-        assertThat(importer.tasks(unknownHome, PROCESS)).isEmpty();
+        assertThat(importer.tasks(query(), fresh)).contains(List.of());
+        assertThat(importer.tasks(unknownHome, PROCESS)).contains(List.of());
     }
 
     @Test
@@ -836,7 +837,8 @@ class ClaudeRunningTasksTest {
                 launched("toolu_1", "bq1", SINCE.minusSeconds(59)));
 
         // when
-        List<RunningTask> found = importer.tasks(query(), new ConversationProcess(C1, 1497, "777"));
+        List<RunningTask> found = importer.tasks(query(), new ConversationProcess(C1, 1497, "777"))
+                .orElseThrow();
 
         // then
         assertThat(found).extracting(RunningTask::id).containsExactly("bq1");

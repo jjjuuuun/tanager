@@ -49,7 +49,7 @@ import tanager.domain.shared.PaneId;
  *       (#386 — 다시 켤 때 그 창에서 이어 연다). 판정하는 창은 그 환경에서 셸이 실행 중인 창이다.
  *   <li>그 대화가 돌리는 일: 실행 중이라고 본 프로세스마다 {@link ConversationSource#tasks} 로 서브에이전트 · 백그라운드 명령을 읽어 바뀌었을 때만
  *       {@link AppEvent.RunningTasksChanged} 로 알린다(#378). 점과 같은 대상 · 같은 주기다 — 실행 중이 아닌 대화는 묻지 않는다. 점을 알린 뒤
- *       따로(한 번에 하나, 밀린 요청은 가장 최근 것만) 읽어 다음 확인을 늦추지 않고, 읽다 실패하면 그 대화의 직전 값을 둔다.
+ *       따로(한 번에 하나, 밀린 요청은 가장 최근 것만) 읽어 다음 확인을 늦추지 않고, 읽다 실패하면(모름 · 예외) 그 대화의 직전 값을 잠시({@link #KEEP_FAILED_READS} 번까지) 둔다.
  *   <li>언제: 세션이 도는 환경 · 설정 · 대화 목록이 바뀌면 바로, 볼 환경이 있는 동안은 {@link #INTERVAL} 마다. 확인은 한 번에 하나다. 앱을 끝낼 때는
  *       {@link #stop()} 으로 멈춘다 — 셸이 끝나는 중의 확인이 창별 대화를 지우지 않게.
  * </ul>
@@ -60,6 +60,9 @@ import tanager.domain.shared.PaneId;
 public final class RunningConversationWatcher {
     /** 볼 환경이 있는 동안 다시 확인하는 간격. */
     static final Duration INTERVAL = Duration.ofSeconds(5);
+
+    /** 일을 연달아 이만큼 읽지 못하면(약 1분) 직전 값을 버린다 — 접근 거부가 이어질 때 굳은 줄이 남지 않게. */
+    static final int KEEP_FAILED_READS = 12;
 
     private static final System.Logger LOG = System.getLogger(RunningConversationWatcher.class.getName());
 
@@ -83,6 +86,8 @@ public final class RunningConversationWatcher {
     private Optional<List<Ask>> waitingAsks = Optional.empty();
     // 마지막으로 WARNING 을 남긴 일 읽기 실패의 원인 — 같은 원인이면 DEBUG 로 낮춘다
     private Optional<String> tasksFailureLogged = Optional.empty();
+    // 대화마다 연달아 읽지 못한 횟수(일 읽기 스레드만 쓴다 — 한 번에 하나)
+    private final Map<ConversationRef, Integer> failedReads = new HashMap<>();
     private boolean stopped;
 
     /**
@@ -196,11 +201,37 @@ public final class RunningConversationWatcher {
             }
             readingTasks = true;
         }
-        io.execute(this::readTasks);
+        boolean started = false;
+        try {
+            io.execute(this::readTasks);
+            started = true;
+        } finally {
+            if (!started) {
+                // 실행기가 거절했다 — 다음 요청이 다시 시작할 수 있게
+                synchronized (monitor) {
+                    readingTasks = false;
+                }
+            }
+        }
     }
 
     // I/O 스레드. 기다리는 요청이 없을 때까지 가장 최근 요청만 읽는다
     private void readTasks() {
+        boolean finished = false;
+        try {
+            readLatest();
+            finished = true;
+        } finally {
+            if (!finished) {
+                // Error 등으로 빠져나왔다 — 다음 요청이 다시 시작할 수 있게
+                synchronized (monitor) {
+                    readingTasks = false;
+                }
+            }
+        }
+    }
+
+    private void readLatest() {
         while (true) {
             List<Ask> asks;
             Map<ConversationRef, List<RunningTask>> previous;
@@ -216,9 +247,12 @@ public final class RunningConversationWatcher {
             }
             Map<ConversationRef, List<RunningTask>> found = new HashMap<>();
             try {
+                Set<ConversationRef> asked = new HashSet<>();
                 for (Ask ask : asks) {
+                    asked.add(ask.ref());
                     tasks(ask, previous, found);
                 }
+                failedReads.keySet().retainAll(asked);
                 publishTasks(found);
             } catch (RuntimeException e) {
                 // 여기까지 오면 버그 — 이번 읽기만 버리고 다음 요청을 받는다
@@ -347,9 +381,9 @@ public final class RunningConversationWatcher {
     private void tasks(
             Ask ask, Map<ConversationRef, List<RunningTask>> previous, Map<ConversationRef, List<RunningTask>> found) {
         ConversationRef ref = ask.ref();
-        List<RunningTask> running;
+        Optional<List<RunningTask>> read;
         try {
-            running = ask.source().tasks(ask.query(), ask.process());
+            read = ask.source().tasks(ask.query(), ask.process());
         } catch (RuntimeException e) {
             String cause = e.getClass().getName();
             boolean first;
@@ -358,7 +392,15 @@ public final class RunningConversationWatcher {
                 tasksFailureLogged = Optional.of(cause);
             }
             LOG.log(first ? Level.WARNING : Level.DEBUG, "대화가 돌리는 일을 읽다 예외가 났다: {0}", cause);
-            running = previous.getOrDefault(ref, List.of());
+            read = Optional.empty();
+        }
+        List<RunningTask> running;
+        if (read.isPresent()) {
+            failedReads.remove(ref);
+            running = read.get();
+        } else {
+            int failed = failedReads.merge(ref, 1, Integer::sum);
+            running = failed <= KEEP_FAILED_READS ? previous.getOrDefault(ref, List.of()) : List.of();
         }
         if (running.isEmpty()) {
             return;
