@@ -53,9 +53,8 @@ class SessionStarterTrackingTest {
     private static final TerminalSize SIZE = new TerminalSize(100, 30);
     private static final PaneId P1 = new PaneId("p1");
     private static final PaneId P2 = new PaneId("p2");
-    // 모든 셸에는 Claude Code 기다림 추적(#375)이 붙는다. cwd 추적은 셸 통합이 있을 때만 하나 더 붙는다
-    private static final int AWAITING_ONLY = 1;
-    private static final int CWD_AND_AWAITING = 2;
+    // Claude Code 가 일을 마친 제목(◐ → ✳, #375). 모든 셸에 붙는 기다림 추적이 있으면 그 창이 기다림이 된다
+    private static final String CLAUDE_FINISHED = "\u001b]0;◐ 작업\u0007\u001b]0;✳ 작업\u0007";
 
     private final FakePlatformModule platform =
             new FakePlatformModule(List.of(BASH, POWERSHELL, CMD_WITHOUT_INTEGRATION));
@@ -119,6 +118,19 @@ class SessionStarterTrackingTest {
         return state.snapshot().history().find(path).map(v -> v.visitCount()).orElse(0);
     }
 
+    /**
+     * 붙은 구독자를 효과로 확인한다: 경로 보고가 기록되는지(cwd 추적 — 셸 통합이 있을 때만) · Claude 제목으로 그 창이 기다림이 되는지(기다림 추적 — 모든
+     * 셸).
+     */
+    private void assertWatched(
+            PaneId pane, ScriptedTerminalStream stream, String report, WorkspacePath reported, boolean tracksCwd) {
+        int before = count(reported);
+        stream.start();
+        stream.emit(report + CLAUDE_FINISHED);
+        assertThat(count(reported)).as("cwd 추적").isEqualTo(before + (tracksCwd ? 1 : 0));
+        assertThat(state.snapshot().sessions().awaitingInput()).as("기다림 추적").contains(pane);
+    }
+
     private SessionLeaf leaf(PaneId pane) {
         return state.snapshot().sessions().leaves().stream()
                 .filter(l -> l.pane().equals(pane))
@@ -151,16 +163,16 @@ class SessionStarterTrackingTest {
     @DisplayName("구독은 start 가 돌려주기 전에 붙어 있고, UI 가 stream.start() 할 때 첫 바이트의 OSC 도 놓치지 않는다")
     void subscriptionIsAttachedBeforeStreamStarts() {
         // given: 스크립트가 시작 직후 첫 출력에 OSC 를 낸다(start() 전에 쌓인 출력은 그때 붙어 있던 구독자만 받는다)
-        launcher.willScript(s -> s.emit(osc7("/first")));
+        launcher.willScript(s -> s.emit(osc7("/first") + CLAUDE_FINISHED));
 
         // when
         StartedSession session = startAtHome(P1, BASH);
 
-        // then
-        assertThat(streamOf(0).subscriberCount()).isEqualTo(CWD_AND_AWAITING);
+        // then: cwd 추적과 기다림 추적 모두 첫 바이트부터 받는다
         assertThat(count(wsl("/first"))).isZero();
         session.stream().start();
         assertThat(count(wsl("/first"))).isEqualTo(1);
+        assertThat(state.snapshot().sessions().awaitingInput()).containsExactly(P1);
     }
 
     @Test
@@ -253,7 +265,7 @@ class SessionStarterTrackingTest {
 
         // then
         assertThat(count(win("C:\\work"))).isEqualTo(1);
-        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
+        assertWatched(P1, streamOf(0), osc99("C:\\other"), win("C:\\other"), false);
         assertThat(session.notices())
                 .containsExactly(new StartNotice.IntegrationUnavailable(new Integration.Problem.NotSupported()));
         assertThat(session.notices().get(0).describe()).isNotBlank();
@@ -282,7 +294,8 @@ class SessionStarterTrackingTest {
         StartedSession session = startAtHome(P1, CMD_WITHOUT_INTEGRATION);
 
         // then
-        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
+        assertWatched(P1, streamOf(0), osc99("C:\\other") + osc7("/other"), win("C:\\other"), false);
+        assertThat(count(wsl("/other"))).isZero();
         assertThat(session.notices()).isEmpty();
     }
 
@@ -444,7 +457,7 @@ class SessionStarterTrackingTest {
 
         // then
         assertThat(integration.installCalls()).isEqualTo(1);
-        assertThat(streamOf(2).subscriberCount()).isEqualTo(CWD_AND_AWAITING);
+        assertWatched(P1, streamOf(2), osc7("/after"), wsl("/after"), true);
     }
 
     @Test
@@ -459,7 +472,7 @@ class SessionStarterTrackingTest {
         // then
         assertThat(session.notices()).hasOnlyElementsOfType(StartNotice.IntegrationUnavailable.class);
         assertThat(session.notices()).hasSize(1);
-        assertThat(streamOf(0).subscriberCount()).isEqualTo(AWAITING_ONLY);
         assertThat(count(win("C:\\work"))).isEqualTo(1);
+        assertWatched(P1, streamOf(0), osc99("C:\\other"), win("C:\\other"), false);
     }
 }
