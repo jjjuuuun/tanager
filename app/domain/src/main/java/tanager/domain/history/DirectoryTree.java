@@ -171,8 +171,8 @@ public final class DirectoryTree {
                 query.conversationsPerFolder(),
                 query.expandedConversations(),
                 query.shownConversations(),
-                attachable(forest, attachableConversations, labels, false),
-                attachable(forest, attachableConversations, labels, true),
+                attachable(forest, attachableConversations, labels, false, Set.of()),
+                attachable(forest, attachableConversations, labels, true, runningNow),
                 filter.map(Filter::conversations).orElse(Set.of()),
                 runningNow,
                 labels);
@@ -185,12 +185,18 @@ public final class DirectoryTree {
     }
 
     // 보이는 방문 폴더(거르기 전)마다 cwd 가 같은 대화 수 — 검색으로 걸러도 "대화 2 / 40" 의 40 은 그대로다.
-    // archived 면 보관한 대화를, 아니면 보관하지 않은 대화를 센다(#377).
+    // archived 면 보관한 대화를, 아니면 보관하지 않은 대화를 센다(#377). 실행 중이라 이미 보이는 대화(skip)는 세지 않는다.
     private static Map<WorkspacePath, Integer> attachable(
-            Forest forest, List<PastConversation> conversations, ConversationLabels labels, boolean archived) {
+            Forest forest,
+            List<PastConversation> conversations,
+            ConversationLabels labels,
+            boolean archived,
+            Set<ConversationRef> skip) {
         Map<WorkspacePath, Integer> counts = new HashMap<>();
         for (PastConversation c : conversations) {
-            if (forest.visible.contains(c.cwd()) && labels.of(c.key()).archived() == archived) {
+            if (forest.visible.contains(c.cwd())
+                    && labels.of(c.key()).archived() == archived
+                    && !skip.contains(c.ref())) {
                 counts.merge(c.cwd(), 1, Integer::sum);
             }
         }

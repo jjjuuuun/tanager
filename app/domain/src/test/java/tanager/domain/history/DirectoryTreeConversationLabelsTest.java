@@ -156,6 +156,22 @@ class DirectoryTreeConversationLabelsTest {
     }
 
     @Test
+    @DisplayName("실행 중이라 이미 보이는 보관 대화는 폴더의 보관한 수(보관한 대화 보기 (N))에서 빠진다")
+    void runningArchivedNotInArchivedCount() {
+        // given 둘 다 보관했고 c1 만 실행 중이다
+        PastConversation c1 = conversation("c1", 1);
+        PastConversation c2 = conversation("c2", 2);
+        WorkHistory h = history(A).archiveConversation(c1.key(), true).archiveConversation(c2.key(), true);
+
+        // when
+        TreeNode.Folder a =
+                folderA(DirectoryTree.project(h, List.of(c1, c2), query("", Set.of()), Set.of(), Set.of(c1.ref())));
+
+        // then
+        assertThat(a.archived()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("보관한 대화는 더 보기 쪽수에도 들지 않는다")
     void archivedDoesNotTakePageSlots() {
         // given 3개 중 가장 최근 것을 보관하고 폴더마다 2개만 보인다

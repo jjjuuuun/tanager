@@ -22,7 +22,7 @@ public sealed interface TreeNode {
      * <p>{@code conversations} 는 이 폴더에 붙을 수 있는 이전 대화의 수다 — 보일 수 · 펼침 · 검색어와 상관없다(사이드바의 "대화 N" · "대화 2 /
      * 40", #219). 보관한 대화는 세지 않는다(#377). 대화를 보이지 않는 조건(보일 수 0)이면 0.
      *
-     * <p>{@code archived} 는 이 폴더에 붙을 수 있는 대화 중 보관한 것의 수다("보관한 대화 보기", #377). 불변식: conversations ≥ 0 ·
+     * <p>{@code archived} 는 이 폴더에 붙을 수 있는 대화 중 보관한 것의 수다("보관한 대화 보기 (N)", #377) — 실행 중이라 이미 보이는 것은 뺀다. 불변식: conversations ≥ 0 ·
      * archived ≥ 0.
      */
     record Folder(
