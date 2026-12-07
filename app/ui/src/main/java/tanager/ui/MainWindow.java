@@ -358,7 +358,7 @@ final class MainWindow {
                 ZoneId.systemDefault(),
                 ui,
                 MainWindow::copy,
-                this::notify);
+                notices -> notices.forEach(this::notice));
         this.noticeView = new NoticeView(
                 rail.noticeButton(), motion, InstantSource.system(), ZoneId.systemDefault(), MainWindow::copy);
         sidebar.opener(opener);

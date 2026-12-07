@@ -34,6 +34,7 @@ import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Messages;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitIcon;
@@ -43,7 +44,7 @@ class UsageCardTest {
     private static final Instant NOW = Instant.parse("2026-12-02T03:00:00Z");
     private final FakeUsage usage = new FakeUsage();
     private final List<Runnable> edt = new ArrayList<>();
-    private final List<String> notices = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private LookAndFeel previous;
 
     @BeforeEach
@@ -248,8 +249,12 @@ class UsageCardTest {
         // then
         assertThat(notices)
                 .containsExactly(
-                        "Claude Code 사용률을 자동으로 연결했다 — Windows",
-                        "WSL · Ubuntu 의 Claude Code settings.json 을 읽을 수 없어(올바른 JSON · UTF-8 이 아님) 사용률을 연결하지 않았다",
-                        "WSL · Ubuntu 의 Claude Code 사용률을 연결하지 못했다(파일을 쓰지 못함) — 사용률 아이콘의 연결 방법을 본다");
+                        // 연결 성공은 정보(ⓘ), 문제는 주의 — 설정이 바뀌면 다시 시도하는 자동 반복이라 같은 문장은 다시 깜빡이지 않는다(#391)
+                        Notice.info("Claude Code 사용률을 자동으로 연결했다 — Windows"),
+                        Notice.warning(
+                                        "WSL · Ubuntu 의 Claude Code settings.json 을 읽을 수 없어(올바른 JSON · UTF-8 이 아님) 사용률을 연결하지 않았다")
+                                .quiet(),
+                        Notice.warning("WSL · Ubuntu 의 Claude Code 사용률을 연결하지 못했다(파일을 쓰지 못함) — 사용률 아이콘의 연결 방법을 본다")
+                                .quiet());
     }
 }
