@@ -16,18 +16,20 @@ import tanager.domain.toolkit.ToolkitScope;
  * {@code manifest.json} 은 읽지 않는다 — Claude Code 가 읽는 것은 각 폴더의 {@code SKILL.md} 이고, 이 PC 에서 본 manifest 의 이름은 폴더 ·
  * 앞머리 {@code name} 과 같았다. 읽기 전용이다.
  */
-final class AccountSkillReader implements ClaudeReader {
+final class AccountSkillReader {
 
     /** 계정 스킬의 이름 공간(문서 "Names reserved for synced skills"). */
     static final String NAMESPACE = "anthropic-skills:";
 
     static final String SYNCED = "synced";
 
-    @Override
-    public void read(ClaudeLayout layout, Collector out) {
+    private AccountSkillReader() {}
+
+    /** {@link PluginReader} 가 플러그인보다 먼저 부른다 — 합친 설정({@link PluginSettings})을 한 번만 읽게. */
+    static void read(ClaudeLayout layout, PluginSettings settings, Collector out) {
         Optional<Location> synced =
                 layout.locations().userDir().flatMap(dir -> dir.child("skills")).flatMap(dir -> dir.child(SYNCED));
-        if (synced.isEmpty() || !PluginSettings.read(layout, out).syncSkills()) {
+        if (synced.isEmpty() || !settings.syncSkills()) {
             return;
         }
         SyncedBuckets.current(out, synced.get()).ifPresent(bucket -> {

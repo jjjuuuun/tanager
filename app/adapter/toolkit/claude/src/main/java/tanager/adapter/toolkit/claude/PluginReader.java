@@ -83,6 +83,8 @@ final class PluginReader implements ClaudeReader {
             return;
         }
         PluginSettings settings = PluginSettings.read(layout, out);
+        // 계정 스킬이 플러그인보다 앞 — 같은 이름이면 계정 스킬이 이긴다(문서 skills "Names reserved for synced skills")
+        AccountSkillReader.read(layout, settings, out);
         Optional<Location> plugins = user.get().child(PLUGINS);
         List<Plugin> found = new ArrayList<>();
         plugins.ifPresent(root -> found.addAll(marketplace(layout, root, settings, out)));
