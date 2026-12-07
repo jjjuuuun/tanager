@@ -141,6 +141,30 @@ class DataNodesTest {
     }
 
     @Test
+    @DisplayName("보관한 대화의 되감기 스냅샷 줄도 흐리고 툴팁에 보관 표시가 있다(#408)")
+    void archivedRewindIsDim() {
+        // given
+        PastConversation archived = ConversationTitlesTest.conversation(
+                UBUNTU, new ConversationId("c1"), Optional.of("요약"), Optional.empty());
+        ConversationTitles titles = ConversationTitles.of(
+                ConversationTitlesTest.listed(archived),
+                ConversationLabels.empty().archive(archived.key(), true));
+
+        // when
+        FileNode rewind = nodes(titles, part(Kind.REWIND, "c1", 1))
+                .getFirst()
+                .children()
+                .getFirst()
+                .children()
+                .getFirst();
+
+        // then
+        assertThat(rewind.label()).isEqualTo("요약");
+        assertThat(rewind.dim()).isTrue();
+        assertThat(rewind.tooltip()).contains("보관한 대화");
+    }
+
+    @Test
     @DisplayName("대화 기록 파일은 열지 않는다 — 열기는 담긴 폴더다")
     void conversationsOpenTheFolder() {
         // when

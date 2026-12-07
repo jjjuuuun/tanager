@@ -108,6 +108,41 @@ class ConversationTitlesTest {
     }
 
     @Test
+    @DisplayName("Windows 와 WSL 에 같은 대화 ID 가 있으면 따로다 — 한쪽만 이름을 바꾸고 보관해도 다른 쪽은 /rename 이름 · 요약이고 보관이 아니다(#408)")
+    void sameIdInOtherEnvironmentIsSeparate() {
+        // given
+        ShellEnvironment windows = new ShellEnvironment.Windows();
+        PastConversation onWindows = new PastConversation(
+                VisitSource.CLAUDE_CODE,
+                ID,
+                WorkspacePath.of(windows, "C:\\w").value().orElseThrow(),
+                Optional.of("윈도 요약"),
+                Instant.EPOCH,
+                Optional.of("윈도 도구 이름"));
+        PastConversation onUbuntu = conversation(UBUNTU, ID, Optional.of("우분투 요약"), Optional.empty());
+        ConversationLabels labels = ConversationLabels.empty()
+                .rename(onUbuntu.key(), Optional.of("로그인 버그"))
+                .value()
+                .orElseThrow()
+                .archive(onUbuntu.key(), true);
+
+        // when
+        ConversationTitles titles = ConversationTitles.of(
+                Map.of(
+                        new ImportOrigin(VisitSource.CLAUDE_CODE, windows),
+                        List.of(onWindows),
+                        new ImportOrigin(VisitSource.CLAUDE_CODE, UBUNTU),
+                        List.of(onUbuntu)),
+                labels);
+
+        // then
+        assertThat(titles.of(UBUNTU, ID)).contains("로그인 버그");
+        assertThat(titles.archived(UBUNTU, ID)).isTrue();
+        assertThat(titles.of(windows, ID)).contains("윈도 도구 이름");
+        assertThat(titles.archived(windows, ID)).isFalse();
+    }
+
+    @Test
     @DisplayName("보이는 이름 · 보관이 같으면 같은 값이다 — 같으면 화면을 다시 그리지 않는다(#408)")
     void equalWhenShownTheSame() {
         // given
