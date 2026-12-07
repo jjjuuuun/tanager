@@ -1528,25 +1528,23 @@ final class MainWindow {
             String shown = target.path().path();
             Optional<FileOpening.Plan> plan = hostPath.apply(target.path()).map(host -> FileOpening.plan(target, host));
             if (plan.isEmpty()) {
-                noticeView.post(NoticeLevel.WARNING, Msg.FILES_OPEN_FAILED.text(shown), Optional.of(shown));
+                FileOpenNotice.of(FileOpenNotice.Outcome.FAILED, shown).ifPresent(MainWindow.this::notice);
                 return;
             }
-            // 파일 대신 담긴 폴더를 연 것은 정보, 열지 못한 것은 주의다(#391). 경로를 아니 문장에서 찾지 않고 넘긴다
-            background.execute(() -> openOnHost(plan.get())
-                    .ifPresent(message -> ui.execute(() -> noticeView.post(
-                            message == Msg.FILES_OPEN_FAILED ? NoticeLevel.WARNING : NoticeLevel.INFO,
-                            message.text(shown),
-                            Optional.of(shown)))));
+            background.execute(() -> {
+                FileOpenNotice.Outcome outcome = openOnHost(plan.get());
+                FileOpenNotice.of(outcome, shown).ifPresent(notice -> ui.execute(() -> notice(notice)));
+            });
         }
 
-        // OS 로 연다 — 알릴 문장이 있으면 그 키(폴더를 대신 열었다 · 열지 못했다)
-        private Optional<Msg> openOnHost(FileOpening.Plan plan) {
+        // OS 로 연다 — 파일 대신 폴더를 열었는가 · 열지 못했는가
+        private FileOpenNotice.Outcome openOnHost(FileOpening.Plan plan) {
             try {
                 openWithDesktop(plan.target());
-                return plan.folderInstead() ? Optional.of(Msg.FILES_FOLDER_INSTEAD) : Optional.empty();
+                return plan.folderInstead() ? FileOpenNotice.Outcome.FOLDER_INSTEAD : FileOpenNotice.Outcome.OPENED;
             } catch (IOException | RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "산출물을 OS 로 열지 못했다", e);
-                return Optional.of(Msg.FILES_OPEN_FAILED);
+                return FileOpenNotice.Outcome.FAILED;
             }
         }
 
