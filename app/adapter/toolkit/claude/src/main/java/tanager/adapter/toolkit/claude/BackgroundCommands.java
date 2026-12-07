@@ -29,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>시작: {@code Bash} 도구 호출({@code tool_use}, 설명 · 명령)의 결과 줄에 {@code toolUseResult.backgroundTaskId} 가 오면 그 작업이 돈다
  *       ({@code run_in_background} 로 띄웠거나 시간이 다 돼 · Ctrl+B 로 넘어간 것 모두).
- *   <li>끝: 대기열 줄({@code queue-operation})이나 사용자 줄의 글자가 {@code <task-notification>} 으로 시작하고 그 안에 {@code <task-id>} 와
+ *   <li>끝: 대기열 줄({@code queue-operation}), 사용자 줄, 첨부 줄({@code attachment} — 대화가 도는 중에 온 알림은 이것으로만 남는다. 출처
+ *       {@code commandMode} · {@code origin.kind} 가 {@code task-notification} 이고 {@code attachment.prompt} 에 알림이 있다)의 글자가 {@code <task-notification>} 으로 시작하고 그 안에 {@code <task-id>} 와
  *       {@code <status>}(completed · failed · killed · stopped)가 있으면 끝났다. 도구 결과 안에 인용된 같은 글자는 보지 않는다. {@code
  *       TaskStop}(옛 이름 {@code KillShell}) 호출이 오류 없이 끝나도 그 작업은 끝났다 — 이때는 알림이 오지 않는다.
  *   <li>알림 · 멈추기는 서브에이전트 ID 에도 온다 — {@link #ended} 로 {@link SubagentFiles} 의 판정을 거든다.
@@ -58,6 +59,7 @@ final class BackgroundCommands {
     private static final byte[] TOOL_USE = ascii("\"tool_use\"");
     private static final byte[] BASH = ascii("\"Bash\"");
     private static final byte[] BACKGROUND_ID = ascii("\"backgroundTaskId\"");
+    private static final String TASK_NOTIFICATION = "task-notification";
     private static final byte[] NOTIFICATION = ascii("<task-notification>");
     private static final byte[] TASK_STOP = ascii("\"TaskStop\"");
     private static final byte[] KILL_SHELL = ascii("\"KillShell\"");
@@ -180,6 +182,11 @@ final class BackgroundCommands {
         return room;
     }
 
+    /** 마지막으로 읽은 때 기록의 수정 시각. 읽기 전이면 비어 있다. */
+    Optional<Instant> modified() {
+        return modified.map(FileTime::toInstant);
+    }
+
     /** 알림 · 멈추기로 끝났다고 본 작업 · 서브에이전트 ID 인가(마지막으로 읽은 데까지). */
     boolean ended(String id) {
         return done.containsKey(id);
@@ -229,10 +236,12 @@ final class BackgroundCommands {
                 case "content" -> found.notice = noticeText(p);
                 case "message" -> message(p, found);
                 case "toolUseResult" -> found.taskId = backgroundId(p);
+                case "attachment" -> found.notice = attachedNotice(p);
                 default -> p.skipChildren();
             }
         }
         switch (found.type) {
+            case "attachment" -> found.notice.ifPresent(this::noticed);
             case "assistant" -> {
                 for (Map.Entry<String, Call> call : found.calls.entrySet()) {
                     pending.put(call.getKey(), new Call(call.getValue().label(), found.at));
@@ -304,6 +313,39 @@ final class BackgroundCommands {
         }
         p.skipChildren();
         return Optional.empty();
+    }
+
+    // 첨부 줄의 알림: 출처가 작업 알림이고 prompt 가 알림으로 시작할 때만(사용자가 대기열에 넣은 글은 보지 않는다)
+    private static Optional<String> attachedNotice(JsonParser p) {
+        Optional<String> prompt = Optional.empty();
+        boolean fromTask = false;
+        if (StreamingJson.enterObject(p)) {
+            for (String key = p.nextName(); key != null; key = p.nextName()) {
+                p.nextToken();
+                switch (key) {
+                    case "prompt" -> prompt = noticeText(p);
+                    case "commandMode" -> fromTask |= StreamingJson.string(p).equals(Optional.of(TASK_NOTIFICATION));
+                    case "origin" -> fromTask |= originKind(p).equals(Optional.of(TASK_NOTIFICATION));
+                    default -> p.skipChildren();
+                }
+            }
+        }
+        return fromTask ? prompt : Optional.empty();
+    }
+
+    private static Optional<String> originKind(JsonParser p) {
+        Optional<String> kind = Optional.empty();
+        if (StreamingJson.enterObject(p)) {
+            for (String key = p.nextName(); key != null; key = p.nextName()) {
+                p.nextToken();
+                if (key.equals("kind")) {
+                    kind = StreamingJson.string(p);
+                } else {
+                    p.skipChildren();
+                }
+            }
+        }
+        return kind;
     }
 
     private static Optional<String> backgroundId(JsonParser p) {

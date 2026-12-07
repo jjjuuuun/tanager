@@ -1,20 +1,26 @@
 package tanager.adapter.toolkit.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -50,6 +56,9 @@ class ClaudeRunningTasksTest {
     private final AtomicReference<Instant> now = new AtomicReference<>(SINCE.plusSeconds(600));
     private final List<String> opened = new ArrayList<>();
     private final AtomicLong readBytes = new AtomicLong();
+    private final AtomicInteger listings = new AtomicInteger();
+    // 목록이 줄 속성을 바꿔 끼운다(파일 이름 → 수정 시각) — 판정이 목록의 속성을 쓰는지 본다
+    private final Map<String, Instant> listedTimes = new HashMap<>();
     private ClaudeProjectsImporter importer;
 
     @BeforeEach
@@ -64,7 +73,70 @@ class ClaudeRunningTasksTest {
                     opened.add(file.getFileName().toString());
                     return new CountingStream(Files.newInputStream(file), readBytes);
                 },
-                now::get);
+                now::get,
+                new FolderEntries() {
+                    @Override
+                    public FileTime modified(Path folder) throws IOException {
+                        return FolderEntries.SYSTEM.modified(folder);
+                    }
+
+                    @Override
+                    public void list(Path folder, BiConsumer<Path, BasicFileAttributes> each) throws IOException {
+                        listings.incrementAndGet();
+                        FolderEntries.SYSTEM.list(folder, (file, attributes) -> {
+                            Instant at = listedTimes.get(file.getFileName().toString());
+                            each.accept(file, at == null ? attributes : new Retimed(attributes, FileTime.from(at)));
+                        });
+                    }
+                });
+    }
+
+    /** 수정 시각만 바꾼 속성. */
+    private record Retimed(BasicFileAttributes base, FileTime modified) implements BasicFileAttributes {
+        @Override
+        public FileTime lastModifiedTime() {
+            return modified;
+        }
+
+        @Override
+        public FileTime lastAccessTime() {
+            return base.lastAccessTime();
+        }
+
+        @Override
+        public FileTime creationTime() {
+            return base.creationTime();
+        }
+
+        @Override
+        public boolean isRegularFile() {
+            return base.isRegularFile();
+        }
+
+        @Override
+        public boolean isDirectory() {
+            return base.isDirectory();
+        }
+
+        @Override
+        public boolean isSymbolicLink() {
+            return base.isSymbolicLink();
+        }
+
+        @Override
+        public boolean isOther() {
+            return base.isOther();
+        }
+
+        @Override
+        public long size() {
+            return base.size();
+        }
+
+        @Override
+        public Object fileKey() {
+            return base.fileKey();
+        }
     }
 
     private ConversationQuery query() {
@@ -580,6 +652,116 @@ class ClaudeRunningTasksTest {
 
         // then
         assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq9");
+    }
+
+    private static String attached(String taskId, String status, boolean fromTask) {
+        ObjectNode line = JSON.createObjectNode().put("type", "attachment").put("timestamp", "2026-12-07T02:00:00Z");
+        ObjectNode attachment = line.putObject("attachment")
+                .put("type", "queued_command")
+                .put("prompt", notification(taskId, status))
+                .put("commandMode", fromTask ? "task-notification" : "prompt");
+        attachment.putObject("origin").put("kind", fromTask ? "task-notification" : "user");
+        return line.toString();
+    }
+
+    @Test
+    @DisplayName("대화가 도는 중에 온 끝 알림(첨부 줄)도 끝이다 — 출처가 작업 알림일 때만")
+    void attachmentNoticeEndsCommand() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)),
+                bash("toolu_2", "make b", Optional.empty(), SINCE.plusSeconds(32)),
+                launched("toolu_2", "bq2", SINCE.plusSeconds(33)));
+        assertThat(tasks()).hasSize(2);
+
+        // when
+        append(attached("bq1", "completed", true), attached("bq2", "completed", false));
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq2");
+    }
+
+    @Test
+    @DisplayName("대화 기록이 오래(6시간 넘게) 쓰이지 않았으면 끝 알림을 놓쳤을 명령을 뺀다")
+    void quietTranscriptHidesCommands() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)));
+        Files.setLastModifiedTime(transcript, FileTime.from(SINCE.plusSeconds(40)));
+        now.set(SINCE.plusSeconds(40).plus(RunningTaskFiles.COMMAND_IDLE_LIMIT).minusSeconds(1));
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq1");
+
+        // when
+        now.set(SINCE.plusSeconds(40).plus(RunningTaskFiles.COMMAND_IDLE_LIMIT).plusSeconds(1));
+
+        // then
+        assertThat(tasks()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("서브에이전트 판정은 목록이 준 속성을 쓴다 — 항목마다 속성을 따로 묻지 않는다")
+    void usesListedAttributes() throws IOException {
+        // given — 디스크의 시각은 전 실행, 목록이 주는 시각은 지금
+        agent("a1", meta("reviewer", "PR 리뷰", false), SINCE.minusSeconds(900), SINCE.minusSeconds(30));
+        listedTimes.put("agent-a1.jsonl", SINCE.plusSeconds(500));
+
+        // when / then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("a1");
+    }
+
+    @Test
+    @DisplayName("도는 서브에이전트가 없고 폴더가 그대로면 목록을 다시 읽지 않는다 — 1분이 지나거나 항목이 생기면 다시 읽는다")
+    void skipsUnchangedFolderWithoutRunning() throws IOException {
+        // given
+        agent("old", meta("Explore", "옛 일", true), SINCE.minusSeconds(900), SINCE.minusSeconds(800));
+        Files.setLastModifiedTime(subagents, FileTime.from(SINCE.minusSeconds(800)));
+        assertThat(tasks()).isEmpty();
+        int first = listings.get();
+
+        // when — 바뀐 것 없이 다음 확인
+        now.set(now.get().plusSeconds(5));
+        tasks();
+        int unchanged = listings.get() - first;
+
+        // when — 1분이 지남
+        now.set(now.get().plus(SubagentFiles.RELIST));
+        tasks();
+        int afterRelist = listings.get() - first;
+
+        // when — 새 서브에이전트가 생김
+        now.set(now.get().plusSeconds(5));
+        agent(
+                "a1",
+                meta("reviewer", "PR 리뷰", false),
+                now.get().minusSeconds(3),
+                now.get().minusSeconds(1));
+        Files.setLastModifiedTime(subagents, FileTime.from(now.get().minusSeconds(1)));
+        List<RunningTask> found = tasks();
+
+        // then
+        assertThat(first).isEqualTo(1);
+        assertThat(unchanged).isZero();
+        assertThat(afterRelist).isEqualTo(1);
+        assertThat(found).extracting(RunningTask::id).containsExactly("a1");
+    }
+
+    @Test
+    @DisplayName("기록을 읽다 I/O 가 실패하면 빈 목록이 아니라 실패로 알린다 — 부르는 쪽이 직전 값을 두게")
+    void ioFailureIsReported() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)));
+        ClaudeProjectsImporter failing = new ClaudeProjectsImporter(
+                file -> {
+                    throw new IOException("합성");
+                },
+                now::get);
+
+        // when / then
+        assertThatThrownBy(() -> failing.tasks(query(), PROCESS)).isInstanceOf(UncheckedIOException.class);
     }
 
     // ---- 프로세스 시작 시각 ----

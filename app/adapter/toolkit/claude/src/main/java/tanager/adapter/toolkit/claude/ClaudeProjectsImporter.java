@@ -64,8 +64,13 @@ public final class ClaudeProjectsImporter implements ConversationSource {
 
     /** @param clock 멈춘 서브에이전트를 가를 지금 시각(#378) */
     ClaudeProjectsImporter(FileOpener opener, InstantSource clock) {
+        this(opener, clock, FolderEntries.SYSTEM);
+    }
+
+    /** @param entries 서브에이전트 폴더 목록을 읽는 자리(#378 — 테스트가 횟수를 센다) */
+    ClaudeProjectsImporter(FileOpener opener, InstantSource clock, FolderEntries entries) {
         this.opener = Objects.requireNonNull(opener, "opener");
-        this.running = new RunningTaskFiles(opener, clock);
+        this.running = new RunningTaskFiles(opener, clock, entries);
     }
 
     @Override
@@ -128,6 +133,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
                     e.getClass().getSimpleName());
             return Result.err(new ConversationError.Unreadable());
         }
+        // 실행 중인 대화의 기록을 찾을 때 먼저 볼 위치(#378)
+        running.known(projects, files);
         Tally tally = new Tally();
         List<PastConversation> conversations = new ArrayList<>();
         for (Path file : files) {

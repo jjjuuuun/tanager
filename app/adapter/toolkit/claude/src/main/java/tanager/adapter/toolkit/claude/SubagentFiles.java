@@ -2,9 +2,8 @@ package tanager.adapter.toolkit.claude;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.DirectoryIteratorException;
-import java.nio.file.DirectoryStream;
-import java.nio.file.Files;
+import java.io.UncheckedIOException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -34,8 +33,9 @@ import tools.jackson.core.JsonToken;
  * 쓰였고({@code since} — 비정상 종료한 전 실행이 남긴 것을 뺀다), 마지막 기록이 {@link #IDLE_LIMIT} 안이다(끝 표시 없이 멈춘 것을 언젠가는
  * 지운다). 수정 시각은 파일을 쓴 쪽(WSL)의 시계, 지금은 앱의 시계다 — 둘이 크게 어긋나면 한 시간 판정이 그만큼 밀린다.
  *
- * <p>비용: 폴더 목록을 한 번 읽어 그 항목의 속성으로 시각을 거른다(Windows 는 목록이 속성을 함께 준다 — {@code \\wsl.localhost} 위에서 파일마다
- * 왕복하지 않는다). 거르고 남은 메타만 연다 — 메타는 (크기, 수정 시각)이 같으면, 시작 시각(기록 첫 줄의 {@code timestamp})은 한 번 읽으면 다시
+ * <p>비용: 폴더 목록을 {@link FolderEntries} 로 한 번 읽어 목록이 준 속성으로 시각을 거른다 — 항목마다 속성을 따로 묻지 않는다({@code
+ * \\wsl.localhost} 위에서 항목마다 왕복이 된다). 지난번에 도는 것이 없었고 폴더 수정 시각(항목이 생기거나 지워지면 바뀐다)이 같으면
+ * {@link #RELIST} 동안은 목록도 읽지 않는다 — 끝난 서브에이전트가 다시 깨어나면(기록만 덧붙는다) 그만큼 늦게 보인다. 거르고 남은 메타만 연다 — 메타는 (크기, 수정 시각)이 같으면, 시작 시각(기록 첫 줄의 {@code timestamp})은 한 번 읽으면 다시
  * 열지 않는다. 메타에서는 종류 · 설명 · 끝 표시만 읽고, 기록 첫 줄의 지시문은 문자열로 만들지 않고 건너뛴다.
  *
  * <p>스레드 안전하지 않다 — 부르는 쪽({@link RunningTaskFiles})이 잠근다.
@@ -43,6 +43,9 @@ import tools.jackson.core.JsonToken;
 final class SubagentFiles {
     /** 이만큼 기록을 쓰지 않은 서브에이전트는 끝 표시가 없어도 멈춘 것으로 본다. 긴 셸 명령(최대 10분)을 기다리는 것보다 넉넉하다. */
     static final Duration IDLE_LIMIT = Duration.ofHours(1);
+
+    /** 도는 것이 없고 폴더가 그대로여도 이만큼 지나면 목록을 다시 읽는다. */
+    static final Duration RELIST = Duration.ofSeconds(60);
 
     private static final Pattern META =
             Pattern.compile("agent-([A-Za-z0-9_-]{1," + RunningTask.MAX_ID + "})\\.meta\\.json");
@@ -52,6 +55,7 @@ final class SubagentFiles {
     // 첫 줄은 지시문을 담는다 — 이보다 길면 시작 시각 없이 보인다
     private static final long MAX_FIRST_LINE = 1024 * 1024;
     private static final int MAX_ENTRIES = 1024;
+    private static final int MAX_FOLDERS = 64;
 
     private record Meta(
             long size, FileTime modified, boolean finished, Optional<String> type, Optional<String> about) {}
@@ -59,12 +63,23 @@ final class SubagentFiles {
     // 첫 줄에서 시작 시각을 찾지 못했으면 그때 크기를 적어 둔다 — 크기가 바뀌면 다시 본다
     private record Start(long size, Optional<Instant> at) {}
 
+    // 폴더마다 지난 목록: 그때 폴더 수정 시각 · 읽은 시각 · 도는 것이 있었는가
+    private record Listing(FileTime folder, Instant at, boolean running) {}
+
     private final FileOpener opener;
+    private final FolderEntries entries;
+    private final Map<Path, Listing> listings = new LinkedHashMap<>(16, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Path, Listing> eldest) {
+            return size() > MAX_FOLDERS;
+        }
+    };
     private final Map<Path, Meta> metas = lru();
     private final Map<Path, Start> starts = lru();
 
-    SubagentFiles(FileOpener opener) {
+    SubagentFiles(FileOpener opener, FolderEntries entries) {
         this.opener = Objects.requireNonNull(opener, "opener");
+        this.entries = Objects.requireNonNull(entries, "entries");
     }
 
     private static <V> Map<Path, V> lru() {
@@ -91,44 +106,52 @@ final class SubagentFiles {
      */
     List<RunningTask> read(Path folder, Optional<Instant> since, Instant now, Predicate<String> ended) {
         List<RunningTask> running = new ArrayList<>();
-        if (!Files.isDirectory(folder)) {
+        FileTime modified;
+        try {
+            modified = entries.modified(folder);
+        } catch (NoSuchFileException e) {
+            // 서브에이전트를 아직 쓰지 않은 대화
+            listings.remove(folder);
+            return running;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+        Listing last = listings.get(folder);
+        if (last != null
+                && !last.running()
+                && last.folder().equals(modified)
+                && Duration.between(last.at(), now).compareTo(RELIST) < 0) {
             return running;
         }
         Map<String, AgentFiles> agents = new LinkedHashMap<>();
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder)) {
-            for (Path file : files) {
+        try {
+            entries.list(folder, (file, attributes) -> {
                 String name = file.getFileName().toString();
                 Matcher meta = META.matcher(name);
-                Matcher log = LOG.matcher(name);
-                if (!meta.matches() && !log.matches()) {
-                    continue;
-                }
-                BasicFileAttributes attributes;
-                try {
-                    attributes = Files.readAttributes(file, BasicFileAttributes.class);
-                } catch (IOException e) {
-                    // 목록 뒤에 지워진 파일 — 그 파일만 건너뛴다
-                    continue;
-                }
                 if (meta.matches()) {
                     AgentFiles found = agents.computeIfAbsent(meta.group(1), id -> new AgentFiles());
                     found.meta = Optional.of(file);
                     found.metaAttributes = Optional.of(attributes);
-                } else {
+                    return;
+                }
+                Matcher log = LOG.matcher(name);
+                if (log.matches()) {
                     AgentFiles found = agents.computeIfAbsent(log.group(1), id -> new AgentFiles());
                     found.log = Optional.of(file);
                     found.logAttributes = Optional.of(attributes);
                 }
-            }
-        } catch (IOException | DirectoryIteratorException e) {
-            // 목록을 읽다 실패하면 이번에는 없다 — 반쯤 읽은 목록으로 판정하지 않는다
-            return running;
+            });
+        } catch (IOException e) {
+            // 반쯤 읽은 목록으로 판정하지 않는다 — 부르는 쪽이 직전 값을 둔다
+            listings.remove(folder);
+            throw new UncheckedIOException(e);
         }
         for (Map.Entry<String, AgentFiles> agent : agents.entrySet()) {
             if (!ended.test(agent.getKey())) {
                 one(agent.getKey(), agent.getValue(), since, now).ifPresent(running::add);
             }
         }
+        listings.put(folder, new Listing(modified, now, !running.isEmpty()));
         return running;
     }
 
