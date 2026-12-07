@@ -372,6 +372,21 @@ class SidebarConversationLabelsTest {
         assertThat(rows).contains(longName);
     }
 
+    @Test
+    @DisplayName("이름이 붙은 대화의 툴팁에는 원래 첫 메시지 요약도 한 줄 보인다. 이름이 없으면 그 줄이 없다")
+    void tooltipKeepsFirstMessage() {
+        // given
+        SidebarPanel panel = panel();
+
+        // when
+        String renamed = onEdt(() -> item(panel.tree(), "붙인 이름").tooltip().orElseThrow());
+        String plain = onEdt(() -> item(panel.tree(), "첫 메시지").tooltip().orElseThrow());
+
+        // then
+        assertThat(renamed).contains("붙인 이름").contains(Msg.SIDEBAR_CONVERSATION_FIRST_MESSAGE.text("둘째 메시지"));
+        assertThat(plain).doesNotContain(Msg.SIDEBAR_CONVERSATION_FIRST_MESSAGE.text("첫 메시지"));
+    }
+
     /** 이름 입력 대답을 정해 두고, 입력칸에 처음 보인 값을 적는다. */
     private static final class Answers implements SidebarInteractions {
         Optional<Optional<String>> nameAnswer = Optional.empty();

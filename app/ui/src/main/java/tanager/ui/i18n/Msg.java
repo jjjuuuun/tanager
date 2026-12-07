@@ -35,6 +35,7 @@ public enum Msg {
     SIDEBAR_CONVERSATION_RUNNING("sidebar.conversation.running"),
     SIDEBAR_CONVERSATION_TIP_RESUME("sidebar.conversation.tip.resume"),
     SIDEBAR_CONVERSATION_ARCHIVED("sidebar.conversation.archived"),
+    SIDEBAR_CONVERSATION_FIRST_MESSAGE("sidebar.conversation.firstMessage"),
     SIDEBAR_LOADING("sidebar.loading"),
     SIDEBAR_LOADING_SLOW("sidebar.loading.slow"),
     SIDEBAR_LOADING_TIP("sidebar.loading.tip"),
