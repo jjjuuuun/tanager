@@ -3,6 +3,7 @@ package tanager.application.service;
 import java.lang.System.Logger.Level;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -38,11 +39,19 @@ import tanager.domain.toolkit.TouchedFile;
  * 공급자들을 차례로 불러 한 폴더 또는 대화 하나의 산출물을 모은다(FR-TK-12, #330). 결과는 저장하지 않는다 — 기록을 다시 읽지 않는 캐시는 공급자가 가진다.
  *
  * <p>만든 · 고친 파일을 다 찾은 뒤(임시 파일 · 작업 폴더까지) 찾은 대화 순서대로 파일마다 바뀐 줄을 세어 대화별로 {@link ArtifactPart.Changes} 를
- * 알린다(#374). 파일 내용을 읽는 일이라 목록을 먼저 보이고 뒤에 센다. 세는 것도 화면이 보이는 동안의 같은 조회라 대상이 바뀌면 멈춘다.
+ * 알린다(#374). 파일 내용을 읽는 일이라 목록을 먼저 다 읽었다고({@link ArtifactReport#counting} 세는 중) 보이고 뒤에 센다. 세는 것도 화면이
+ * 보이는 동안의 같은 조회라 대상이 바뀌면 멈춘다. 한 조회에서 {@link #MAX_COUNTED} 개 · {@link #COUNT_BUDGET} 까지만 센다 — 못 센 파일은 수
+ * 없이 남는다.
  */
 public final class ArtifactQueryService implements QueryArtifactsUseCase {
     /** 부분 보고 사이의 최소 간격. */
     static final Duration REPORT_GAP = Duration.ofMillis(250);
+
+    /** 한 조회에서 바뀐 줄을 셀 파일 수의 상한. */
+    static final int MAX_COUNTED = 500;
+
+    /** 한 조회에서 바뀐 줄을 세는 시간의 상한. */
+    static final Duration COUNT_BUDGET = Duration.ofSeconds(30);
 
     private static final System.Logger LOG = System.getLogger(ArtifactQueryService.class.getName());
 
@@ -77,7 +86,8 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
                 clock,
                 REPORT_GAP,
                 ui,
-                (parts, complete) -> listener.accept(new ArtifactReport(scope, parts, complete)));
+                (parts, stage) -> listener.accept(
+                        new ArtifactReport(scope, parts, stage != ScanRun.Stage.READING, stage == ScanRun.Stage.MORE)));
         try {
             io.execute(() -> read(scope, run));
         } catch (RejectedExecutionException e) {
@@ -169,25 +179,48 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
             }
         }
         if (!found.isEmpty()) {
-            // 간격 때문에 아직 보내지 않은 대화도 세기 전에 보인다
-            run.flush();
+            // 간격 때문에 아직 보내지 않은 대화도 세기 전에 보이고, 준비 중 글자를 내린다
+            run.listed();
         }
+        Budget budget = new Budget(MAX_COUNTED, clock.instant().plus(COUNT_BUDGET));
         for (Found conversation : found) {
             if (run.cancelled()) {
                 return;
             }
-            count(conversation, run);
+            count(conversation, run, budget);
         }
         run.complete();
     }
 
-    private void count(Found conversation, ScanRun<ArtifactPart> run) {
+    /** 한 조회에서 남은 셀 파일 수와 그칠 시각. 읽는 스레드 하나만 쓴다. */
+    private static final class Budget {
+        private int files;
+        private final Instant until;
+
+        Budget(int files, Instant until) {
+            this.files = files;
+            this.until = until;
+        }
+
+        boolean take(InstantSource clock) {
+            if (files <= 0 || !clock.instant().isBefore(until)) {
+                return false;
+            }
+            files--;
+            return true;
+        }
+    }
+
+    private void count(Found conversation, ScanRun<ArtifactPart> run, Budget budget) {
         ConversationFiles files = conversation.files();
         Map<WorkspacePath, ChangeSummary> summaries = new LinkedHashMap<>();
         try {
             for (TouchedFile file : files.files()) {
                 if (run.cancelled()) {
                     return;
+                }
+                if (!budget.take(clock)) {
+                    break;
                 }
                 summaries.put(
                         file.file(),

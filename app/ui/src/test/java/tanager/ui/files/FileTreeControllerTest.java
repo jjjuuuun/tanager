@@ -239,6 +239,29 @@ class FileTreeControllerTest {
     }
 
     @Test
+    @DisplayName("목록을 다 읽고 바뀐 줄을 세는 동안에는 준비 중 글자가 없지만, 대상을 바꾸면 세던 것을 멈춘다(#374)")
+    void countingIsQuietButCancellable() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then — 준비 중 · 아직 읽는 중 글자가 없다
+        assertThat(panel.statusText()).isEmpty();
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when
+        controller.signal(new Signal.Selected(B));
+
+        // then
+        assertThat(query.cancelled).containsExactly(A);
+    }
+
+    @Test
     @DisplayName("↻ 는 다 읽은 뒤에만 다시 묻는다. 부분 보고가 와도 사용자가 접은 묶음 · 고른 줄을 지킨다")
     void refreshAndKeepsExpansion() {
         // given

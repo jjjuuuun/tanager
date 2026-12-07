@@ -176,7 +176,7 @@ class ArtifactQueryServiceTest {
     }
 
     @Test
-    @DisplayName("만든 · 고친 파일을 다 찾은 뒤 파일마다 바뀐 줄을 세어 대화별로 알리고, 그다음에 다 읽었다고 알린다")
+    @DisplayName("만든 · 고친 파일을 다 찾으면 목록은 다 읽었다고(세는 중) 먼저 알리고, 파일마다 바뀐 줄을 세어 대화별로 알린 뒤 다 셌다고 알린다")
     void countsChangedLinesAfterScan() {
         // given
         claude.onScan((scope, sink) -> sink.found(FILES));
@@ -188,6 +188,8 @@ class ArtifactQueryServiceTest {
 
         // then
         assertThat(claude.asked()).containsExactly(new ChangedFile(CLAUDE, C1, A), new ChangedFile(CLAUDE, C1, B));
+        assertThat(reports).contains(new ArtifactReport(WORK, List.of(FILES), true, true));
+        assertThat(reports.getLast().counting()).isFalse();
         assertThat(reports.getLast())
                 .isEqualTo(new ArtifactReport(
                         WORK,
@@ -202,6 +204,58 @@ class ArtifactQueryServiceTest {
                                                 ChangeSummary.of(ChangeSummary.Kind.BINARY)))),
                         true));
         assertThat(other.asked()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("한 조회에서 세는 파일 수에 상한이 있다 — 넘는 파일은 세지 않고 끝낸다")
+    void countsAtMostLimit() {
+        // given
+        List<TouchedFile> many = new ArrayList<>();
+        for (int i = 0; i <= ArtifactQueryService.MAX_COUNTED; i++) {
+            many.add(new TouchedFile(path("/home/user/work/f" + i), TouchedFile.Change.EDITED, true));
+        }
+        claude.onScan((scope, sink) ->
+                sink.found(new ArtifactPart.Files(new ConversationFiles(CLAUDE, C1, Instant.EPOCH, many, 0))));
+        claude.onChange(file -> new FileChange.Binary());
+
+        // when
+        service.query(WORK, reports::add);
+        settle();
+
+        // then
+        assertThat(claude.asked()).hasSize(ArtifactQueryService.MAX_COUNTED);
+        assertThat(reports.getLast().complete()).isTrue();
+        assertThat(reports.getLast().counting()).isFalse();
+        assertThat(reports.getLast().parts().getLast())
+                .isInstanceOfSatisfying(
+                        ArtifactPart.Changes.class,
+                        changes -> assertThat(changes.files()).hasSize(ArtifactQueryService.MAX_COUNTED));
+    }
+
+    @Test
+    @DisplayName("세는 시간에도 상한이 있다 — 넘으면 센 데까지 알리고 끝낸다")
+    void countingTimeBudget() {
+        // given
+        claude.onScan((scope, sink) -> sink.found(FILES));
+        claude.onChange(file -> {
+            clock.advance(ArtifactQueryService.COUNT_BUDGET);
+            return new FileChange.Binary();
+        });
+
+        // when
+        service.query(WORK, reports::add);
+        settle();
+
+        // then
+        assertThat(claude.asked()).containsExactly(new ChangedFile(CLAUDE, C1, A));
+        assertThat(reports.getLast())
+                .isEqualTo(new ArtifactReport(
+                        WORK,
+                        List.of(
+                                FILES,
+                                new ArtifactPart.Changes(
+                                        C1, Map.of(A.file(), ChangeSummary.of(ChangeSummary.Kind.BINARY)))),
+                        true));
     }
 
     @Test
@@ -303,7 +357,7 @@ class ArtifactQueryServiceTest {
     }
 
     @Test
-    @DisplayName("세기 전에 지금까지 찾은 목록을 한 번 보고한다 — 간격 때문에 남은 대화도 숫자보다 먼저 보인다")
+    @DisplayName("세기 전에 목록을 다 읽었다고(세는 중) 바로 보고한다 — 준비 중 글자가 내려가고 간격 때문에 남은 대화도 숫자보다 먼저 보인다")
     void flushesListBeforeCounting() {
         // given
         ArtifactPart.Files second = new ArtifactPart.Files(
@@ -319,6 +373,6 @@ class ArtifactQueryServiceTest {
         settle();
 
         // then
-        assertThat(reports.get(1)).isEqualTo(new ArtifactReport(WORK, List.of(FILES, second), false));
+        assertThat(reports.get(1)).isEqualTo(new ArtifactReport(WORK, List.of(FILES, second), true, true));
     }
 }

@@ -37,6 +37,11 @@ public final class FileTreeController<R> {
 
         Progress progress(R report);
 
+        /** 다 읽었어도 덧붙일 보고가 더 온다(바뀐 줄 세기, #374) — 조용히 기다리되 대상이 바뀌면 멈춘다. */
+        default boolean more(R report) {
+            return false;
+        }
+
         List<FileNode> nodes(R report, ConversationTitles titles, Instant now, ZoneId zone);
 
         Msg title();
@@ -161,7 +166,7 @@ public final class FileTreeController<R> {
         // 다 읽은 보고가 query 안에서 바로 올 수 있다 — running 을 먼저 정하지 않으면 끝난 조회가 도는 것으로 남는다
         boolean[] done = {false};
         Subscription subscription = screen.query(scope, report -> {
-            done[0] |= screen.progress(report) != Progress.READING;
+            done[0] |= screen.progress(report) != Progress.READING && !screen.more(report);
             received(scope, report);
         });
         running = done[0] ? Optional.empty() : Optional.of(subscription);
@@ -182,8 +187,10 @@ public final class FileTreeController<R> {
         Progress progress = screen.progress(report);
         if (progress != Progress.READING) {
             read = Optional.of(scope);
-            running = Optional.empty();
             asleep = progress == Progress.ASLEEP;
+            if (!screen.more(report)) {
+                running = Optional.empty();
+            }
         }
     }
 
@@ -252,6 +259,11 @@ public final class FileTreeController<R> {
         @Override
         public Progress progress(ArtifactReport report) {
             return report.complete() ? Progress.COMPLETE : Progress.READING;
+        }
+
+        @Override
+        public boolean more(ArtifactReport report) {
+            return report.counting();
         }
 
         @Override
