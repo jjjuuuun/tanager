@@ -107,7 +107,11 @@ public sealed interface StartNotice {
             /** 셸이 첫 프롬프트 전에 끝났다. */
             SHELL_EXITED,
             /** 정한 시간 안에 셸이 경로를 알리지 않았다. */
-            TIMED_OUT
+            TIMED_OUT,
+            /** 이어 열 대화의 기록이 없어졌다(#386). */
+            CONVERSATION_MISSING,
+            /** 이어 열 대화가 이미 다른 곳(다른 Tanager · 다른 터미널)에서 돌고 있다(#386). */
+            CONVERSATION_RUNNING
         }
 
         // 명령 내용은 로그에 남기지 않는다(java-style 12)

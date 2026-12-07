@@ -92,8 +92,10 @@ public record ToolkitView(WorkspacePath path, List<ToolkitItem> items, List<Tool
         return switch (warning) {
             case ToolkitWarning.ProviderFailed failed -> Optional.of(failed.provider());
             case ToolkitWarning.PathIgnored ignored -> Optional.of(ignored.provider());
-            case ToolkitWarning.Unreadable _, ToolkitWarning.Malformed _, ToolkitWarning.HomeUnknown _ ->
-                Optional.empty();
+            case ToolkitWarning.Unreadable _,
+                    ToolkitWarning.Malformed _,
+                    ToolkitWarning.Truncated _,
+                    ToolkitWarning.HomeUnknown _ -> Optional.empty();
         };
     }
 }

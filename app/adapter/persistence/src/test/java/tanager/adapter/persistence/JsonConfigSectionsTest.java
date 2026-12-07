@@ -489,6 +489,38 @@ class JsonConfigSectionsTest {
     }
 
     @Test
+    @DisplayName("toolkit.resumeOnRestore 를 읽고, 없으면 켬 · true · false 가 아니면 켬이고 형식 경고를 낸다(#386)")
+    void resumeOnRestore() throws IOException {
+        // when
+        LoadedConfig off = load("{ \"toolkit\": { \"resumeOnRestore\": false } }");
+        LoadedConfig absent = load("{ \"toolkit\": { } }");
+        LoadedConfig wrong = load("{ \"toolkit\": { \"resumeOnRestore\": \"no\" } }");
+
+        // then
+        assertThat(off.config().toolkit().resumeOnRestore()).isFalse();
+        assertThat(off.warnings()).isEmpty();
+        assertThat(absent.config().toolkit().resumeOnRestore()).isTrue();
+        assertThat(wrong.config().toolkit().resumeOnRestore()).isTrue();
+        assertThat(wrong.warnings()).containsExactly(ignored("toolkit.resumeOnRestore", IgnoredReason.NOT_BOOLEAN));
+    }
+
+    @Test
+    @DisplayName(
+            "toolkit.autoConnectUsage 는 없으면 켬이고, false 면 끔, true · false 가 아니면 끔 + 형식 경고 — 사용자 파일을 쓰는 스위치라 안전 쪽(#390)")
+    void autoConnectUsage() throws IOException {
+        // when · then
+        assertThat(load("{ \"toolkit\": {} }").config().toolkit().autoConnectUsage())
+                .isTrue();
+        LoadedConfig off = load("{ \"toolkit\": { \"autoConnectUsage\": false } }");
+        assertThat(off.config().toolkit())
+                .isEqualTo(new ToolkitConfig(List.of(), true, java.util.Map.of(), true, false));
+        assertThat(off.warnings()).isEmpty();
+        LoadedConfig bad = load("{ \"toolkit\": { \"autoConnectUsage\": \"no\" } }");
+        assertThat(bad.config().toolkit().autoConnectUsage()).isFalse();
+        assertThat(bad.warnings()).containsExactly(ignored("toolkit.autoConnectUsage", IgnoredReason.NOT_BOOLEAN));
+    }
+
+    @Test
     @DisplayName("toolkit 이 객체가 아니면 기본값이고 형식 경고를 낸다")
     void toolkitNotObjectFallsBack() throws IOException {
         // when

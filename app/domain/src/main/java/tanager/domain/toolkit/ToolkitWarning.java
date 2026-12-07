@@ -47,6 +47,22 @@ public sealed interface ToolkitWarning {
         }
     }
 
+    /**
+     * 폴더의 항목이 많아 앞의 {@code shown} 개만 읽었다(#379 자동 메모리).
+     *
+     * @param source 그 폴더
+     * @param shown 읽은 수(0 이상)
+     * @param total 폴더에 있던 수({@code shown} 보다 크다)
+     */
+    record Truncated(SourceRef source, int shown, int total) implements ToolkitWarning {
+        public Truncated {
+            Objects.requireNonNull(source, "source");
+            if (shown < 0 || total <= shown) {
+                throw new IllegalArgumentException("읽은 수는 0 이상, 전체 수보다 작다: " + shown + " / " + total);
+            }
+        }
+    }
+
     /** 공급자 전체가 실패했다. */
     record ProviderFailed(ProviderId provider) implements ToolkitWarning {
         public ProviderFailed {

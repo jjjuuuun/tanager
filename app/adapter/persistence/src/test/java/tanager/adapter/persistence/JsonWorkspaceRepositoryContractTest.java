@@ -1,7 +1,6 @@
 package tanager.adapter.persistence;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -30,12 +29,10 @@ class JsonWorkspaceRepositoryContractTest extends WorkspaceRepositoryContract {
         return repository;
     }
 
-    // 상위 버전(schemaVersion 3) 파일은 읽기 전용으로 열린다
+    // 상위 버전(지금 버전 + 1) 파일은 읽기 전용으로 열린다
     @Override
     protected void arrangeReadOnly() throws IOException {
-        try (InputStream in = JsonWorkspaceRepositoryContractTest.class.getResourceAsStream("/state/v3-newer.json")) {
-            Files.write(dir.resolve("state.json"), in.readAllBytes());
-        }
+        Files.write(dir.resolve("state.json"), NewerState.bytes("newer.json"));
     }
 
     // state.json 자리를 폴더로 막아 읽기를 실패시킨다

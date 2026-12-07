@@ -28,8 +28,11 @@ import tanager.application.port.out.LoadedHistory;
 import tanager.application.port.out.LoadedWorkspace;
 import tanager.application.port.out.StoreAccess;
 import tanager.application.port.out.WorkspaceLoadNotice;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.HistoryPolicy;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
@@ -144,9 +147,9 @@ class JsonStateWorkspaceTest {
         return new WorkspaceSnapshot(workspace, window);
     }
 
-    /** v2 문서: 이력 없음 · workspace 는 주어진 JSON · window 없음. */
-    private static String v2With(String workspaceJson) {
-        return "{ \"schemaVersion\": 2, \"history\": { \"entries\": [] }, \"workspace\": " + workspaceJson + " }";
+    /** 현재 버전(v3) 문서: 이력 없음 · workspace 는 주어진 JSON · window 없음. */
+    private static String v3With(String workspaceJson) {
+        return "{ \"schemaVersion\": 4, \"history\": { \"entries\": [] }, \"workspace\": " + workspaceJson + " }";
     }
 
     private static String pane(String profileJson, String cwdJson) {
@@ -158,7 +161,7 @@ class JsonStateWorkspaceTest {
     // ---- 마이그레이션 ----
 
     @Test
-    @DisplayName("v0.4 가 쓴 v1 파일(이력만): 이력은 그대로, 스냅샷은 비고 Migrated(1, 2). 저장하면 schemaVersion 2 이고 history 내용이 같다")
+    @DisplayName("v0.4 가 쓴 v1 파일(이력만): 이력은 그대로, 스냅샷은 비고 Migrated(1, 4). 저장하면 schemaVersion 4 이고 history 내용이 같다")
     void historyOnlyV1FileMigrates() throws IOException {
         // given
         write(file(), fixture("v1-history-only.json"));
@@ -175,9 +178,9 @@ class JsonStateWorkspaceTest {
         assertThat(history.notices()).isEmpty();
         assertThat(history.access()).isEqualTo(StoreAccess.WRITABLE);
         assertThat(workspace.snapshot()).isEmpty();
-        assertThat(workspace.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 2));
+        assertThat(workspace.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 4));
         JsonNode after = onDisk();
-        assertThat(after.get("schemaVersion").longValue()).isEqualTo(2);
+        assertThat(after.get("schemaVersion").longValue()).isEqualTo(4);
         // 출처는 id 순으로 쓴다(#207). 그 밖의 history 내용은 같다
         JsonNode expectedHistory = original.get("history").deepCopy();
         ((ObjectNode) expectedHistory.get("entries").get(1))
@@ -189,7 +192,7 @@ class JsonStateWorkspaceTest {
     }
 
     @Test
-    @DisplayName("SDD 9.2 v1 예시: 탭 1개 · 창 3개, p3 의 lastCwd 는 Windows C:\\work\\infra, 포커스 p2, Migrated(1, 2)")
+    @DisplayName("SDD 9.2 v1 예시: 탭 1개 · 창 3개, p3 의 lastCwd 는 Windows C:\\work\\infra, 포커스 p2, Migrated(1, 4)")
     void sddExampleV1Migrates() throws IOException {
         // given
         write(file(), fixture("v1-sdd-example.json"));
@@ -226,12 +229,13 @@ class JsonStateWorkspaceTest {
                         false,
                         new PanelState(true, 280),
                         new PanelState(true, 300)));
-        assertThat(loaded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 2));
+        assertThat(loaded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 4));
         assertThat(loaded.access()).isEqualTo(StoreAccess.WRITABLE);
     }
 
     @Test
-    @DisplayName("v2 파일: 탭 둘 · 활성 t2 · 이름 없는 탭 · 줌 · 프로파일 없는 창 · 숨긴 도구함을 그대로 읽고 알림이 없다")
+    @DisplayName("이전 스키마 v2 파일: 탭 둘 · 활성 t2 · 이름 없는 탭 · 줌 · 프로파일 없는 창 · 숨긴 도구함을 그대로 읽고, 창별 대화 없이(셸만) 복원하며"
+            + " Migrated(2, 4) 만 알린다(#386)")
     void readsV2Fixture() throws IOException {
         // given
         write(file(), fixture("v2.json"));
@@ -250,7 +254,9 @@ class JsonStateWorkspaceTest {
         assertThat(workspace.spec(P2)).contains(new PaneSpec(P2, Optional.of(UBUNTU_PROFILE), Optional.empty()));
         assertThat(workspace.spec(P1).flatMap(PaneSpec::dir)).contains(path(UBUNTU, "/home/me/한글 프로젝트"));
         assertThat(loaded.snapshot().orElseThrow().window().toolkit()).isEqualTo(new PanelState(false, 300));
-        assertThat(loaded.notices()).isEmpty();
+        assertThat(loaded.snapshot().orElseThrow().conversations()).isEmpty();
+        assertThat(loaded.snapshot().orElseThrow().resumes()).isEmpty();
+        assertThat(loaded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(2, 4));
     }
 
     // ---- 왕복 ----
@@ -281,7 +287,7 @@ class JsonStateWorkspaceTest {
                 .contains("배포 🚀")
                 .doesNotContain("\\u")
                 .doesNotContain("\r");
-        assertThat(onDisk().get("schemaVersion").longValue()).isEqualTo(2);
+        assertThat(onDisk().get("schemaVersion").longValue()).isEqualTo(4);
         assertThat(onDisk().get("workspace").has("nextPane")).isFalse();
     }
 
@@ -347,7 +353,7 @@ class JsonStateWorkspaceTest {
     @DisplayName("작업 공간을 읽은 순서와 상관없이 문서는 한 번만 읽는다 — loadWorkspace 뒤 load 도 .bak 복구 알림을 받는다")
     void documentIsReadOncePerPair() throws IOException {
         // given
-        write(file(), "{ \"schemaVersion\": 2, \"history\": ");
+        write(file(), "{ \"schemaVersion\": 4, \"history\": ");
         write(dir.resolve("state.json.bak"), fixture("v2.json"));
         JsonStateRepository repository = repository();
 
@@ -379,15 +385,15 @@ class JsonStateWorkspaceTest {
         assertThat(history.notices()).singleElement().isInstanceOf(HistoryLoadNotice.RecoveredFromBackup.class);
         assertThat(history.history().entries()).hasSize(2);
         assertThat(workspace.snapshot().orElseThrow().workspace().tabs()).hasSize(2);
-        assertThat(workspace.notices()).isEmpty();
+        assertThat(workspace.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(2, 4));
         assertThat(Files.readString(file(), StandardCharsets.UTF_8)).isEqualTo(fixture("v2.json"));
     }
 
     @Test
     @DisplayName("창 하나의 profile 이 숫자면 그 창만 빠지고 형제로 축약된다 — PanesDropped(1), 이력은 그대로")
     void badPaneSpecIsDroppedAndCollapsed() throws IOException {
-        // given: v2 예시의 p3 profile 을 숫자로
-        write(file(), fixture("v2.json").replace("\"profile\" : \"powershell\"", "\"profile\" : 7"));
+        // given: v3 예시의 p3 profile 을 숫자로
+        write(file(), fixture("v4.json").replace("\"profile\" : \"powershell\"", "\"profile\" : 7"));
         JsonStateRepository repository = repository();
 
         // when
@@ -409,7 +415,7 @@ class JsonStateWorkspaceTest {
     void workspaceArrayIsDiscardedOnly() throws IOException {
         // given
         String content = fixture("v1-history-only.json")
-                .replace("\"schemaVersion\" : 1,", "\"schemaVersion\" : 2, \"workspace\" : [ 1 ],");
+                .replace("\"schemaVersion\" : 1,", "\"schemaVersion\" : 4, \"workspace\" : [ 1 ],");
         write(file(), content);
         JsonStateRepository repository = repository();
 
@@ -454,7 +460,7 @@ class JsonStateWorkspaceTest {
     @DisplayName("남는 탭이 없으면 스냅샷은 비고 PartDiscarded(workspace) 를 알린다(뺀 창이 있으면 PanesDropped 도)")
     void nothingLeftDiscardsWorkspace(String caseName, String workspaceJson, int dropped) throws IOException {
         // given
-        write(file(), v2With(workspaceJson));
+        write(file(), v3With(workspaceJson));
 
         // when
         LoadedWorkspace loaded = ok(repository().loadWorkspace());
@@ -479,7 +485,7 @@ class JsonStateWorkspaceTest {
         // given: t1(p1 틀림) · t2(p2) · 활성 t2
         write(
                 file(),
-                v2With("{ \"activeTab\": 1, \"tabs\": ["
+                v3With("{ \"activeTab\": 1, \"tabs\": ["
                         + " { \"id\": \"t1\", \"focused\": \"p1\", \"layout\": { \"pane\": \"p1\" } },"
                         + " { \"id\": \"t2\", \"focused\": \"p2\", \"layout\": { \"pane\": \"p2\" } } ],"
                         + " \"panes\": { \"p1\": " + pane("\"powershell\"", "\"C:\\\\x\"") + ", \"p2\": "
@@ -502,7 +508,7 @@ class JsonStateWorkspaceTest {
         String ok = pane("\"powershell\"", WIN_CWD);
         write(
                 file(),
-                v2With("{ \"activeTab\": 5, \"tabs\": [ { \"id\": \"t1\", \"name\": \"   \", \"focused\": \"p9\","
+                v3With("{ \"activeTab\": 5, \"tabs\": [ { \"id\": \"t1\", \"name\": \"   \", \"focused\": \"p9\","
                         + " \"zoomed\": \"p9\", \"layout\": { \"split\": \"COLUMN\", \"ratio\": 0.3,"
                         + " \"first\": { \"pane\": \"p1\" }, \"second\": { \"pane\": \"p2\" } } } ],"
                         + " \"panes\": { \"p1\": " + ok + ", \"p2\": " + ok + " } }"));
@@ -540,7 +546,7 @@ class JsonStateWorkspaceTest {
         String ok = pane("\"powershell\"", WIN_CWD);
         write(
                 file(),
-                v2With("{ \"tabs\": [ { \"id\": \"t1\", \"focused\": \"p1\", \"layout\": { \"split\": \"ROW\","
+                v3With("{ \"tabs\": [ { \"id\": \"t1\", \"focused\": \"p1\", \"layout\": { \"split\": \"ROW\","
                         + " \"ratio\": 0.5, \"first\": { \"pane\": \"p1\" }, \"second\": " + subtree + " } } ],"
                         + " \"panes\": { \"p1\": " + ok + ", \"p2\": " + ok + ", \"p3\": " + ok + " } }"));
 
@@ -561,7 +567,7 @@ class JsonStateWorkspaceTest {
         String ok = pane("\"powershell\"", WIN_CWD);
         write(
                 file(),
-                v2With("{ \"tabs\": ["
+                v3With("{ \"tabs\": ["
                         + " { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } },"
                         + " { \"id\": \"t2\", \"layout\": { \"split\": \"ROW\", \"ratio\": 0.5,"
                         + "   \"first\": { \"pane\": \"p1\" }, \"second\": { \"pane\": \"p2\" } } },"
@@ -599,7 +605,7 @@ class JsonStateWorkspaceTest {
                 + pane("null", "null") + " } }";
         write(
                 file(),
-                "{ \"schemaVersion\": 2, \"history\": { \"entries\": [] }, \"workspace\": " + workspace
+                "{ \"schemaVersion\": 4, \"history\": { \"entries\": [] }, \"workspace\": " + workspace
                         + ", \"window\": " + windowJson + " }");
 
         // when
@@ -622,7 +628,7 @@ class JsonStateWorkspaceTest {
         // given
         write(
                 file(),
-                "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                "{ \"schemaVersion\": 4, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
                         + " \"panes\": { \"p1\": {} } }, \"window\": { \"sidebar\": { \"width\": 300 } } }");
 
         // when
@@ -643,7 +649,7 @@ class JsonStateWorkspaceTest {
         // given
         write(
                 file(),
-                "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                "{ \"schemaVersion\": 4, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
                         + " \"panes\": { \"p1\": {} } }, \"window\": { \"toolkit\": { \"width\": 320,"
                         + " \"collapsed\": [\"MEMORY\", 3, \"\", \"MEMORY\", \"FUTURE\"] } } }");
 
@@ -663,7 +669,7 @@ class JsonStateWorkspaceTest {
         // given
         write(
                 file(),
-                "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                "{ \"schemaVersion\": 4, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
                         + " \"panes\": { \"p1\": {} } }, \"window\": { \"maximized\": true,"
                         + " \"toolkit\": { \"collapsed\": \"MEMORY\" } } }");
 
@@ -737,7 +743,7 @@ class JsonStateWorkspaceTest {
             // given
             write(
                     file(),
-                    "{ \"schemaVersion\": 2, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                    "{ \"schemaVersion\": 4, \"workspace\": { \"tabs\": [ { \"id\": \"t1\", \"layout\": { \"pane\": \"p1\" } } ],"
                             + " \"panes\": { \"p1\": {} } }, \"window\": { \"sidebar\": { \"visible\": true, \"width\": 250"
                             + view + " } } }");
 
@@ -760,7 +766,7 @@ class JsonStateWorkspaceTest {
         // given
         write(
                 file(),
-                "{ \"schemaVersion\": 2, \"history\": { \"entries\": [] }, \"window\": { \"maximized\": true } }");
+                "{ \"schemaVersion\": 4, \"history\": { \"entries\": [] }, \"window\": { \"maximized\": true } }");
         JsonStateRepository repository = repository();
 
         // when
@@ -777,10 +783,10 @@ class JsonStateWorkspaceTest {
     // ---- 읽기 전용 · 거부 ----
 
     @Test
-    @DisplayName("schemaVersion 3 은 load 뒤 saveWorkspace 가 ReadOnly 이고 파일은 그대로다")
+    @DisplayName("상위 버전(지금 + 1)은 load 뒤 saveWorkspace 가 ReadOnly 이고 파일은 그대로다")
     void newerSchemaIsReadOnly() throws IOException {
         // given
-        write(file(), fixture("v3-newer.json"));
+        write(file(), NewerState.fixture("newer.json"));
         byte[] before = Files.readAllBytes(file());
         JsonStateRepository repository = repository();
 
@@ -894,5 +900,88 @@ class JsonStateWorkspaceTest {
                           "sidebar": { "visible": true, "width": 236 }, "toolkit": { "visible": false, "width": 264 } }
                         """));
         assertThat(root.get("history").get("entries")).isEmpty();
+    }
+
+    // ---- 창별 대화(v3, #386) ----
+
+    private static final ConversationRef TALK =
+            new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("7f3a9c2e-0000-4000-8000-000000000001"));
+
+    @Test
+    @DisplayName("창에서 돌던 대화를 그 창의 conversation 으로 쓰고, 새 저장소로 읽으면 같은 스냅샷이다(#386)")
+    void paneConversationRoundTrip() throws IOException {
+        // given
+        JsonStateRepository first = repository();
+        ok(first.loadWorkspace());
+        WorkspaceSnapshot plain = snapshot("a", WindowState.DEFAULT);
+        WorkspaceSnapshot snapshot = new WorkspaceSnapshot(plain.workspace(), plain.window(), Map.of(P1, TALK));
+
+        // when
+        ok(first.saveWorkspace(snapshot));
+        first.close();
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        assertThat(loaded.snapshot()).contains(snapshot);
+        JsonNode panes = onDisk().get("workspace").get("panes");
+        assertThat(panes.get("p1").get("conversation"))
+                .isEqualTo(JSON.readTree(
+                        "{\"source\":\"claude-code\",\"id\":\"" + TALK.id().value() + "\"}"));
+        assertThat(panes.get("p2").has("conversation")).isFalse();
+    }
+
+    @Test
+    @DisplayName("conversation 이 틀리면 대화만 버리고 창은 셸로 복원한다 — 알림 없음(#386)")
+    void badConversationDroppedPaneKept() throws IOException {
+        // given
+        String bad = "{ \"tabs\": [ { \"id\": \"t1\", \"focused\": \"p1\", \"layout\": { \"split\": \"ROW\","
+                + " \"ratio\": 0.5, \"first\": { \"pane\": \"p1\" }, \"second\": { \"pane\": \"p2\" } } } ],"
+                + " \"panes\": { \"p1\": { \"profile\": null, \"lastCwd\": null, \"conversation\": { \"source\": \"claude-code\","
+                + " \"id\": \"a b\" } }, \"p2\": { \"profile\": null, \"lastCwd\": null, \"conversation\": \"x\" } } }";
+        write(file(), v3With(bad));
+
+        // when
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        WorkspaceSnapshot snapshot = loaded.snapshot().orElseThrow();
+        assertThat(snapshot.workspace().specs()).containsOnlyKeys(P1, P2);
+        assertThat(snapshot.conversations()).isEmpty();
+        assertThat(loaded.notices()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("v3 파일: 창 p1 의 conversation 을 읽어 이어 열 대화가 된다 — 버전만 올린 알림 Migrated(3, 4)(#386 · #377)")
+    void readsV3Fixture() throws IOException {
+        // given
+        write(file(), fixture("v3.json"));
+
+        // when
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        WorkspaceSnapshot snapshot = loaded.snapshot().orElseThrow();
+        assertThat(snapshot.conversations()).isEqualTo(Map.of(P1, TALK));
+        assertThat(snapshot.resumes())
+                .containsExactly(new WorkspaceSnapshot.Resume(P1, path(UBUNTU, "/home/me/한글 프로젝트"), TALK));
+        assertThat(loaded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(3, 4));
+    }
+
+    @Test
+    @DisplayName("트리에서 빠진 창의 conversation 은 읽지 않는다(#386)")
+    void conversationOfDroppedPaneIgnored() throws IOException {
+        // given: p9 는 명세만 있고 트리에 없다
+        String json = "{ \"tabs\": [ { \"id\": \"t1\", \"focused\": \"p1\", \"layout\": { \"pane\": \"p1\" } } ],"
+                + " \"panes\": { \"p1\": { \"profile\": null, \"lastCwd\": null, \"conversation\": { \"source\":"
+                + " \"claude-code\", \"id\": \"c1\" } }, \"p9\": { \"profile\": null, \"lastCwd\": null, \"conversation\":"
+                + " { \"source\": \"claude-code\", \"id\": \"c9\" } } } }";
+        write(file(), v3With(json));
+
+        // when
+        LoadedWorkspace loaded = ok(repository().loadWorkspace());
+
+        // then
+        assertThat(loaded.snapshot().orElseThrow().conversations())
+                .isEqualTo(Map.of(P1, new ConversationRef(VisitSource.CLAUDE_CODE, new ConversationId("c1"))));
     }
 }

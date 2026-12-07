@@ -68,10 +68,12 @@ class RunningConversationWatcherTest {
     private final StateActor actor =
             new StateActor(AppState.initial(WorkHistory.empty(HistoryPolicy.DEFAULT)), actorExecutor);
 
+    private RunningConversationWatcher watcher;
+
     @BeforeEach
     void start() {
         actor.subscribe(events::add);
-        new RunningConversationWatcher(actor, List.of(source), hostFiles, processes, scheduler, io);
+        watcher = new RunningConversationWatcher(actor, List.of(source), hostFiles, processes, scheduler, io);
         actor.submit(new SettingsLoaded(new LoadedConfig(AppConfig.defaults(), List.of())));
         settle();
     }
@@ -271,5 +273,85 @@ class RunningConversationWatcherTest {
 
         // then
         assertThat(actor.snapshot().running()).containsExactly(REF1);
+    }
+
+    @Test
+    @DisplayName("창 p1 의 셸에서 도는 대화는 p1 의 대화로 기록하고 알린다(#386)")
+    void recordsConversationOfPane() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+
+        // when
+        imported();
+        sessionStarted();
+
+        // then
+        assertThat(actor.snapshot().running()).containsExactly(REF1);
+        assertThat(actor.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, REF1));
+        assertThat(events).contains(new AppEvent.PaneConversationsChanged(Map.of(P1, REF1)));
+    }
+
+    @Test
+    @DisplayName("대화가 끝나면 연달아 두 번 안 보인 뒤에 창의 대화를 지운다(#386)")
+    void forgetsPaneConversationAfterTwoChecks() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        imported();
+        sessionStarted();
+        processes.allExited();
+
+        // when
+        scheduler.advance(RunningConversationWatcher.INTERVAL);
+        settle();
+
+        // then
+        assertThat(actor.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, REF1));
+
+        // when
+        scheduler.advance(RunningConversationWatcher.INTERVAL);
+        settle();
+
+        // then
+        assertThat(actor.snapshot().paneConversations().byPane()).isEmpty();
+        assertThat(events).contains(new AppEvent.PaneConversationsChanged(Map.of()));
+    }
+
+    @Test
+    @DisplayName("창을 모르는 플랫폼이면 실행 중 표시만 하고 창의 대화는 없다")
+    void runningWithoutPane() {
+        // given
+        processes.running(UBUNTU, 100, "777");
+
+        // when
+        imported();
+        sessionStarted();
+
+        // then
+        assertThat(actor.snapshot().running()).containsExactly(REF1);
+        assertThat(actor.snapshot().paneConversations().byPane()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("stop 뒤에는 확인하지 않고 예약도 없다 — 앱을 끄는 중 셸이 끝나도 창의 대화를 지우지 않는다(#386)")
+    void stopFreezes() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        imported();
+        sessionStarted();
+        int asked = processes.asked().size();
+
+        // when
+        watcher.stop();
+        processes.allExited();
+        scheduler.advance(RunningConversationWatcher.INTERVAL);
+        changeSessions(actor.snapshot().sessions().exited(P1, 0));
+        scheduler.advance(RunningConversationWatcher.INTERVAL.multipliedBy(3));
+        settle();
+
+        // then
+        assertThat(actor.snapshot().paneConversations().byPane()).isEqualTo(Map.of(P1, REF1));
+        assertThat(scheduler.pendingCount()).isZero();
+        assertThat(source.processQueries()).hasSize(1);
+        assertThat(processes.asked()).hasSize(asked);
     }
 }

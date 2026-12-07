@@ -3,12 +3,18 @@ package tanager.ui.sidebar;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.InstantSource;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -17,7 +23,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -30,6 +38,7 @@ import javax.swing.JTextField;
 import javax.swing.JTree;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import javax.swing.ToolTipManager;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
@@ -37,16 +46,22 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 import javax.swing.tree.TreeSelectionModel;
+import tanager.application.port.in.ConversationReads;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenChoices;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.out.OpenPlacement;
 import tanager.domain.history.Alias;
+import tanager.domain.history.ConversationLabel;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.EnvironmentNode;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryTree;
+import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.PinnedEntry;
+import tanager.domain.history.RunningTask;
+import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.VisitedDirectory;
@@ -55,7 +70,12 @@ import tanager.domain.shared.Result;
 import tanager.domain.toolkit.ConversationScope;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Delay;
+import tanager.ui.motion.Loading;
+import tanager.ui.motion.Loop;
+import tanager.ui.motion.Motion;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.Themed;
 
@@ -66,6 +86,9 @@ import tanager.ui.theme.Themed;
  * <p>이전 대화(FR-TK-09, #219 · #322): 폴더 바로 아래에 최근 20개 + "더 보기 · 20", 그다음 하위 폴더. 열린 셸 창은 트리에 보이지 않고, 지금 이
  * 앱의 창에서 실행 중인 대화 줄 앞에만 초록 점이 있다. 폴더별 보일 수는 앱이 떠 있는 동안만 기억한다(사이드바 펼침과 같이 state.json 에 저장하지 않는다). 대화 더블클릭 · Enter 는 그 폴더에서 새 창으로 이어서
  * 하기다.
+ *
+ * <p>대화를 처음 읽는 중(#387): 그 환경 줄과 Claude 를 쓴 폴더 줄 오른쪽에 대화 수 대신 도는 표시(애니메이션을 끄면 글자)를 두고, 10초가 넘으면
+ * '아직 읽는 중'으로 바꾼다. 다 읽으면 대화 수로 돌아간다.
  */
 public final class SidebarPanel {
     /** 기본 폭. 메인 창은 저장된 폭(#180, {@code SidebarSlot})으로 바꿔 놓는다. */
@@ -81,11 +104,13 @@ public final class SidebarPanel {
     private static final String ESCAPE = "tanager.sidebar.escape";
     private static final String TO_TREE = "tanager.sidebar.toTree";
     private static final String OPEN_KEY = "tanager.sidebar.open";
+    private static final String RENAME_KEY = "tanager.sidebar.rename";
     // 시안 B 의 줄 높이
     private static final int ROW_HEIGHT = 26;
     // 패널 머리 높이와 « 버튼(24×24)
     private static final int HEADER_HEIGHT = 32;
     private static final int COLLAPSE_SIZE = 24;
+    private static final int TASK_TICK_MS = 1000;
 
     private final QueryHistoryTreeUseCase query;
     private final ManageHistoryUseCase manage;
@@ -105,6 +130,8 @@ public final class SidebarPanel {
     // 폴더별 보일 대화 수("더 보기"로 늘린 것)와, 다시 그린 트리에서 더 보기를 누르면 보일 수
     private final Map<WorkspacePath, Integer> shownConversations = new HashMap<>();
     private final Map<WorkspacePath, Integer> nextPage = new HashMap<>();
+    // 보관한 대화를 보이는 폴더(#377 "보관한 대화 보기"). 저장하지 않는다
+    private final Set<WorkspacePath> showArchived = new HashSet<>();
     private Optional<ExpansionState> beforeSearch = Optional.empty();
     private Runnable leave = () -> {};
     private Runnable onCollapse = () -> {};
@@ -114,6 +141,17 @@ public final class SidebarPanel {
     private ZoneId zone = ZoneId.systemDefault();
     private final Locale locale = Locale.getDefault(Locale.Category.DISPLAY);
     private Consumer<ConversationScope> onSelect = _ -> {};
+    // 대화를 처음 읽는 중 표시(#387): 움직임 설정 · '아직 읽는 중' 타이머 · 읽는 중인 것 · 도는 각도
+    private Supplier<Motion> motion = () -> new Motion(Duration.ZERO, false);
+    private Delay delay = Delay.NEVER;
+    private ConversationReads reads = ConversationReads.NONE;
+    private final Loop spin;
+    private double turn;
+    // 실행 중인 대화가 돌리는 일(#378)과, 일 줄의 경과 시간을 1초마다 다시 그리는 타이머(일이 있을 때만 돈다)
+    private Map<ConversationRef, List<RunningTask>> tasks = Map.of();
+    private final Timer taskTick = new Timer(TASK_TICK_MS, e -> repaintTasks());
+    // 트리가 창에 붙어 있는가 — 붙어 있을 때만 타이머를 돌린다(테스트는 바꿔 끼운다)
+    private BooleanSupplier attached;
     // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
     private boolean restoring;
     private boolean pending;
@@ -146,7 +184,12 @@ public final class SidebarPanel {
         // 줄 높이를 고정하고 큰 모델로 두어 줄 폭을 늘 지금 트리 폭으로 다시 잰다 — 폭을 바꿔도 말줄임 · 오른쪽 날짜가 따라간다
         tree.setRowHeight(ROW_HEIGHT);
         tree.setLargeModel(true);
-        tree.setCellRenderer(new SidebarRenderer());
+        // 애니메이션을 끄면 Loop 는 돌지 않고 렌더러가 글자로 그린다. 보이는 준비 중 줄만 다시 그린다
+        this.spin = new Loop(() -> motion.get(), fraction -> {
+            turn = fraction;
+            repaintPending();
+        });
+        tree.setCellRenderer(new SidebarRenderer(() -> turn, () -> clock.instant(), Messages.of(locale)));
         tree.getSelectionModel().setSelectionMode(TreeSelectionModel.SINGLE_TREE_SELECTION);
         Themed.background(tree, ColorToken.SIDEBAR);
         ToolTipManager.sharedInstance().registerComponent(tree);
@@ -160,6 +203,13 @@ public final class SidebarPanel {
         bindMenu();
         bindOpen();
         bindDrag();
+        // 창에 붙거나 떨어질 때 경과 시간 타이머를 맞춘다(#378)
+        attached = tree::isDisplayable;
+        tree.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0) {
+                attachmentChanged();
+            }
+        });
         tree.addTreeSelectionListener(e -> {
             if (!restoring) {
                 selectedItem().flatMap(SidebarPanel::scopeOf).ifPresent(onSelect);
@@ -299,6 +349,69 @@ public final class SidebarPanel {
         return panel;
     }
 
+    /**
+     * Claude Code 가 입력을 기다리는 창에서 도는 대화들(#375). 대화 줄의 초록 점 옆에 경고색 점을 찍는다 — 트리를 다시 투영하지 않고 다시 그리기만 한다
+     * (줄 폭은 늘 트리 폭이라 점이 늘어도 자리가 모자라지 않는다). EDT 에서 부른다.
+     */
+    public void awaitingConversations(Set<ConversationRef> conversations) {
+        Objects.requireNonNull(conversations, "conversations");
+        if (tree.getCellRenderer() instanceof SidebarRenderer renderer) {
+            renderer.awaiting(conversations);
+            tree.repaint();
+        }
+    }
+
+    /**
+     * 실행 중인 대화가 돌리는 서브에이전트 · 백그라운드 명령이 바뀌었다(#378). 실행 중(초록 점)인 대화 줄 바로 아래에 일 줄을 놓도록 다시 투영하고, 일이 있는
+     * 동안 경과 시간을 1초마다 다시 그린다. EDT 에서 부른다.
+     */
+    public void runningTasks(Map<ConversationRef, List<RunningTask>> next) {
+        Objects.requireNonNull(next, "next");
+        Map<ConversationRef, List<RunningTask>> copy = new HashMap<>();
+        next.forEach((ref, list) -> copy.put(ref, List.copyOf(list)));
+        tasks = Map.copyOf(copy);
+        tick();
+        requestRefresh();
+    }
+
+    /** 창에 붙거나 떨어졌다(트리의 계층 변화). EDT. */
+    void attachmentChanged() {
+        tick();
+    }
+
+    /** 붙어 있는가를 바꿔 끼운다(테스트용 — 화면 없이 붙음 · 뗌을 흉내). */
+    void attachedBy(BooleanSupplier attached) {
+        this.attached = Objects.requireNonNull(attached, "attached");
+    }
+
+    // 일이 있고 화면에 붙어 있을 때만 1초 타이머를 돌린다 — 떼어 낸 패널이 타이머로 남지 않게
+    private void tick() {
+        if (tasks.isEmpty() || !attached.getAsBoolean()) {
+            taskTick.stop();
+        } else if (!taskTick.isRunning()) {
+            taskTick.start();
+        }
+    }
+
+    /** 경과 시간을 다시 그리는 1초 타이머가 도는가(테스트용). */
+    boolean ticking() {
+        return taskTick.isRunning();
+    }
+
+    // 보이는 일 줄만 다시 그린다 — 줄 모양은 그대로고 경과 시간 글자만 바뀐다
+    private void repaintTasks() {
+        if (!attached.getAsBoolean()) {
+            taskTick.stop();
+            return;
+        }
+        for (int row = 0; row < tree.getRowCount(); row++) {
+            Object node = ((DefaultMutableTreeNode) tree.getPathForRow(row).getLastPathComponent()).getUserObject();
+            if (node instanceof SidebarItem item && item.kind() == SidebarItem.Kind.TASK) {
+                Optional.ofNullable(tree.getRowBounds(row)).ifPresent(tree::repaint);
+            }
+        }
+    }
+
     /** 다시 투영을 다음 EDT 틱에 한 번 한다. 그 사이의 요청은 합친다(이벤트가 몰려도 한 번). */
     public void requestRefresh() {
         if (pending) {
@@ -330,7 +443,7 @@ public final class SidebarPanel {
         if (nowSearching && !searching) {
             beforeSearch = Optional.of(before);
         }
-        HistoryTree next = query.tree(text, showHidden, Map.copyOf(shownConversations));
+        HistoryTree next = query.tree(text, showHidden, Map.copyOf(shownConversations), Set.copyOf(showArchived));
         rebuild(next, nowSearching);
         model.reload();
         ExpansionState.Restored restored;
@@ -371,8 +484,9 @@ public final class SidebarPanel {
     private static Optional<ConversationScope> scopeOf(SidebarItem item) {
         return item.target().flatMap(target -> switch (target) {
             case MenuTarget.Folder folder -> Optional.of(ConversationScope.of(folder.path()));
-            case MenuTarget.Conversation(var conversation) ->
-                Optional.of(new ConversationScope(conversation.cwd(), Optional.of(conversation.id())));
+            case MenuTarget.Conversation c ->
+                Optional.of(new ConversationScope(
+                        c.conversation().cwd(), Optional.of(c.conversation().id())));
             case MenuTarget.Environment _ -> Optional.empty();
         });
     }
@@ -385,6 +499,32 @@ public final class SidebarPanel {
     /** 이전 대화를 이어 하는 길을 붙인다(#219). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */
     public void conversations(SidebarConversations next) {
         this.conversations = Objects.requireNonNull(next, "next");
+    }
+
+    /** 준비 중 표시의 움직임 설정과 '아직 읽는 중' 타이머를 붙인다(#387). 메인 창이 만든 뒤 한 번 부른다. EDT 에서 부른다. */
+    public void loading(Supplier<Motion> nextMotion, Delay nextDelay) {
+        this.motion = Objects.requireNonNull(nextMotion, "nextMotion");
+        this.delay = Objects.requireNonNull(nextDelay, "nextDelay");
+    }
+
+    /** 대화를 처음 읽는 중인 것이 바뀌었다(#387). 다시 그리고, 10초가 지날 때 한 번 더 그린다. EDT 에서 부른다. */
+    public void conversationReads(ConversationReads next) {
+        Objects.requireNonNull(next, "next");
+        Instant now = clock.instant();
+        // 새로 시작한 읽기에만 건다 — 같은 값을 다시 받아도 타이머가 늘지 않게
+        for (Map.Entry<ImportOrigin, Instant> entry : next.loading().entrySet()) {
+            Duration left = Loading.untilSlow(entry.getValue(), now);
+            if (!entry.getValue().equals(reads.loading().get(entry.getKey())) && !left.isZero()) {
+                delay.after(left, this::requestRefresh);
+            }
+        }
+        this.reads = next;
+        requestRefresh();
+    }
+
+    // 그 환경의 대화를 처음 읽는 중이면 보일 모양
+    private Optional<Loading.Look> loadingIn(ShellEnvironment env) {
+        return reads.since(env).map(since -> Loading.look(Loading.stage(since, clock.instant()), motion.get()));
     }
 
     /** 대화 날짜를 잴 시계 · 시간대(테스트용). */
@@ -428,15 +568,14 @@ public final class SidebarPanel {
     }
 
     private static Optional<PastConversation> conversationOf(MenuTarget target) {
-        return target instanceof MenuTarget.Conversation(PastConversation c) ? Optional.of(c) : Optional.empty();
+        return target instanceof MenuTarget.Conversation c ? Optional.of(c.conversation()) : Optional.empty();
     }
 
     // 폴더는 포커스 창 옆에 그 경로를, 대화는 그 자리에서 이어서 한다
     private void openBeside(MenuTarget target, OpenPlacement placement) {
         switch (target) {
             case MenuTarget.Folder folder -> opener.open(folder.path(), Optional.empty(), Optional.of(placement));
-            case MenuTarget.Conversation(var conversation) ->
-                conversations.resume(conversation, Optional.of(placement));
+            case MenuTarget.Conversation c -> conversations.resume(c.conversation(), Optional.of(placement));
             case MenuTarget.Environment _ -> {}
         }
     }
@@ -536,16 +675,44 @@ public final class SidebarPanel {
                 showHidden = !showHidden;
                 refresh();
             }
+            case RENAME_CONVERSATION -> conversationTarget(target.orElseThrow()).ifPresent(this::rename);
+            case ARCHIVE, UNARCHIVE ->
+                conversationTarget(target.orElseThrow())
+                        .ifPresent(c -> reportLabel(
+                                manage.archiveConversation(c.conversation().key(), action == MenuAction.ARCHIVE)));
+            case TOGGLE_ARCHIVED -> {
+                if (target.orElseThrow() instanceof MenuTarget.Folder folder) {
+                    if (!showArchived.remove(folder.path())) {
+                        showArchived.add(folder.path());
+                    }
+                    refresh();
+                }
+            }
             case EXPAND_ALL, COLLAPSE_ALL -> expandAll(item.key(), action == MenuAction.EXPAND_ALL);
             // 열기 동작은 open(MenuItem, …) 이 한다 — FolderMenu 항목이 아니라 여기까지 오지 않는다
             case OPEN_RIGHT, OPEN_DOWN, OPEN_WITH, NEW_PANE, OPEN_NEW_TAB, CONTINUE_HERE -> {}
         }
     }
 
+    private static Optional<MenuTarget.Conversation> conversationTarget(MenuTarget target) {
+        return target instanceof MenuTarget.Conversation c ? Optional.of(c) : Optional.empty();
+    }
+
+    // 입력칸에는 Tanager 이름, 없으면 Claude Code /rename 이름을 먼저 보인다(#377). /rename 이름을 그대로 두고 확인하면 Tanager 이름을
+    // 지운다 — 같은 글자를 저장해 두면 나중에 Claude Code 에서 바꾼 이름이 가려진다
+    private void rename(MenuTarget.Conversation target) {
+        PastConversation c = target.conversation();
+        interactions
+                .editConversationName(target.name().or(c::customTitle))
+                .map(name ->
+                        name.map(String::strip).filter(n -> !c.customTitle().equals(Optional.of(n))))
+                .ifPresent(name -> reportLabel(manage.renameConversation(c.key(), name)));
+    }
+
     private static Optional<WorkspacePath> pathOf(MenuTarget target) {
         return switch (target) {
             case MenuTarget.Folder folder -> Optional.of(folder.path());
-            case MenuTarget.Conversation(var conversation) -> Optional.of(conversation.cwd());
+            case MenuTarget.Conversation c -> Optional.of(c.conversation().cwd());
             case MenuTarget.Environment _ -> Optional.empty();
         };
     }
@@ -563,6 +730,21 @@ public final class SidebarPanel {
                 LOG.log(System.Logger.Level.WARNING, "이력을 바꾸지 못했다", failure);
             } else {
                 result.error().ifPresent(error -> LOG.log(System.Logger.Level.INFO, "이력 변경 거부: {0}", error));
+            }
+        });
+    }
+
+    // 바뀐 표시 정보는 HistoryChanged 로 트리에 다시 그려진다. 거부(그사이 대화가 사라짐 등)는 남기기만 한다 — 내용은 로그에 싣지 않는다
+    private static void reportLabel(CompletionStage<Result<ConversationLabel, HistoryError>> reply) {
+        reply.whenComplete((result, failure) -> {
+            if (failure != null) {
+                LOG.log(System.Logger.Level.WARNING, "대화 표시 정보를 바꾸지 못했다", failure);
+            } else {
+                result.error()
+                        .ifPresent(error -> LOG.log(
+                                System.Logger.Level.INFO,
+                                "대화 표시 정보 변경 거부: {0}",
+                                error.getClass().getSimpleName()));
             }
         });
     }
@@ -605,8 +787,19 @@ public final class SidebarPanel {
             @Override
             public void actionPerformed(ActionEvent e) {
                 Optional.ofNullable(tree.getSelectionPath()).ifPresent(path -> {
-                    java.awt.Rectangle bounds = tree.getPathBounds(path);
+                    Rectangle bounds = tree.getPathBounds(path);
                     showMenu(path, bounds.x, bounds.y + bounds.height);
+                });
+            }
+        });
+        // F2: 대화는 이름 바꾸기, 폴더는 별칭(#377). JTree 기본 F2(편집 시작)는 편집하지 않는 트리라 쓰지 않는다
+        tree.getInputMap(JComponent.WHEN_FOCUSED).put(KeyStroke.getKeyStroke("F2"), RENAME_KEY);
+        tree.getActionMap().put(RENAME_KEY, new AbstractAction() {
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                selectedItem().ifPresent(item -> {
+                    perform(MenuAction.RENAME_CONVERSATION, item);
+                    perform(MenuAction.ALIAS, item);
                 });
             }
         });
@@ -685,6 +878,37 @@ public final class SidebarPanel {
                 .map(path -> ((DefaultMutableTreeNode) path.getLastPathComponent()).getUserObject())
                 .filter(SidebarItem.class::isInstance)
                 .map(SidebarItem.class::cast);
+    }
+
+    /** 준비 중 원호가 도는 중인가(테스트용). */
+    boolean loadingTurning() {
+        return spin.running();
+    }
+
+    /** 준비 중 표시가 붙은 줄 번호(위에서 아래로). */
+    List<Integer> pendingRows() {
+        List<Integer> rows = new ArrayList<>();
+        for (int row = 0; row < tree.getRowCount(); row++) {
+            Object node = ((DefaultMutableTreeNode) tree.getPathForRow(row).getLastPathComponent()).getUserObject();
+            if (node instanceof SidebarItem item && item.decoration() instanceof SidebarItem.Decoration.Pending) {
+                rows.add(row);
+            }
+        }
+        return rows;
+    }
+
+    // 원호 한 프레임: 화면에 없으면 건너뛰고, 보이는 준비 중 줄의 칸만 다시 그린다
+    private void repaintPending() {
+        if (!tree.isShowing()) {
+            return;
+        }
+        Rectangle visible = tree.getVisibleRect();
+        for (int row : pendingRows()) {
+            Rectangle bounds = tree.getRowBounds(row);
+            if (bounds != null && bounds.intersects(visible)) {
+                tree.repaint(bounds);
+            }
+        }
     }
 
     /** 트리(테스트용). */
@@ -791,31 +1015,47 @@ public final class SidebarPanel {
                                 pinned.missing()));
             }
         }
+        boolean spinning = false;
         for (EnvironmentNode env : next.environments()) {
+            Optional<Loading.Look> loading = loadingIn(env.env());
+            spinning |= loading.map(Loading.Look::spins).orElse(false);
             DefaultMutableTreeNode envNode = add(
                     root,
                     new SidebarItem(
                             new NodeKey.Environment(env.env()),
                             SidebarText.environment(env.env()),
                             Optional.empty(),
-                            Optional.empty(),
+                            loading.map(look ->
+                                    SidebarText.loadingTooltip(SidebarText.environment(env.env()), look.stage())),
                             SidebarItem.Kind.ENVIRONMENT,
                             false,
                             Optional.of(new MenuTarget.Environment(env.env(), showHidden)),
                             false,
-                            false));
-            addAll(envNode, env.children(), searching);
+                            false,
+                            loading.<SidebarItem.Decoration>map(SidebarItem.Decoration.Pending::new)
+                                    .orElseGet(SidebarItem.Decoration.None::new)));
+            addAll(envNode, env.children(), searching, loading);
+        }
+        if (spinning) {
+            spin.start();
+        } else {
+            spin.stop();
         }
     }
 
     // 폴더의 자식은 대화 → 더 보기 → 하위 폴더 순이다(#322 — Nodes.keys 와 같은 순서)
-    private void addAll(DefaultMutableTreeNode parent, List<TreeNode> children, boolean searching) {
+    // loading: 이 환경의 대화를 처음 읽는 중이면 그 모양 — Claude 를 쓴 폴더는 대화 수 대신 그것을 보인다(#387)
+    private void addAll(
+            DefaultMutableTreeNode parent, List<TreeNode> children, boolean searching, Optional<Loading.Look> loading) {
         for (TreeNode child : children) {
             switch (child) {
                 case TreeNode.Folder folder -> {
                     boolean claude = usedByClaude(folder);
-                    String tooltip = SidebarText.claudeTooltip(
+                    Optional<Loading.Look> waiting = claude ? loading : Optional.empty();
+                    String plain = SidebarText.claudeTooltip(
                             SidebarText.folderTooltip(folder.path(), folder.visit(), zone, folder.missing()), claude);
+                    String tooltip = waiting.map(look -> SidebarText.loadingTooltip(plain, look.stage()))
+                            .orElse(plain);
                     DefaultMutableTreeNode node = add(
                             parent,
                             new SidebarItem(
@@ -825,19 +1065,29 @@ public final class SidebarPanel {
                                     Optional.of(tooltip),
                                     SidebarItem.Kind.FOLDER,
                                     folder.matched(),
-                                    Optional.of(new MenuTarget.Folder(folder.path(), folder.visit())),
+                                    Optional.of(new MenuTarget.Folder(
+                                            folder.path(),
+                                            folder.visit(),
+                                            folder.archived(),
+                                            showArchived.contains(folder.path()))),
                                     folder.visit().map(v -> v.hidden()).orElse(false),
                                     folder.missing(),
-                                    claude
-                                            ? new SidebarItem.Decoration.ClaudeUse(folder.conversations())
-                                            : new SidebarItem.Decoration.None()));
+                                    decoration(claude, waiting, folder.conversations())));
                     addConversations(node, ConversationRows.of(folder, searching), searching);
-                    addAll(node, Nodes.folders(folder), searching);
+                    addAll(node, Nodes.folders(folder), searching, loading);
                 }
                 // 폴더가 맡는다 — addConversations
                 case TreeNode.Conversation _, TreeNode.MoreConversations _ -> {}
             }
         }
+    }
+
+    private static SidebarItem.Decoration decoration(
+            boolean claude, Optional<Loading.Look> waiting, int conversations) {
+        if (waiting.isPresent()) {
+            return new SidebarItem.Decoration.Pending(waiting.get());
+        }
+        return claude ? new SidebarItem.Decoration.ClaudeUse(conversations) : new SidebarItem.Decoration.None();
     }
 
     // 폴더 줄의 Claude 사용 표시: 이력 출처가 claude-code 이거나 대화가 붙었다
@@ -852,18 +1102,19 @@ public final class SidebarPanel {
         String text = folderText();
         for (TreeNode.Conversation row : conversations.rows()) {
             PastConversation c = row.conversation();
-            String summary = ConversationText.summary(c);
+            String summary = ConversationText.label(row);
             add(
                     folderNode,
                     new SidebarItem(
                             Nodes.keyOf(row),
                             summary,
                             Optional.empty(),
-                            Optional.of(SidebarText.conversationTooltip(c, row.running(), zone, locale)),
+                            Optional.of(SidebarText.conversationTooltip(row, zone, locale)),
                             SidebarItem.Kind.CONVERSATION,
                             row.matched(),
-                            Optional.of(new MenuTarget.Conversation(c)),
-                            false,
+                            Optional.of(
+                                    new MenuTarget.Conversation(c, row.name().map(Alias::value), row.archived())),
+                            row.archived(),
                             false,
                             new SidebarItem.Decoration.Dated(
                                     ConversationDates.compact(c.lastActive(), clock.instant(), zone),
@@ -871,6 +1122,12 @@ public final class SidebarPanel {
                                             ? ConversationText.find(summary, text)
                                             : Optional.empty(),
                                     row.running())));
+            // 실행 중인 대화만 — 끝난 대화의 일이 늦게 남아 있어도 그리지 않는다(#378)
+            if (row.running()) {
+                for (SidebarItem task : TaskRows.of(c.ref(), tasks.getOrDefault(c.ref(), List.of()), zone, locale)) {
+                    add(folderNode, task);
+                }
+            }
         }
         conversations.more().ifPresent(count -> {
             nextPage.put(conversations.folder(), conversations.shownAfterMore());

@@ -105,6 +105,16 @@ final class ClaudeHome {
         return line.toString();
     }
 
+    /**
+     * {@code /rename} 이 남기는 줄(#377) — {@code {"type":"custom-title","customTitle":…,"sessionId":…}}. Claude Code 2.1.337 의 쓰기 코드에서 키
+     * 모양만 본떴다(실제 기록을 복사하지 않았다).
+     */
+    static String customTitle(String title) {
+        ObjectNode line = JSON.createObjectNode();
+        line.put("type", "custom-title").put("customTitle", title).put("sessionId", "s-1");
+        return line.toString();
+    }
+
     /** cwd 가 없는 앞부분 줄(옛 형식의 summary). */
     static String summary() {
         ObjectNode line = JSON.createObjectNode();

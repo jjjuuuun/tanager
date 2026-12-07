@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,8 +22,11 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ArtifactPart.TemporaryKind;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.TouchedFile;
 import tanager.domain.toolkit.TouchedFile.Change;
@@ -48,6 +52,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
             "scratchpad", TemporaryKind.SCRATCHPAD, "tasks", TemporaryKind.TASKS, "images", TemporaryKind.IMAGES);
 
     private final TranscriptCache cache;
+    private final ClaudeFileChanges changes;
 
     /** {@code ServiceLoader} 용. */
     public ClaudeArtifactSource() {
@@ -56,6 +61,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
 
     ClaudeArtifactSource(FileOpener opener) {
         this.cache = new TranscriptCache(opener);
+        this.changes = new ClaudeFileChanges(opener);
     }
 
     @Override
@@ -72,6 +78,17 @@ public final class ClaudeArtifactSource implements ArtifactSource {
     @Override
     public Set<String> variables() {
         return ClaudePaths.environmentVariables();
+    }
+
+    /** 되감기 스냅샷의 첫 판과 지금 파일(#374, {@link ClaudeFileChanges}). */
+    @Override
+    public FileChange change(ProviderQuery query, ChangedFile file) {
+        return changes.change(query, file);
+    }
+
+    @Override
+    public ChangeSummary summary(ProviderQuery query, ChangedFile file) {
+        return changes.summary(query, file);
     }
 
     @Override
@@ -187,6 +204,7 @@ public final class ClaudeArtifactSource implements ArtifactSource {
         if (touched.isEmpty() || sink.cancelled()) {
             return Optional.empty();
         }
+        changes.firstBackups(transcript.id(), firstBackups(folder.env(), main.get()));
         return Optional.of(files(query, transcript, touched));
     }
 
@@ -212,6 +230,23 @@ public final class ClaudeArtifactSource implements ArtifactSource {
                     Change before = into.remove(path);
                     into.put(path, before == Change.CREATED ? Change.CREATED : change);
                 }));
+    }
+
+    // 스냅샷 줄의 경로는 절대 경로이거나 대화 cwd 기준이다
+    private static Map<WorkspacePath, Optional<String>> firstBackups(ShellEnvironment env, TranscriptFiles files) {
+        Map<WorkspacePath, Optional<String>> backups = new HashMap<>();
+        files.firstBackups()
+                .forEach((raw, name) -> WorkspacePath.of(env, raw)
+                        .value()
+                        .or(() -> files.cwd().flatMap(cwd -> under(env, cwd, raw)))
+                        .ifPresent(path -> backups.putIfAbsent(path, name)));
+        return backups;
+    }
+
+    // 구분자는 cwd 글자에서 안다 — 환경 종류로 가르지 않는다(ADR-0019)
+    static Optional<WorkspacePath> under(ShellEnvironment env, String folder, String relative) {
+        String separator = folder.indexOf('\\') >= 0 ? "\\" : "/";
+        return WorkspacePath.of(env, folder + separator + relative).value();
     }
 
     // <세션 ID>/subagents/agent-*.jsonl

@@ -75,14 +75,51 @@ public final class StartupCommands {
         pending.keySet().removeIf(pane -> workspace.spec(pane).isEmpty());
     }
 
+    /**
+     * 시작 명령 하나의 쓰기 직전 확인과 결과(#386 — 복원 때 이어 열 대화). 메서드는 I/O 실행기 · 예약 · PTY 읽기 스레드에서 불린다. 예외를 던지지
+     * 않는다.
+     */
+    interface Guard {
+        /** 확인 없이 쓰고 결과를 듣지 않는다. */
+        Guard NONE = new Guard() {
+            @Override
+            public Optional<Reason> check() {
+                return Optional.empty();
+            }
+
+            @Override
+            public void written() {}
+
+            @Override
+            public void skipped(Reason reason) {}
+        };
+
+        /** 쓰기 직전 I/O 실행기에서. 비면 쓰고, 있으면 그 이유로 건너뛴다(알림을 낸다). 블로킹 가능. */
+        Optional<Reason> check();
+
+        /** 셸에 썼다. */
+        void written();
+
+        /** 쓰지 않기로 했다. 알림은 이미 냈다(창을 닫아 셸이 끝났으면 알림 없이). */
+        void skipped(Reason reason);
+    }
+
     /** 요청한 폴더와 쓸 명령. */
-    private record Pending(WorkspacePath folder, ShellLine line) {}
+    private record Pending(WorkspacePath folder, ShellLine line, Guard guard) {}
 
     /** 창 {@code pane} 의 첫 셸에 {@code line} 을 달아 둔다. 셸이 {@code folder} 에서 떠야 쓴다. */
-    synchronized void attach(PaneId pane, WorkspacePath folder, ShellLine line) {
+    void attach(PaneId pane, WorkspacePath folder, ShellLine line) {
+        attach(pane, folder, line, Guard.NONE);
+    }
+
+    /** {@link #attach(PaneId, WorkspacePath, ShellLine)} 에 쓰기 직전 확인과 결과 알림({@code guard})을 더한다(#386). */
+    synchronized void attach(PaneId pane, WorkspacePath folder, ShellLine line, Guard guard) {
         pending.put(
                 Objects.requireNonNull(pane, "pane"),
-                new Pending(Objects.requireNonNull(folder, "folder"), Objects.requireNonNull(line, "line")));
+                new Pending(
+                        Objects.requireNonNull(folder, "folder"),
+                        Objects.requireNonNull(line, "line"),
+                        Objects.requireNonNull(guard, "guard")));
     }
 
     /** 아직 셸에 달지 않은 시작 명령 수(테스트용, #223). */
@@ -167,15 +204,31 @@ public final class StartupCommands {
             if (!decide()) {
                 return;
             }
+            io.execute(this::write);
+        }
+
+        // I/O 스레드. 확인이 거부하면 쓰지 않고 알린다
+        private void write() {
+            Optional<Reason> veto = command.guard().check();
+            if (veto.isPresent()) {
+                announce(veto.get());
+                return;
+            }
             byte[] bytes = (command.line().text() + ENTER).getBytes(StandardCharsets.UTF_8);
-            io.execute(() -> stream.write(bytes));
+            stream.write(bytes);
+            command.guard().written();
         }
 
         void skip(Reason reason) {
             if (decide()) {
-                AppEvent event = skipped(reason);
-                state.submit(current -> new Transition<>(current, List.of(event), true));
+                announce(reason);
             }
+        }
+
+        private void announce(Reason reason) {
+            AppEvent event = skipped(reason);
+            state.submit(current -> new Transition<>(current, List.of(event), true));
+            command.guard().skipped(reason);
         }
 
         // 창을 닫아 끝났으면(작업 공간에 그 창이 없으면) 알리지 않는다
@@ -187,6 +240,7 @@ public final class StartupCommands {
             state.submit(current -> current.workspace().spec(pane).isPresent()
                     ? new Transition<>(current, List.of(event), true)
                     : new Transition<>(current, List.of(), false));
+            command.guard().skipped(Reason.SHELL_EXITED);
         }
 
         private AppEvent skipped(Reason reason) {

@@ -178,11 +178,11 @@ public final class SessionStarter implements StartSessionUseCase {
     private Result<StartedSession, StartFailure> launchTracked(
             PaneId pane, TerminalSession starting, TerminalSize size, List<StartNotice> notices, boolean fresh) {
         Integration installed = integration.await();
-        return launch(starting, size, installed, notices)
+        return launch(pane, starting, size, installed, notices)
                 .map(launched -> tracked(pane, launched, installed, notices, fresh));
     }
 
-    /** 돌려주기 전에 (1) 창의 세션 등록 (2) 시작 명령 · cwd 추적 (3) 종료 등록 순으로 붙인다. */
+    /** 돌려주기 전에 (1) 창의 세션 등록 (2) 시작 명령 · cwd 추적 (3) Claude Code 입력 기다림 판정(#375) (4) 종료 등록 순으로 붙인다. */
     private StartedSession tracked(
             PaneId pane, Launched launched, Integration integration, List<StartNotice> notices, boolean fresh) {
         TerminalSession running = launched.running();
@@ -193,6 +193,7 @@ public final class SessionStarter implements StartSessionUseCase {
         RecordVisitUseCase recorder = fresh ? commands.launched(pane, running, stream, reportsCwd, visits) : visits;
         followCwd(pane, running, stream, integration, notices, recorder);
         long pid = stream.pid();
+        stream.subscribe(new AwaitingInputTracker(pane, pid, state));
         stream.onExit().thenAccept(code -> state.submit(current -> exited(current, pane, pid, code)));
         CompletionStage<TerminalSession> exited = stream.onExit().thenApply(code -> expect(running.exited(code)));
         return new StartedSession(running, stream, exited, notices);
@@ -246,15 +247,19 @@ public final class SessionStarter implements StartSessionUseCase {
     // launchCommand 의 IllegalArgumentException(환경 불일치 · #107 안전하지 않은 인자)은 잡지 않는다. 경로는 WorkspacePath 가,
     // 환경은 세션 생성이 먼저 맞추므로 도달할 수 없는 버그 경로다 — LaunchFailed 로 바꾸면 버그가 평범한 기동 실패로 숨는다
     private Result<Launched, StartFailure> launch(
-            TerminalSession starting, TerminalSize size, Integration installed, List<StartNotice> notices) {
+            PaneId pane,
+            TerminalSession starting,
+            TerminalSize size,
+            Integration installed,
+            List<StartNotice> notices) {
         WorkingDir dir = startingDir(starting);
         if (dir instanceof WorkingDir.At at && missingInWsl(at.path())) {
-            return launchAtHome(starting, at, size, installed, notices);
+            return launchAtHome(pane, starting, at, size, installed, notices);
         }
         Result<TerminalStream, LaunchError> launched =
-                launcher.launch(platform.launchCommand(starting.profile(), dir, installed), size);
+                launcher.launch(platform.launchCommand(starting.profile(), dir, installed, pane), size);
         if (dir instanceof WorkingDir.At at && isMissingDirectory(launched)) {
-            return launchAtHome(starting, at, size, installed, notices);
+            return launchAtHome(pane, starting, at, size, installed, notices);
         }
         return launched.fold(
                 stream -> Result.ok(new Launched(expect(starting.launched(stream.pid())), stream)),
@@ -262,6 +267,7 @@ public final class SessionStarter implements StartSessionUseCase {
     }
 
     private Result<Launched, StartFailure> launchAtHome(
+            PaneId pane,
             TerminalSession starting,
             WorkingDir.At missing,
             TerminalSize size,
@@ -269,7 +275,7 @@ public final class SessionStarter implements StartSessionUseCase {
             List<StartNotice> notices) {
         notices.add(new StartNotice.MissingDirectory(missing.path()));
         TerminalSession atHome = expect(TerminalSession.start(starting.profile(), new WorkingDir.Home()));
-        return launch(atHome, size, installed, notices);
+        return launch(pane, atHome, size, installed, notices);
     }
 
     /**

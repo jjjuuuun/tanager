@@ -332,4 +332,44 @@ class WindowsLaunchCommandsTest {
         assertThatThrownBy(() -> WindowsLaunchCommands.requireSafeArgv(ubuntu, bypassed))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    // ---- 창 표시(#386) ----
+
+    @Test
+    @DisplayName("WSL 셸에는 TANAGER_PANE 을 더하고 WSLENV 맨 뒤에 TANAGER_PANE/u 를 하나만 둔다 — 물려받은 같은 항목은 지운다(#386)")
+    void wslGetsPaneMarker() {
+        // given: Tanager 안에서 Tanager 를 띄워 WSLENV 에 이미 TANAGER_PANE 이 있다
+        LaunchCommand base = WindowsLaunchCommands.of(
+                WSL,
+                new WorkingDir.Home(),
+                USER_PROFILE,
+                Optional.of("USERPROFILE/p:tanager_pane/u"),
+                new Integration.Installed(Path.of("integration-dir")));
+
+        // when
+        LaunchCommand command = WindowsLaunchCommands.withPane(base, WSL.env(), "10:p3");
+
+        // then
+        assertThat(command.environment()).containsEntry("TANAGER_PANE", "10:p3");
+        assertThat(command.environment()).containsEntry("WSLENV", "USERPROFILE/p:TANAGER_RC/p:TANAGER_PANE/u");
+        assertThat(command.argv()).isEqualTo(base.argv());
+    }
+
+    @Test
+    @DisplayName("Windows 셸 · 셸 통합이 없는 WSL 셸에는 창 표시를 더하지 않는다(#386)")
+    void othersUnchangedByPane() {
+        // given
+        LaunchCommand powershell = WindowsLaunchCommands.of(
+                POWERSHELL,
+                new WorkingDir.Home(),
+                USER_PROFILE,
+                Optional.empty(),
+                new Integration.Installed(Path.of("integration-dir")));
+        LaunchCommand plainWsl = of(WSL, new WorkingDir.Home());
+
+        // then
+        assertThat(WindowsLaunchCommands.withPane(powershell, POWERSHELL.env(), "10:p1"))
+                .isEqualTo(powershell);
+        assertThat(WindowsLaunchCommands.withPane(plainWsl, WSL.env(), "10:p1")).isEqualTo(plainWsl);
+    }
 }

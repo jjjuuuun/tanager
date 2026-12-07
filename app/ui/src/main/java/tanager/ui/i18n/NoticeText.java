@@ -55,6 +55,8 @@ public final class NoticeText {
                     case PATH_MISMATCH -> t(Msg.START_COMMAND_PATH_MISMATCH, line.text());
                     case SHELL_EXITED -> t(Msg.START_COMMAND_SHELL_EXITED, line.text());
                     case TIMED_OUT -> t(Msg.START_COMMAND_TIMED_OUT, line.text());
+                    case CONVERSATION_MISSING -> t(Msg.START_COMMAND_CONVERSATION_MISSING, line.text());
+                    case CONVERSATION_RUNNING -> t(Msg.START_COMMAND_CONVERSATION_RUNNING, line.text());
                 };
         };
     }
@@ -214,6 +216,16 @@ public final class NoticeText {
             case TOO_LONG -> t(Msg.ALIAS_TOO_LONG, Alias.MAX_CODE_POINTS);
             case INVISIBLE_CHARACTER -> t(Msg.ALIAS_INVISIBLE);
             case NO_VISIBLE_CHARACTER -> t(Msg.ALIAS_NO_VISIBLE);
+        };
+    }
+
+    /** 대화 이름으로 쓸 수 없는 이유(입력칸 아래, #377). 규칙은 별칭과 같다. */
+    public String conversationName(AliasProblem problem) {
+        return switch (problem) {
+            case BLANK -> t(Msg.CONVERSATION_NAME_BLANK);
+            case TOO_LONG -> t(Msg.CONVERSATION_NAME_TOO_LONG, Alias.MAX_CODE_POINTS);
+            case INVISIBLE_CHARACTER -> t(Msg.CONVERSATION_NAME_INVISIBLE);
+            case NO_VISIBLE_CHARACTER -> t(Msg.CONVERSATION_NAME_NO_VISIBLE);
         };
     }
 

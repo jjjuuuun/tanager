@@ -15,8 +15,10 @@ import tanager.application.port.out.Subscription;
 import tanager.application.port.out.UsageSetup;
 import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
+import tanager.ui.chrome.ClickCard;
 import tanager.ui.i18n.Messages;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.status.LevelTone;
 
 /**
@@ -32,6 +34,7 @@ public final class UsageView {
     private final UsageText text;
     private final Executor ui;
     private final Consumer<String> clipboard;
+    private final Consumer<List<Notice>> notices;
     private final UsageCard card;
     private final ClickCard popup;
     private UsageReport report = UsageReport.none();
@@ -40,6 +43,7 @@ public final class UsageView {
      * @param button 레일의 사용률 버튼
      * @param ui EDT 로 넘기는 실행기
      * @param clipboard 글자를 클립보드에 넣는다
+     * @param notices 알림 아이콘에 더한다(자동 연결 결과, #390 · #391)
      */
     public UsageView(
             WatchUsageUseCase usage,
@@ -49,8 +53,9 @@ public final class UsageView {
             Locale locale,
             ZoneId zone,
             Executor ui,
-            Consumer<String> clipboard) {
-        this(usage, button, motion, clock, new UsageText(Messages.of(locale), zone), ui, clipboard);
+            Consumer<String> clipboard,
+            Consumer<List<Notice>> notices) {
+        this(usage, button, motion, clock, new UsageText(Messages.of(locale), zone), ui, clipboard, notices);
     }
 
     UsageView(
@@ -60,13 +65,15 @@ public final class UsageView {
             InstantSource clock,
             UsageText text,
             Executor ui,
-            Consumer<String> clipboard) {
+            Consumer<String> clipboard,
+            Consumer<List<Notice>> notices) {
         this.usage = Objects.requireNonNull(usage, "usage");
         this.button = Objects.requireNonNull(button, "button");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.text = Objects.requireNonNull(text, "text");
         this.ui = Objects.requireNonNull(ui, "ui");
         this.clipboard = Objects.requireNonNull(clipboard, "clipboard");
+        this.notices = Objects.requireNonNull(notices, "notices");
         this.card = new UsageCard(motion, new CardActions());
         this.popup = new ClickCard(button, card, this::render);
     }
@@ -76,6 +83,10 @@ public final class UsageView {
         return usage.subscribe(next -> {
             report = next;
             render();
+            List<Notice> said = text.notices(next);
+            if (!said.isEmpty()) {
+                notices.accept(said);
+            }
         });
     }
 

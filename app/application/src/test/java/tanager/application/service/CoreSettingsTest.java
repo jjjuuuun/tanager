@@ -127,6 +127,34 @@ class CoreSettingsTest {
     }
 
     @Test
+    @DisplayName("터미널 섹션의 마지막 항목은 선택하면 복사(켬/끔, 기본 켬)이고 별칭 copy 로 찾는다(#388)")
+    void copyOnSelectToggle() {
+        // when
+        SettingField copyOnSelect = field("terminal.copyOnSelect");
+
+        // then
+        assertThat(copyOnSelect.key()).isEqualTo(ConfigPath.of("terminal", "copyOnSelect"));
+        assertThat(copyOnSelect.type()).isEqualTo(new FieldType.Bool());
+        assertThat(copyOnSelect.defaultValue()).contains(new JsonValue.Bool(true));
+        assertThat(copyOnSelect.aliases()).contains("copy", "clipboard");
+        assertThat(sections.get(2).fields().getLast()).isEqualTo(copyOnSelect);
+    }
+
+    @Test
+    @DisplayName("도구함 섹션의 마지막 항목은 Claude 사용률 자동 연결(켬/끔, 기본 켬)이고 별칭 usage 로 찾는다(#390)")
+    void autoConnectUsageToggle() {
+        // when
+        SettingField autoConnect = field("toolkit.autoConnectUsage");
+
+        // then
+        assertThat(autoConnect.key()).isEqualTo(ConfigPath.of("toolkit", "autoConnectUsage"));
+        assertThat(autoConnect.type()).isEqualTo(new FieldType.Bool());
+        assertThat(autoConnect.defaultValue()).contains(new JsonValue.Bool(true));
+        assertThat(autoConnect.aliases()).contains("usage", "claude", "statusline");
+        assertThat(sections.get(4).fields().getLast()).isEqualTo(autoConnect);
+    }
+
+    @Test
     @DisplayName("셸 섹션은 기본 셸과 셸별 시작 폴더 표를 갖는다")
     void shellSection() {
         // then

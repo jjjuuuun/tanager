@@ -10,7 +10,10 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import tanager.application.port.out.WorkspaceLoadNotice;
+import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.layout.LayoutNode;
 import tanager.domain.layout.Orientation;
@@ -33,8 +36,9 @@ import tools.jackson.databind.node.JsonNodeFactory;
 import tools.jackson.databind.node.ObjectNode;
 
 /**
- * state.json v2 의 workspace · window 부분(#178, ADR-0013 개정)을 읽고 쓴다. 값이 틀려도 문서 전체를 손상으로 보지 않는다 — 창 하나가 틀리면 그
+ * state.json v3 의 workspace · window 부분(#178, ADR-0013 개정)을 읽고 쓴다. 값이 틀려도 문서 전체를 손상으로 보지 않는다 — 창 하나가 틀리면 그
  * 창만 트리에서 빼고(형제로 축약), 탭의 창이 모두 틀리면 그 탭을, 남는 탭이 없으면 workspace 를, window 값이 틀리면 창 상태만 기본값으로 버린다.
+ * 창의 {@code conversation}(그 창에서 돌던 대화, v3 · #386)이 틀리면 대화만 버린다 — 창은 셸로 복원한다.
  */
 final class WorkspaceJson {
     static final String PART_WORKSPACE = "workspace";
@@ -58,6 +62,8 @@ final class WorkspaceJson {
     private static final String LAST_CWD = "lastCwd";
     private static final String ENV = "env";
     private static final String PATH = "path";
+    private static final String CONVERSATION = "conversation";
+    private static final String SOURCE = "source";
     private static final List<String> BOUNDS = List.of("x", "y", "width", "height");
     private static final String MAXIMIZED = "maximized";
     private static final String SIDEBAR = "sidebar";
@@ -85,7 +91,8 @@ final class WorkspaceJson {
             return new Read(Optional.empty(), List.of());
         }
         List<WorkspaceLoadNotice> notices = new ArrayList<>();
-        Optional<Workspace> restored = new WorkspaceReader(notices).read(workspace.get());
+        WorkspaceReader reader = new WorkspaceReader(notices);
+        Optional<Workspace> restored = reader.read(workspace.get());
         if (restored.isEmpty()) {
             return new Read(Optional.empty(), notices);
         }
@@ -98,13 +105,14 @@ final class WorkspaceJson {
                 state = parsed.value().orElseThrow();
             }
         }
-        return new Read(Optional.of(new WorkspaceSnapshot(restored.get(), state)), notices);
+        return new Read(Optional.of(new WorkspaceSnapshot(restored.get(), state, reader.conversations)), notices);
     }
 
     // 한 번 읽는 동안의 상태: 쓰인 창 · 탭 ID 와 뺀 창 수
     private static final class WorkspaceReader {
         private final List<WorkspaceLoadNotice> notices;
         private final Map<PaneId, PaneSpec> specs = new HashMap<>();
+        private final Map<PaneId, ConversationRef> conversations = new HashMap<>();
         private final Set<PaneId> used = new HashSet<>();
         private final Set<TabId> ids = new HashSet<>();
         private int dropped;
@@ -129,6 +137,7 @@ final class WorkspaceJson {
                     if (!entry.getKey().isBlank()) {
                         PaneId pane = new PaneId(entry.getKey());
                         spec(pane, entry.getValue()).ifPresent(spec -> specs.put(pane, spec));
+                        conversation(entry.getValue()).ifPresent(talk -> conversations.put(pane, talk));
                     }
                 }
             }
@@ -155,6 +164,7 @@ final class WorkspaceJson {
             for (PaneId pane : used) {
                 kept.put(pane, specs.get(pane));
             }
+            conversations.keySet().retainAll(used);
             try {
                 return Optional.of(Workspace.restore(restored, active, kept));
             } catch (IllegalArgumentException e) {
@@ -232,6 +242,16 @@ final class WorkspaceJson {
             return Optional.empty();
         }
         return Optional.of(new PaneSpec(pane, profile.get(), dir.get()));
+    }
+
+    // {"source": "<출처>", "id": "<대화 ID>"}. 없거나 null 이거나 틀리면 대화 없음
+    private static Optional<ConversationRef> conversation(JsonNode pane) {
+        if (!(pane instanceof ObjectNode object) || !(object.get(CONVERSATION) instanceof ObjectNode talk)) {
+            return Optional.empty();
+        }
+        Optional<VisitSource> source = JsonValues.string(talk.get(SOURCE)).flatMap(VisitSource::parse);
+        Optional<ConversationId> id = JsonValues.string(talk.get(ID)).flatMap(ConversationId::parse);
+        return source.flatMap(s -> id.map(i -> new ConversationRef(s, i)));
     }
 
     private static Optional<ProfileId> profile(JsonNode node) {
@@ -384,8 +404,15 @@ final class WorkspaceJson {
 
     // ---- 쓰기 ----
 
-    /** 탭 순서 · 창은 탭 안 순서대로. 다음 창 · 탭 번호는 쓰지 않는다(읽을 때 계산). */
+    /** 창별 대화 없이 {@link #workspace(Workspace, Map)}. */
     static ObjectNode workspace(Workspace workspace) {
+        return workspace(workspace, Map.of());
+    }
+
+    /**
+     * 탭 순서 · 창은 탭 안 순서대로. 다음 창 · 탭 번호는 쓰지 않는다(읽을 때 계산). 대화가 있는 창에만 {@code conversation} 을 쓴다(#386).
+     */
+    static ObjectNode workspace(Workspace workspace, Map<PaneId, ConversationRef> conversations) {
         ObjectNode node = NODES.objectNode();
         node.put(ACTIVE_TAB, workspace.active());
         ArrayNode tabs = node.putArray(TABS);
@@ -398,7 +425,12 @@ final class WorkspaceJson {
             tab.zoomed().ifPresentOrElse(z -> t.put(ZOOMED, z.value()), () -> t.putNull(ZOOMED));
             t.set(LAYOUT, layout(tab.root()));
             for (PaneId pane : tab.root().panes()) {
-                panes.set(pane.value(), spec(workspace.spec(pane).orElseThrow()));
+                ObjectNode spec = spec(workspace.spec(pane).orElseThrow());
+                Optional.ofNullable(conversations.get(pane))
+                        .ifPresent(talk -> spec.putObject(CONVERSATION)
+                                .put(SOURCE, talk.source().id())
+                                .put(ID, talk.id().value()));
+                panes.set(pane.value(), spec);
             }
         }
         node.set(PANES, panes);

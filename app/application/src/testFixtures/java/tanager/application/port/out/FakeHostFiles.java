@@ -32,6 +32,7 @@ public final class FakeHostFiles implements HostFiles {
     private final List<ShellEnvironment> homeRequests = new ArrayList<>();
     private final Map<ShellEnvironment, Map<String, String>> variables = new HashMap<>();
     private final List<Set<String>> variableRequests = new ArrayList<>();
+    private ModeKeepingReplace replace = ModeKeepingReplace.none();
 
     /** {@code env} 의 홈을 {@code home} 으로 답한다. */
     public synchronized FakeHostFiles withHome(ShellEnvironment env, WorkspacePath home) {
@@ -51,6 +52,17 @@ public final class FakeHostFiles implements HostFiles {
                 .computeIfAbsent(Objects.requireNonNull(env, "env"), _ -> new HashMap<>())
                 .put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "value"));
         return this;
+    }
+
+    /** {@link #modeKeepingReplace()} 의 답(#390). 기본은 {@link ModeKeepingReplace#none()}. */
+    public synchronized FakeHostFiles withModeKeepingReplace(ModeKeepingReplace replace) {
+        this.replace = Objects.requireNonNull(replace, "replace");
+        return this;
+    }
+
+    @Override
+    public synchronized ModeKeepingReplace modeKeepingReplace() {
+        return replace;
     }
 
     /** {@code path} 의 호스트 경로를 {@code host} 로 답한다(empty 면 열 수 없음). */
@@ -74,6 +86,13 @@ public final class FakeHostFiles implements HostFiles {
                         .or(() -> Optional.of(
                                 Path.of("\\\\wsl.localhost\\" + distro + "\\" + String.join("\\", path.segments()))));
         };
+    }
+
+    /** Windows 와 같은 규칙이다: 호스트 경로 글자를 Windows 환경의 작업 경로로 읽는다. 절대 경로가 아니면 empty. */
+    @Override
+    public Optional<WorkspacePath> workspacePath(Path host) {
+        return WorkspacePath.of(WINDOWS, Objects.requireNonNull(host, "host").toString())
+                .value();
     }
 
     @Override

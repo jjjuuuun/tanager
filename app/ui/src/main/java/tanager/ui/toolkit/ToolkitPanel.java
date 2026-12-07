@@ -50,6 +50,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import tanager.application.port.in.QueryToolkitUseCase;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.OutdatedTool;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
@@ -116,6 +117,8 @@ public final class ToolkitPanel {
             new ChromeButton(ChromeIcon.Shape.COLLAPSE_LEFT, 14, new Dimension(24, 24), ChromeButton.Mark.NONE);
     private Runnable onCollapse = () -> {};
     private final ProgressLine progress = new ProgressLine();
+    // 그 환경의 AI 도구가 최소 버전보다 낮다(#392)
+    private final OutdatedBanner outdated = new OutdatedBanner();
     private final JPanel chips = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 2));
     private final JTextField filter = new JTextField();
     private final JPanel filterRow = new JPanel(new BorderLayout());
@@ -268,6 +271,13 @@ public final class ToolkitPanel {
         filter.selectAll();
     }
 
+    /** 도구함 위의 최소 버전 안내(#392). 비면 숨는다. EDT 에서 부른다. */
+    public void outdated(List<OutdatedTool> tools) {
+        outdated.show(tools);
+        panel.revalidate();
+        panel.repaint();
+    }
+
     /** 컨트롤러가 정한 화면을 그린다. */
     public void show(ToolkitScreen next) {
         Objects.requireNonNull(next, "next");
@@ -303,6 +313,7 @@ public final class ToolkitPanel {
         header.add(buttons, BorderLayout.EAST);
         top.add(header);
         top.add(progress);
+        top.add(outdated.component());
         chips.setOpaque(false);
         fixed(chips, CHIP_ROW_HEIGHT);
         top.add(chips);
@@ -400,7 +411,10 @@ public final class ToolkitPanel {
         title.setToolTipText(screen.target().map(WorkspacePath::path).orElse(null));
         boolean spinning = screen.progress();
         progress.setVisible(spinning);
-        refresh.setToolTipText(spinning ? Msg.TOOLKIT_LOADING.text() : Msg.TOOLKIT_REFRESH.text());
+        refresh.setToolTipText(
+                spinning
+                        ? (screen.slow() ? Msg.LOADING_SLOW : Msg.TOOLKIT_LOADING).text()
+                        : Msg.TOOLKIT_REFRESH.text());
         if (spinning && !motion.get().instant()) {
             spinner.start();
         } else {
@@ -425,8 +439,13 @@ public final class ToolkitPanel {
         if (screen.target().isEmpty()) {
             showMessage(Msg.TOOLKIT_NO_TARGET.text(), "", false);
         } else if (view.isEmpty()) {
-            body.add(spinning ? new Skeleton() : new JPanel(), BorderLayout.CENTER);
-            ((JComponent) body.getComponent(0)).setOpaque(false);
+            // 처음 읽는 중 — 빈 목록처럼 보이지 않게 글자를 둔다(#387). 진행 표시와 같이 150ms 뒤에 보인다(깜빡임 방지)
+            JComponent filler = spinning ? new Skeleton() : new JPanel();
+            filler.setOpaque(false);
+            body.add(filler, BorderLayout.CENTER);
+            if (spinning) {
+                showMessage((screen.slow() ? Msg.LOADING_SLOW : Msg.LOADING_LIST).text(), "", false);
+            }
         } else if (empty) {
             showMessage(
                     Msg.TOOLKIT_EMPTY.text(),
@@ -557,7 +576,7 @@ public final class ToolkitPanel {
 
     private JComponent itemRow(Row.Item line, boolean stale) {
         ToolkitItem item = line.item();
-        boolean muted = stale || item.shadowed();
+        boolean muted = stale || item.shadowed() || !item.origin().available();
         JPanel row = fixed(new JPanel(new BorderLayout(6, 0)), ITEM_HEIGHT);
         Themed.background(row, ColorToken.SELECT);
         row.setOpaque(line.expanded());
@@ -844,6 +863,10 @@ public final class ToolkitPanel {
         ((JButton) chips.getComponent(index)).doClick();
     }
 
+    boolean outdatedVisible() {
+        return outdated.visible();
+    }
+
     boolean warningVisible() {
         return warning.isVisible();
     }
@@ -959,7 +982,19 @@ public final class ToolkitPanel {
     }
 
     boolean skeletonVisible() {
-        return body.getComponentCount() > 0 && body.getComponent(0) instanceof Skeleton;
+        for (Component part : body.getComponents()) {
+            if (part instanceof Skeleton) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 처음 읽는 중에 목록 자리에 보이는 글자. 없으면 빈 글자(#387). */
+    String loadingText() {
+        boolean shown =
+                message.getParent() == body && screen.loading() && screen.view().isEmpty();
+        return shown ? messageText.getText() : "";
     }
 
     boolean progressVisible() {

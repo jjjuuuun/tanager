@@ -12,6 +12,8 @@ import org.junit.jupiter.api.Test;
 import tanager.application.port.in.ToolDataReport;
 import tanager.application.port.in.ToolDataReport.Progress;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.ConversationLabels;
+import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ConversationScope;
@@ -108,6 +110,58 @@ class DataNodesTest {
         assertThat(conversations).extracting(FileNode::label).containsExactly("로그인 고치기", "대화 c2");
         assertThat(conversations.getFirst().tooltip()).startsWith("로그인 고치기").contains("c1");
         assertThat(kinds.getLast().children().getFirst().label()).isEqualTo("로그인 고치기");
+    }
+
+    @Test
+    @DisplayName("보관한 대화의 줄은 흐리고 툴팁에 보관 표시가 있다 — 이름은 Tanager 에서 바꾼 이름이다(#408)")
+    void archivedConversationsAreDim() {
+        // given
+        PastConversation archived = ConversationTitlesTest.conversation(
+                UBUNTU, new ConversationId("c1"), Optional.of("요약"), Optional.empty());
+        ConversationTitles titles = ConversationTitles.of(
+                ConversationTitlesTest.listed(archived),
+                ConversationLabels.empty()
+                        .rename(archived.key(), Optional.of("로그인 버그"))
+                        .value()
+                        .orElseThrow()
+                        .archive(archived.key(), true));
+
+        // when
+        List<FileNode> conversations = nodes(titles, part(Kind.CONVERSATION, "c1", 2), part(Kind.CONVERSATION, "c2", 1))
+                .getFirst()
+                .children()
+                .getFirst()
+                .children();
+
+        // then
+        assertThat(conversations).extracting(FileNode::label).containsExactly("로그인 버그", "대화 c2");
+        assertThat(conversations).extracting(FileNode::dim).containsExactly(true, false);
+        assertThat(conversations.getFirst().tooltip()).contains("보관한 대화");
+        assertThat(conversations.getLast().tooltip()).doesNotContain("보관한 대화");
+    }
+
+    @Test
+    @DisplayName("보관한 대화의 되감기 스냅샷 줄도 흐리고 툴팁에 보관 표시가 있다(#408)")
+    void archivedRewindIsDim() {
+        // given
+        PastConversation archived = ConversationTitlesTest.conversation(
+                UBUNTU, new ConversationId("c1"), Optional.of("요약"), Optional.empty());
+        ConversationTitles titles = ConversationTitles.of(
+                ConversationTitlesTest.listed(archived),
+                ConversationLabels.empty().archive(archived.key(), true));
+
+        // when
+        FileNode rewind = nodes(titles, part(Kind.REWIND, "c1", 1))
+                .getFirst()
+                .children()
+                .getFirst()
+                .children()
+                .getFirst();
+
+        // then
+        assertThat(rewind.label()).isEqualTo("요약");
+        assertThat(rewind.dim()).isTrue();
+        assertThat(rewind.tooltip()).contains("보관한 대화");
     }
 
     @Test

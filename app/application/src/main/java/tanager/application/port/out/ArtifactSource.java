@@ -3,7 +3,10 @@ package tanager.application.port.out;
 import java.util.Set;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangeSummary;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 
 /**
@@ -28,4 +31,17 @@ public interface ArtifactSource {
      * 않는다. 예외를 던지지 않는다: 못 읽은 파일 · 모르는 모양은 건너뛴다.
      */
     void scan(ProviderQuery query, ConversationScope scope, ScanSink<ArtifactPart> sink);
+
+    /**
+     * 대화가 파일 하나에 한 변화(#374): 그 대화가 처음 손대기 전 내용과 지금 내용. 읽기 전용 · 블로킹이고 예외를 던지지 않는다. 비교할 이전 내용을 모르면
+     * {@link FileChange.NoSnapshot}. 기본은 늘 그렇다.
+     */
+    default FileChange change(ProviderQuery query, ChangedFile file) {
+        return new FileChange.NoSnapshot();
+    }
+
+    /** 목록에 보일 {@link #change} 의 요약. 여러 파일을 차례로 묻는다 — 공급자는 바뀌지 않은 파일을 다시 읽지 않게 캐시할 수 있다. */
+    default ChangeSummary summary(ProviderQuery query, ChangedFile file) {
+        return change(query, file).summary();
+    }
 }

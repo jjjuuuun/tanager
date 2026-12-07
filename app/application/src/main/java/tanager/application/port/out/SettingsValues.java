@@ -168,6 +168,9 @@ public final class SettingsValues {
                 ConfigPath.of("terminal", "colorScheme", "light"),
                 c -> text(c.terminal().colorScheme().light()));
         table.put(
+                ConfigPath.of("terminal", "copyOnSelect"),
+                c -> new JsonValue.Bool(c.terminal().copyOnSelect()));
+        table.put(
                 ConfigPath.of("history", "maxEntries"),
                 c -> new JsonValue.Int(c.history().maxEntries()));
         table.put(ConfigPath.of("history", "exclude"), c -> texts(c.history().exclude()));
@@ -194,6 +197,12 @@ public final class SettingsValues {
         table.put(
                 ConfigPath.of("toolkit", "importClaudeProjects"),
                 c -> new JsonValue.Bool(c.toolkit().importClaudeProjects()));
+        table.put(
+                ConfigPath.of("toolkit", "resumeOnRestore"),
+                c -> new JsonValue.Bool(c.toolkit().resumeOnRestore()));
+        table.put(
+                ConfigPath.of("toolkit", "autoConnectUsage"),
+                c -> new JsonValue.Bool(c.toolkit().autoConnectUsage()));
         return Map.copyOf(table);
     }
 

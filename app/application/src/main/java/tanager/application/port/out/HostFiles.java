@@ -25,6 +25,13 @@ public interface HostFiles {
     Optional<Path> hostPath(WorkspacePath path);
 
     /**
+     * 이 앱이 받은 호스트 경로(탐색기에서 복사하거나 끌어 놓은 파일, #384)를 그 경로가 속한 환경의 작업 경로로. {@link #hostPath} 의 반대 방향이다.
+     * WSL 안의 파일도 OS 가 준 경로 그대로({@code \\wsl.localhost\<배포판>\…})다 — 셸 환경으로 바꾸는 일은 {@link PathTranslation} 이 한다.
+     * 순수 계산이다 — 파일시스템을 보지 않는다. 예외를 던지지 않는다. 작업 경로로 읽을 수 없으면(상대 경로 · 이 OS 의 환경이 없음) empty.
+     */
+    Optional<WorkspacePath> workspacePath(Path host);
+
+    /**
      * 그 환경의 사용자 홈(그 환경의 경로). 예외를 던지지 않는다.
      *
      * <p>블로킹이다 — EDT · {@code StateActor} 에서 부르지 않는다. WSL 은 처음 한 번 배포판에 물어 VM 을 깨운다. 그래서 부를지는 부르는 쪽이
@@ -43,4 +50,9 @@ public interface HostFiles {
      * @param variables 읽을 환경 변수 이름(공급자가 정한다 — 예 {@code CLAUDE_CONFIG_DIR})
      */
     Result<ShellHome, HomeError> home(ShellEnvironment env, Set<String> variables);
+
+    /** 그 환경 안에서 권한을 지키며 파일을 바꾸는 방법(#390). 기본은 아무 파일도 다루지 않는다. */
+    default ModeKeepingReplace modeKeepingReplace() {
+        return ModeKeepingReplace.none();
+    }
 }

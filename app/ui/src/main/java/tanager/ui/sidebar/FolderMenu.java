@@ -1,5 +1,6 @@
 package tanager.ui.sidebar;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import tanager.domain.history.VisitedDirectory;
@@ -12,11 +13,12 @@ final class FolderMenu {
     /** {@code target} 에서 연 메뉴의 항목(위에서 아래로). */
     static List<MenuItem> items(MenuTarget target) {
         return switch (target) {
-            case MenuTarget.Folder(var path, Optional<VisitedDirectory> visit) -> {
+            case MenuTarget.Folder folder -> {
+                Optional<VisitedDirectory> visit = folder.visit();
                 boolean visited = visit.isPresent();
                 boolean pinned = visit.map(VisitedDirectory::pinned).orElse(false);
                 boolean hidden = visit.map(VisitedDirectory::hidden).orElse(false);
-                yield List.of(
+                List<MenuItem> items = new ArrayList<>(List.of(
                         new MenuItem(MenuAction.COPY_PATH, Msg.MENU_COPY_PATH.text(), true),
                         pinned
                                 ? new MenuItem(MenuAction.UNPIN, Msg.MENU_UNPIN.text(), visited)
@@ -25,7 +27,15 @@ final class FolderMenu {
                         hidden
                                 ? new MenuItem(MenuAction.UNHIDE, Msg.MENU_UNHIDE.text(), visited)
                                 : new MenuItem(MenuAction.HIDE, Msg.MENU_HIDE.text(), visited),
-                        new MenuItem(MenuAction.FORGET, Msg.MENU_FORGET.text(), visited));
+                        new MenuItem(MenuAction.FORGET, Msg.MENU_FORGET.text(), visited)));
+                // 보관한 대화가 있거나 보이는 중일 때만(#377) — 감추기는 모두 꺼내도 남아 끌 수 있게
+                if (folder.showingArchived()) {
+                    items.add(new MenuItem(MenuAction.TOGGLE_ARCHIVED, Msg.MENU_CONCEAL_ARCHIVED.text(), true));
+                } else if (folder.archived() > 0) {
+                    items.add(new MenuItem(
+                            MenuAction.TOGGLE_ARCHIVED, Msg.MENU_SHOW_ARCHIVED.text(folder.archived()), true));
+                }
+                yield List.copyOf(items);
             }
             case MenuTarget.Environment(var env, boolean showHidden) ->
                 List.of(
@@ -35,11 +45,16 @@ final class FolderMenu {
                                 true),
                         new MenuItem(MenuAction.EXPAND_ALL, Msg.MENU_EXPAND_ALL.text(), true),
                         new MenuItem(MenuAction.COLLAPSE_ALL, Msg.MENU_COLLAPSE_ALL.text(), true));
-            case MenuTarget.Conversation(var conversation) ->
-                List.of(new MenuItem(
-                        MenuAction.COPY_SUMMARY,
-                        Msg.MENU_COPY_SUMMARY.text(),
-                        conversation.title().isPresent()));
+            case MenuTarget.Conversation conversation ->
+                List.of(
+                        new MenuItem(
+                                MenuAction.COPY_SUMMARY,
+                                Msg.MENU_COPY_SUMMARY.text(),
+                                conversation.conversation().title().isPresent()),
+                        new MenuItem(MenuAction.RENAME_CONVERSATION, Msg.MENU_RENAME_CONVERSATION.text(), true),
+                        conversation.archived()
+                                ? new MenuItem(MenuAction.UNARCHIVE, Msg.MENU_UNARCHIVE.text(), true)
+                                : new MenuItem(MenuAction.ARCHIVE, Msg.MENU_ARCHIVE.text(), true));
         };
     }
 

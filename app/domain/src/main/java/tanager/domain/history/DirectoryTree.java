@@ -103,8 +103,11 @@ public final class DirectoryTree {
      * <p>대화는 cwd 와 같은 경로({@link WorkspacePath} 비교)의 보이는 방문 폴더에만 붙고, 그런 폴더가 없으면 버린다 — 대화만으로 폴더를
      * 만들지 않는다. 폴더의 자식 맨 앞에 최근 순(같으면 ID 순)으로 {@code conversationsPerFolder} 개까지 오고, 나머지는 {@link
      * TreeNode.MoreConversations} 하나가 된다. 그 폴더가 {@code expandedConversations} 에 있으면 모두 온다. 고정됨 섹션에는 붙이지 않는다.
-     * 검색 중에는 검색어에 맞은 폴더의 대화는 평소대로, 그 밖의 폴더에는 요약이 검색어에 맞은 대화만 붙고 그 폴더와 조상이 남는다(폴더 자체는
+     * 검색 중에는 검색어에 맞은 폴더의 대화는 평소대로, 그 밖의 폴더에는 보이는 이름이 검색어에 맞은 대화만 붙고 그 폴더와 조상이 남는다(폴더 자체는
      * {@code matched} 가 아니다).
+     *
+     * <p>대화 표시 정보(#377, {@link WorkHistory#conversationLabels}): Tanager 이름이 있으면 그 이름으로 보이고 찾는다. 보관한 대화는 실행 중이거나
+     * 그 폴더가 {@link TreeQuery#showArchived} 에 있을 때만 오고(보관 표시와 함께), 폴더의 대화 수 · 더 보기 쪽수에 들지 않는다 — 따로 센다.
      */
     public static HistoryTree project(
             WorkHistory history,
@@ -116,9 +119,20 @@ public final class DirectoryTree {
         Objects.requireNonNull(conversations, "conversations");
         Objects.requireNonNull(query, "query");
         Set<WorkspacePath> gone = Set.copyOf(missing);
+        Set<ConversationRef> runningNow = Set.copyOf(running);
+        ConversationLabels labels = history.conversationLabels();
         // 보일 수가 0 이면 대화를 보이지 않는다 — 검색에서도 대화로 폴더를 남기지 않는다.
-        List<PastConversation> shownConversations =
+        List<PastConversation> attachableConversations =
                 query.conversationsPerFolder() == 0 ? List.of() : List.copyOf(conversations);
+        // 보관한 대화는 실행 중이거나 "보관한 대화 보기"인 폴더에서만 줄이 된다(#377)
+        List<PastConversation> shownConversations = new ArrayList<>();
+        for (PastConversation c : attachableConversations) {
+            if (!labels.of(c.key()).archived()
+                    || runningNow.contains(c.ref())
+                    || query.showArchived().contains(c.cwd())) {
+                shownConversations.add(c);
+            }
+        }
 
         Forest forest = new Forest();
         // 정렬해 넣어 방문 순서 · Map 순회 순서와 상관없이 같은 표기를 고른다.
@@ -134,7 +148,7 @@ public final class DirectoryTree {
                 forest.visible.add(v.path());
             }
         }
-        Optional<Filter> filter = Needle.of(query.text()).map(n -> Filter.of(visible, shownConversations, n));
+        Optional<Filter> filter = Needle.of(query.text()).map(n -> Filter.of(visible, shownConversations, labels, n));
         for (VisitedDirectory v : visible) {
             if (filter.map(f -> f.kept().contains(v.path())).orElse(true)) {
                 Node node = forest.node(v.path());
@@ -157,9 +171,11 @@ public final class DirectoryTree {
                 query.conversationsPerFolder(),
                 query.expandedConversations(),
                 query.shownConversations(),
-                attachable(forest, shownConversations),
+                attachable(forest, attachableConversations, labels, false, Set.of()),
+                attachable(forest, attachableConversations, labels, true, runningNow),
                 filter.map(Filter::conversations).orElse(Set.of()),
-                Set.copyOf(running));
+                runningNow,
+                labels);
         List<EnvironmentNode> environments = new ArrayList<>();
         for (ShellEnvironment env : environmentOrder(query.environmentOrder(), forest.environments.keySet())) {
             EnvBuilder e = forest.environments.getOrDefault(env, new EnvBuilder());
@@ -169,10 +185,18 @@ public final class DirectoryTree {
     }
 
     // 보이는 방문 폴더(거르기 전)마다 cwd 가 같은 대화 수 — 검색으로 걸러도 "대화 2 / 40" 의 40 은 그대로다.
-    private static Map<WorkspacePath, Integer> attachable(Forest forest, List<PastConversation> conversations) {
+    // archived 면 보관한 대화를, 아니면 보관하지 않은 대화를 센다(#377). 실행 중이라 이미 보이는 대화(skip)는 세지 않는다.
+    private static Map<WorkspacePath, Integer> attachable(
+            Forest forest,
+            List<PastConversation> conversations,
+            ConversationLabels labels,
+            boolean archived,
+            Set<ConversationRef> skip) {
         Map<WorkspacePath, Integer> counts = new HashMap<>();
         for (PastConversation c : conversations) {
-            if (forest.visible.contains(c.cwd())) {
+            if (forest.visible.contains(c.cwd())
+                    && labels.of(c.key()).archived() == archived
+                    && !skip.contains(c.ref())) {
                 counts.merge(c.cwd(), 1, Integer::sum);
             }
         }
@@ -237,15 +261,31 @@ public final class DirectoryTree {
     }
 
     // 최근 순으로 보일 수(그 폴더의 보일 수가 있으면 그것)만큼, 넘으면 "더 보기" 하나. 펼친 폴더는 모두.
+    // 보관한 대화(실행 중 · 보관한 대화 보기로 온 것)는 쪽수와 상관없이 모두 오고 더 보기에 들지 않는다(#377).
     private static List<TreeNode> conversations(WorkspacePath folder, List<PastConversation> attached, Shape shape) {
-        List<PastConversation> ordered = new ArrayList<>(attached);
+        List<PastConversation> ordered = new ArrayList<>();
+        List<PastConversation> rows = new ArrayList<>();
+        for (PastConversation c : attached) {
+            if (shape.labels().of(c.key()).archived()) {
+                rows.add(c);
+            } else {
+                ordered.add(c);
+            }
+        }
         ordered.sort(CONVERSATION_ORDER);
         int limit = shape.shown().getOrDefault(folder, shape.perFolder());
         int shown = shape.expanded().contains(folder) ? ordered.size() : Math.min(ordered.size(), limit);
+        rows.addAll(ordered.subList(0, shown));
+        rows.sort(CONVERSATION_ORDER);
         List<TreeNode> result = new ArrayList<>();
-        for (PastConversation c : ordered.subList(0, shown)) {
+        for (PastConversation c : rows) {
+            ConversationLabel label = shape.labels().of(c.key());
             result.add(new TreeNode.Conversation(
-                    c, shape.titleMatches().contains(c), shape.running().contains(c.ref())));
+                    c,
+                    shape.titleMatches().contains(c),
+                    shape.running().contains(c.ref()),
+                    label.name(),
+                    label.archived()));
         }
         if (shown < ordered.size()) {
             result.add(new TreeNode.MoreConversations(folder, ordered.size() - shown));
@@ -266,14 +306,16 @@ public final class DirectoryTree {
         children.addAll(folders(end.children.values(), shape));
         boolean gone = end.visit.isPresent() && shape.missing().contains(shown);
         int total = end.visit.isPresent() ? shape.attachable().getOrDefault(shown, 0) : 0;
+        int archived = end.visit.isPresent() ? shape.archived().getOrDefault(shown, 0) : 0;
         if (start.path.parent().isEmpty()) {
-            return rootFolder(new TreeNode.Folder(shown, shown.path(), end.visit, end.matched, children, gone, total));
+            return rootFolder(
+                    new TreeNode.Folder(shown, shown.path(), end.visit, end.matched, children, gone, total, archived));
         }
         List<String> segments = shown.segments();
         List<String> labelSegments = segments.subList(start.path.segments().size() - 1, segments.size());
         String label = String.join(separator(shown.env()), labelSegments);
         return new Built(
-                new TreeNode.Folder(shown, label, end.visit, end.matched, children, gone, total),
+                new TreeNode.Folder(shown, label, end.visit, end.matched, children, gone, total, archived),
                 RootKind.NONE,
                 labelSegments);
     }
@@ -339,7 +381,7 @@ public final class DirectoryTree {
 
     /**
      * 폴더 노드를 만들 때 쓰는 조건 — 사라진 경로, 보일 대화 수(기본 · 폴더별), 대화를 모두 보일 폴더, 폴더마다 붙을 수 있는 대화 수(검색과
-     * 상관없이), 요약이 검색어에 맞은 대화, 지금 실행 중인 대화.
+     * 상관없이, 보관한 것은 빼고)와 보관한 대화 수, 보이는 이름이 검색어에 맞은 대화, 지금 실행 중인 대화, 대화 표시 정보.
      */
     private record Shape(
             Set<WorkspacePath> missing,
@@ -347,8 +389,10 @@ public final class DirectoryTree {
             Set<WorkspacePath> expanded,
             Map<WorkspacePath, Integer> shown,
             Map<WorkspacePath, Integer> attachable,
+            Map<WorkspacePath, Integer> archived,
             Set<PastConversation> titleMatches,
-            Set<ConversationRef> running) {}
+            Set<ConversationRef> running,
+            ConversationLabels labels) {}
 
     /**
      * 정규화한 검색어(NFC · {@code Locale.ROOT} 소문자). {@code spansSegments} 는 구분자가 들어 있어 전체 경로에서 찾는지다. Windows 경로와
@@ -371,9 +415,9 @@ public final class DirectoryTree {
                     || v.alias().map(a -> normalized(a.value()).contains(text)).orElse(false);
         }
 
-        // 요약은 경로가 아니라 글이라 구분자를 바꾸지 않고 검색어 그대로 찾는다.
-        boolean matches(PastConversation c) {
-            return c.title().map(t -> normalized(t).contains(text)).orElse(false);
+        // 이름 · 요약은 경로가 아니라 글이라 구분자를 바꾸지 않고 검색어 그대로 찾는다. 보이는 이름(Tanager 이름 > /rename > 요약)에서 찾는다.
+        boolean matches(PastConversation c, ConversationLabel label) {
+            return label.shownName(c).map(t -> normalized(t).contains(text)).orElse(false);
         }
 
         private String pathText(ShellEnvironment env) {
@@ -389,7 +433,7 @@ public final class DirectoryTree {
     }
 
     /**
-     * 검색 결과. {@code matched} 는 검색어에 맞은 보이는 방문, {@code conversations} 는 요약이 맞고 cwd 가 보이는 방문인 대화, {@code kept}
+     * 검색 결과. {@code matched} 는 검색어에 맞은 보이는 방문, {@code conversations} 는 보이는 이름이 맞고 cwd 가 보이는 방문인 대화, {@code kept}
      * 는 그 둘의 경로와 조상 전부다. 일치 판정은 방문 · 대화마다 한 번만 한다.
      */
     private record Filter(Set<WorkspacePath> kept, Set<WorkspacePath> matched, Set<PastConversation> conversations) {
@@ -400,7 +444,11 @@ public final class DirectoryTree {
             conversations = Set.copyOf(conversations);
         }
 
-        static Filter of(List<VisitedDirectory> visible, List<PastConversation> candidates, Needle needle) {
+        static Filter of(
+                List<VisitedDirectory> visible,
+                List<PastConversation> candidates,
+                ConversationLabels labels,
+                Needle needle) {
             Set<WorkspacePath> kept = new HashSet<>();
             Set<WorkspacePath> matched = new HashSet<>();
             Set<WorkspacePath> visiblePaths = new HashSet<>();
@@ -413,7 +461,7 @@ public final class DirectoryTree {
             }
             Set<PastConversation> conversations = new HashSet<>();
             for (PastConversation c : candidates) {
-                if (visiblePaths.contains(c.cwd()) && needle.matches(c)) {
+                if (visiblePaths.contains(c.cwd()) && needle.matches(c, labels.of(c.key()))) {
                     conversations.add(c);
                     keep(c.cwd(), kept);
                 }

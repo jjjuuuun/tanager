@@ -51,7 +51,8 @@ import tanager.ui.toolkit.ToolkitIcon;
 
 /**
  * 사이드바의 파일 화면(산출물 · Claude 데이터, #330): 머리(제목 · ↻ · «) / 트리 / 아래 상태 한 줄. 줄마다 경로 · 크기 · 시각만 보이고 내용은 보이지 않는다.
- * 두 번 누르기 · Enter = 열기, 우클릭 = 열기 · 경로 복사. 다시 읽는 동안 펼침 · 선택을 지킨다. EDT 에서만 만진다.
+ * 두 번 누르기 · Enter = 열기, 우클릭 = (바뀐 내용 보기 · #374) 열기 · 경로 복사. 다시 읽는 동안 펼침 · 선택을 지킨다. 아직 줄이 없는데 읽는
+ * 중이면 그 글자를 아래 한 줄 대신 목록 자리에 둔다 — 빈 목록처럼 보이지 않게(#387). EDT 에서만 만진다.
  */
 public final class FileTreePanel {
     private static final int HEADER_HEIGHT = 32;
@@ -66,6 +67,9 @@ public final class FileTreePanel {
 
         /** 그 환경의 경로를 클립보드에 넣는다. */
         void copy(FileNode.Target target);
+
+        /** 바뀐 내용을 보인다(#374). {@link FileNode.Target#change()} 가 있는 줄에서만 부른다. */
+        void compare(FileNode.Target target);
     }
 
     private final JPanel panel = new JPanel(new BorderLayout());
@@ -83,11 +87,13 @@ public final class FileTreePanel {
             return nodeOf(path)
                     .map(FileNode::tooltip)
                     .filter(tip -> !tip.isEmpty())
-                    .map(Html::tooltip)
+                    .map(FileTreePanel::plainTooltip)
                     .orElse(null);
         }
     };
     private final JLabel status = new JLabel();
+    // 처음 읽는 동안 목록 자리의 글자(#387)
+    private final JLabel placeholder = new JLabel();
     private final Spin spin;
     private final Actions actions;
     private final Set<List<String>> collapsed = new HashSet<>();
@@ -124,7 +130,14 @@ public final class FileTreePanel {
                 tree, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
         scroll.setBorder(BorderFactory.createEmptyBorder());
         Themed.background(scroll.getViewport(), ColorToken.SIDEBAR);
-        panel.add(scroll, BorderLayout.CENTER);
+        placeholder.setBorder(new EmptyBorder(8, PAD, 8, PAD));
+        Themed.foreground(placeholder, ColorToken.MUTED);
+        placeholder.setVisible(false);
+        JPanel body = new JPanel(new BorderLayout());
+        body.setOpaque(false);
+        body.add(placeholder, BorderLayout.NORTH);
+        body.add(scroll, BorderLayout.CENTER);
+        panel.add(body, BorderLayout.CENTER);
         status.setBorder(new EmptyBorder(6, PAD, 6, PAD));
         Themed.foreground(status, ColorToken.MUTED);
         panel.add(status, BorderLayout.SOUTH);
@@ -227,7 +240,12 @@ public final class FileTreePanel {
     /** 제목을 바꾼다(고른 폴더 · 대화 이름). */
     public void title(String text, String tooltip) {
         title.setText(text);
-        title.setToolTipText(tooltip.isEmpty() ? null : Html.tooltip(tooltip));
+        title.setToolTipText(tooltip.isEmpty() ? null : plainTooltip(tooltip));
+    }
+
+    // 툴팁은 대화 이름(사용자가 쓴 글, #408) · 파일 이름으로 시작한다 — 한 줄이어도 escape 한 <html> 로 감싸 태그로 읽히지 않게 한다
+    private static String plainTooltip(String text) {
+        return Html.tooltip(List.of(text));
     }
 
     /**
@@ -239,7 +257,10 @@ public final class FileTreePanel {
     public void show(List<FileNode> nodes, String statusText, boolean reading) {
         shown = List.copyOf(nodes);
         rebuild();
-        status.setText(statusText);
+        boolean waiting = reading && shown.isEmpty();
+        placeholder.setText(waiting ? statusText : "");
+        placeholder.setVisible(waiting && !statusText.isEmpty());
+        status.setText(waiting ? "" : statusText);
         if (reading) {
             spin.start();
         } else {
@@ -344,6 +365,11 @@ public final class FileTreePanel {
 
     JPopupMenu menu(FileNode.Target target) {
         JPopupMenu menu = new JPopupMenu();
+        if (target.change().isPresent()) {
+            JMenuItem compare = new JMenuItem(Msg.ARTIFACTS_VIEW_CHANGES.text());
+            compare.addActionListener(e -> actions.compare(target));
+            menu.add(compare);
+        }
         JMenuItem open = new JMenuItem(
                 (target.opens() == FileNode.Opens.FILE ? Msg.TOOLKIT_ACTION_OPEN : Msg.FILES_OPEN_FOLDER).text());
         open.setEnabled(target.exists());
@@ -413,8 +439,17 @@ public final class FileTreePanel {
         return title.getText();
     }
 
+    String titleTooltip() {
+        return title.getToolTipText();
+    }
+
     String statusText() {
         return status.getText();
+    }
+
+    /** 목록 자리의 글자. 보이지 않으면 빈 글자. */
+    String placeholderText() {
+        return placeholder.isVisible() ? placeholder.getText() : "";
     }
 
     boolean reading() {

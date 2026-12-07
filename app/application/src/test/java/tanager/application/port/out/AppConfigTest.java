@@ -10,6 +10,7 @@ import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import tanager.domain.history.VisitSource;
 import tanager.domain.session.ProfileId;
 
 class AppConfigTest {
@@ -75,7 +76,19 @@ class AppConfigTest {
     }
 
     @Test
-    @DisplayName("도구함 기본값은 공급자 목록이 비어(등록된 공급자 모두) 있고 대화 가져오기가 켜져 있다")
+    @DisplayName("터미널 기본값은 선택하면 복사가 켜져 있다(#388)")
+    void terminalCopiesOnSelectByDefault() {
+        // when
+        TerminalConfig defaults = TerminalConfig.defaults();
+
+        // then
+        assertThat(defaults.copyOnSelect()).isTrue();
+        assertThat(new TerminalConfig("D2Coding", 14, 1.2, 10_000).copyOnSelect())
+                .isTrue();
+    }
+
+    @Test
+    @DisplayName("도구함 기본값은 공급자 목록이 비어(등록된 공급자 모두) 있고 대화 가져오기 · 사용률 자동 연결이 켜져 있다")
     void toolkitDefaultsAllProvidersAndImport() {
         // when
         ToolkitConfig defaults = ToolkitConfig.defaults();
@@ -83,6 +96,20 @@ class AppConfigTest {
         // then
         assertThat(defaults.providers()).isEmpty();
         assertThat(defaults.importClaudeProjects()).isTrue();
+        assertThat(defaults.autoConnectUsage()).isTrue();
+    }
+
+    @Test
+    @DisplayName("다시 켤 때 대화 이어 열기는 기본으로 켜져 있고, 끄거나 대화 가져오기를 끄면 이어 열지 않는다(#386)")
+    void resumeOnRestoreDefaultsOnAndNeedsImport() {
+        // then
+        assertThat(ToolkitConfig.defaults().resumeOnRestore()).isTrue();
+        assertThat(ToolkitConfig.defaults().resumesConversations(VisitSource.CLAUDE_CODE))
+                .isTrue();
+        assertThat(new ToolkitConfig(List.of(), true, Map.of(), false).resumesConversations(VisitSource.CLAUDE_CODE))
+                .isFalse();
+        assertThat(new ToolkitConfig(List.of(), false).resumesConversations(VisitSource.CLAUDE_CODE))
+                .isFalse();
     }
 
     @Test

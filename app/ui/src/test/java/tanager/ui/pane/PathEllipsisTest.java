@@ -34,6 +34,13 @@ class PathEllipsisTest {
     }
 
     @Test
+    @DisplayName("UNC 경로(\\\\서버\\공유)는 앞의 \\\\ 와 서버 · 공유를 루트로 남긴다(#391)")
+    void uncKeepsServerShare() {
+        assertThat(PathEllipsis.fit("\\\\wsl.localhost\\Ubuntu\\home\\me\\projects\\tanager", 36))
+                .isEqualTo("\\\\wsl.localhost\\Ubuntu\\…\\tanager");
+    }
+
+    @Test
     @DisplayName("일반 리눅스 경로는 첫 폴더를 루트로 남긴다")
     void keepsFirstSegmentAsRoot() {
         assertThat(PathEllipsis.fit("/home/me/projects/tanager/app", 22)).isEqualTo("/home/…/tanager/app");

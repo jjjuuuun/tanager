@@ -100,7 +100,13 @@ record ClaudeLayout(WorkspacePath project, Function<WorkspacePath, Optional<Path
         return locations.managedDir();
     }
 
-    private Optional<Location> locate(WorkspacePath path) {
+    /** 대화 기록 · 자동 메모리 폴더({@code ~/.claude/projects} 자리). 모르거나 앱이 열 수 없으면 empty. */
+    Optional<Location> projectsDir() {
+        return locations.projectsDir();
+    }
+
+    /** 그 환경의 경로를 앱이 읽을 위치로. 열 수 없으면 empty. */
+    Optional<Location> locate(WorkspacePath path) {
         return host.apply(path).map(hostPath -> new Location(path, hostPath));
     }
 }

@@ -1,26 +1,39 @@
 package tanager.ui.terminal;
 
+import com.jediterm.terminal.TerminalCopyPasteHandler;
 import com.jediterm.terminal.TerminalDisplay;
 import com.jediterm.terminal.TerminalStarter;
 import com.jediterm.terminal.TextStyle;
 import com.jediterm.terminal.TtyBasedArrayDataStream;
 import com.jediterm.terminal.TtyConnector;
 import com.jediterm.terminal.model.JediTerminal;
+import com.jediterm.terminal.model.SelectionUtil;
 import com.jediterm.terminal.model.StyleState;
+import com.jediterm.terminal.model.TerminalSelection;
 import com.jediterm.terminal.model.TerminalTextBuffer;
 import com.jediterm.terminal.ui.JediTermWidget;
+import com.jediterm.terminal.ui.TerminalAction;
 import com.jediterm.terminal.ui.TerminalPanel;
 import com.jediterm.terminal.ui.settings.SettingsProvider;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.HeadlessException;
 import java.awt.Shape;
+import java.awt.Toolkit;
+import java.awt.datatransfer.Clipboard;
+import java.awt.datatransfer.StringSelection;
 import java.awt.event.InputMethodEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.text.AttributedString;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import javax.swing.JScrollBar;
 import tanager.application.port.out.TerminalSize;
 import tanager.ui.measure.PaneMeter;
@@ -35,6 +48,9 @@ import tanager.ui.measure.PaneMeter;
  * <p>안쪽 프로그램이 키 전달 방식(kitty 키보드 프로토콜 등)을 켜면 그 방식으로 키를 보낸다({@link KeyProtocolTracker} ·
  * {@link ExtendedKeys}, #329). 상태는 위젯마다 따로라 세션을 다시 띄우면 꺼진 채 시작한다.
  *
+ * <p>선택하면 복사(#388)가 켜져 있으면 마우스로 고르기를 끝낼 때 — 끌기는 버튼을 놓을 때, 단어 · 줄은 더블 · 세 번 클릭으로 고른 때 — 한 번
+ * 시스템 클립보드에 넣는다. 프로그램이 마우스를 쓰는 중이면 JediTerm 처럼 Shift 를 누른 끌기 · 클릭만 고르기다.
+ *
  * <p>측정 모드(#222)이면 키({@code KEY_TYPED}) · 버퍼 변경 · 그림 끝을 {@link PaneMeter} 에 알린다. 꺼져 있으면 버퍼 고리를 달지 않는다.
  */
 public final class TanagerTermWidget extends JediTermWidget {
@@ -47,6 +63,11 @@ public final class TanagerTermWidget extends JediTermWidget {
 
     /** @param meter 이 창의 입력 반응 측정(#222). 측정 모드가 아니면 {@link PaneMeter#OFF} */
     public TanagerTermWidget(TerminalSettings settings, PaneMeter meter) {
+        this(settings, meter, Toolkit.getDefaultToolkit()::getSystemClipboard);
+    }
+
+    /** @param clipboard 선택하면 복사(#388)가 넣을 클립보드. 화면 없는 테스트는 시스템 클립보드 대신 다른 것을 준다 */
+    TanagerTermWidget(TerminalSettings settings, PaneMeter meter, Supplier<Clipboard> clipboard) {
         super(settings);
         this.settings = settings;
         // JediTerm 버퍼의 상한은 설정 최댓값이다 — 줄이 늘 때마다 지금 스크롤백으로 자른다
@@ -56,6 +77,7 @@ public final class TanagerTermWidget extends JediTermWidget {
             getTerminalTextBuffer().addModelListener(meter::output);
             ((BundledBoldPanel) getTerminalPanel()).meter = meter;
         }
+        ((BundledBoldPanel) getTerminalPanel()).clipboard = Objects.requireNonNull(clipboard, "clipboard");
     }
 
     @Override
@@ -164,6 +186,41 @@ public final class TanagerTermWidget extends JediTermWidget {
                 .map(size -> TerminalSizes.of(size.getColumns(), size.getRows()));
     }
 
+    /**
+     * 붙여넣기에서 클립보드에 글자가 없고 파일 목록이 있으면 넣을 글자(#384). 창이 셸을 띄울 때 그 셸 형식으로 바꾸는 함수를 단다. EDT 에서 부른다.
+     */
+    public void pasteFilesAs(Function<List<Path>, Optional<String>> format) {
+        ((BundledBoldPanel) getTerminalPanel()).paste.filesAs(format);
+    }
+
+    /**
+     * {@code text} 를 붙여넣기로 셸에 보낸다(#384 — 끌어 놓은 경로). JediTerm 의 붙여넣기 동작이 클립보드 대신 이 글자를 한 번 받아 보낸다 —
+     * 안쪽 프로그램이 켠 bracketed paste · 키 입력과의 순서 · 맨 아래로 스크롤이 붙여넣기와 같다. Enter 는 붙이지 않는다. EDT 에서 부른다.
+     */
+    public void paste(String text) {
+        FilePasteHandler handler = ((BundledBoldPanel) getTerminalPanel()).paste;
+        handler.pasteOnce(Objects.requireNonNull(text, "text"));
+        try {
+            String name = settings.getPasteActionPresentation().getName();
+            KeyEvent none = new KeyEvent(
+                    getTerminalPanel(),
+                    KeyEvent.KEY_PRESSED,
+                    System.currentTimeMillis(),
+                    0,
+                    KeyEvent.VK_UNDEFINED,
+                    KeyEvent.CHAR_UNDEFINED);
+            for (TerminalAction action : getTerminalPanel().getActions()) {
+                if (action.getName().equals(name)) {
+                    action.actionPerformed(none);
+                    return;
+                }
+            }
+        } finally {
+            // 동작을 못 찾았거나 셸이 없어 읽지 않았으면 다음 붙여넣기로 새지 않게
+            handler.clearOnce();
+        }
+    }
+
     /** JediTerm 의 찾기 결과 표시용 스크롤바 대신 테마(FlatLaf)가 그리는 기본 스크롤바. */
     @Override
     protected JScrollBar createScrollBar() {
@@ -176,6 +233,7 @@ public final class TanagerTermWidget extends JediTermWidget {
      * ({@link ImeComposition}, #320). 테스트가 글꼴 선택을 보려고 패키지 전용.
      */
     static final class BundledBoldPanel extends TerminalPanel {
+        private static final System.Logger LOG = System.getLogger(BundledBoldPanel.class.getName());
         private final TerminalSettings settings;
         private Font bold;
         private Font boldItalic;
@@ -191,11 +249,24 @@ public final class TanagerTermWidget extends JediTermWidget {
         // 지금 처리 중인 누름(EDT 전용). JediTerm 은 getCodeForKey 에 글자 · 숫자패드 여부를 넘기지 않는다
         private Optional<KeyEvent> pressed = Optional.empty();
         private KeyProtocolTracker keys;
+        // 선택하면 복사(EDT 전용). 클립보드는 위젯 생성자가 상위 생성자 뒤에 넣는다
+        private Supplier<Clipboard> clipboard;
+        private boolean dragSelecting;
+        // 상위 생성자 안(createCopyPasteHandler)에서 넣는다 — 초기값을 두면 상위 생성자 뒤에 덮인다
+        private FilePasteHandler paste;
 
         BundledBoldPanel(TerminalSettings settings, TerminalTextBuffer buffer, StyleState styleState) {
             super(settings, buffer, styleState);
             this.settings = settings;
             pickBold();
+        }
+
+        // 상위 생성자 안에서 불린다 — 글자가 없을 때 탐색기에서 복사한 파일을 경로로 붙여넣는다(#384)
+        @Override
+        protected TerminalCopyPasteHandler createCopyPasteHandler() {
+            // 클립보드 필드는 상위 생성자 뒤에 들어온다 — 붙여넣을 때 읽는다(선택하면 복사와 같은 클립보드)
+            paste = new FilePasteHandler(() -> clipboard.get());
+            return paste;
         }
 
         /** 바뀐 글꼴 · 줄 높이로 칸 크기를 다시 잰다. 열 · 행이 달라졌으면 JediTerm 이 셸에 resize 를 한 번 보낸다. */
@@ -228,6 +299,60 @@ public final class TanagerTermWidget extends JediTermWidget {
                 super.processKeyEvent(e);
             } finally {
                 pressed = Optional.empty();
+            }
+        }
+
+        // 선택하면 복사(#388). JediTerm 의 리스너가 선택을 끝낸 뒤에 본다 — 끌기는 놓을 때, 단어 · 줄은 그 클릭 뒤 한 번
+        @Override
+        protected void processMouseEvent(MouseEvent e) {
+            super.processMouseEvent(e);
+            switch (e.getID()) {
+                case MouseEvent.MOUSE_PRESSED -> dragSelecting = false;
+                case MouseEvent.MOUSE_RELEASED -> {
+                    if (dragSelecting) {
+                        dragSelecting = false;
+                        copyOnSelect();
+                    }
+                }
+                case MouseEvent.MOUSE_CLICKED -> {
+                    // JediTerm 은 두 번(단어) · 세 번(줄)째 클릭에서만 고른다 — 네 번째부터는 지난 선택이 그대로라 다시 넣지 않는다
+                    int count = e.getClickCount();
+                    if (e.getButton() == MouseEvent.BUTTON1 && (count == 2 || count == 3) && isLocalMouseAction(e)) {
+                        copyOnSelect();
+                    }
+                }
+                default -> {}
+            }
+        }
+
+        // 프로그램이 마우스를 쓰는 중의 그냥 끌기는 프로그램 몫이다 — JediTerm 이 고르는 끌기만 센다
+        @Override
+        protected void processMouseMotionEvent(MouseEvent e) {
+            super.processMouseMotionEvent(e);
+            if (e.getID() == MouseEvent.MOUSE_DRAGGED && isLocalMouseAction(e)) {
+                dragSelecting = true;
+            }
+        }
+
+        // JediTerm 의 복사(Ctrl+Shift+C)와 같은 글자를 시스템 클립보드에 넣는다
+        private void copyOnSelect() {
+            TerminalSelection selection = getSelection();
+            if (!settings.copyOnMouseSelect() || selection == null || selection.getEnd() == null) {
+                return;
+            }
+            TerminalTextBuffer buffer = getTerminalTextBuffer();
+            // JediTerm 의 복사는 private myTermSize.getColumns() 를 쓴다. 버퍼 폭은 같은 크기로 resize 된 값이라 같고(크기를 바꾸는 사이
+            // 에뮬레이터 스레드가 버퍼를 바꾸기 전 잠깐만 다르다), 폭은 선택 끝 칸을 자르는 데만 쓴다
+            var points = selection.pointsForRun(buffer.getWidth());
+            String text = SelectionUtil.getSelectionText(points.getFirst(), points.getSecond(), buffer);
+            if (text.isEmpty()) {
+                return;
+            }
+            try {
+                clipboard.get().setContents(new StringSelection(text), null);
+            } catch (IllegalStateException | HeadlessException e) {
+                // Windows 는 다른 프로그램이 클립보드를 잡고 있으면 거절한다 — 선택은 남으니 키로 다시 복사할 수 있다
+                LOG.log(System.Logger.Level.WARNING, "선택한 글자를 클립보드에 넣지 못했다", e);
             }
         }
 

@@ -27,6 +27,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
+import tanager.domain.history.ConversationKey;
+import tanager.domain.history.ConversationLabel;
 import tanager.domain.history.DirectoryTree;
 import tanager.domain.history.HistoryError;
 import tanager.domain.history.HistoryPolicy;
@@ -57,7 +59,7 @@ class SidebarPanelTest {
     private final AtomicReference<Boolean> lastShowHidden = new AtomicReference<>(false);
     private final RecordingManage manage = new RecordingManage();
     private final FakeInteractions interactions = new FakeInteractions();
-    private final QueryHistoryTreeUseCase query = (text, showHidden, shownConversations) -> {
+    private final QueryHistoryTreeUseCase query = (text, showHidden, shownConversations, showArchived) -> {
         queries.incrementAndGet();
         lastShowHidden.set(showHidden);
         return searchable.get() == null
@@ -470,6 +472,20 @@ class SidebarPanelTest {
         public CompletionStage<Result<VisitedDirectory, HistoryError>> forget(WorkspacePath path) {
             return record("forget " + path.path());
         }
+
+        @Override
+        public CompletionStage<Result<ConversationLabel, HistoryError>> renameConversation(
+                ConversationKey key, Optional<String> name) {
+            calls.add("rename " + key.id().value() + " " + name.orElse("(없음)"));
+            return new CompletableFuture<>();
+        }
+
+        @Override
+        public CompletionStage<Result<ConversationLabel, HistoryError>> archiveConversation(
+                ConversationKey key, boolean archived) {
+            calls.add("archive " + key.id().value() + " " + archived);
+            return new CompletableFuture<>();
+        }
     }
 
     private static final class FakeInteractions implements SidebarInteractions {
@@ -492,6 +508,11 @@ class SidebarPanelTest {
         @Override
         public Optional<Optional<String>> editAlias(Optional<String> current) {
             return aliasAnswer;
+        }
+
+        @Override
+        public Optional<Optional<String>> editConversationName(Optional<String> current) {
+            return Optional.empty();
         }
     }
 

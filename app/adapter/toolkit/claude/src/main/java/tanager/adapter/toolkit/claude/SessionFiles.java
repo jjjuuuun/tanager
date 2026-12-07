@@ -6,6 +6,7 @@ import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -20,7 +21,7 @@ import tools.jackson.core.JsonParser;
  *
  * <p>이름이 {@code <숫자>.json} 인 파일만 연다 — 같은 폴더의 {@code .key} 등은 열지 않는다. {@code sessionId} · {@code pid} · {@code
  * procStart} 세 값만 문자열로 만들고 나머지는 건너뛴다. {@code procStart} 가 없는 기록은 프로세스를 확인할 수 없어 버린다. 공개된 형식이 아니라서 읽지 못하면
- * 조용히 없는 것으로 본다 — 초록 점이 없을 뿐이다.
+ * 조용히 없는 것으로 본다 — 초록 점이 없을 뿐이다. {@code startedAt}(밀리초 벽시계)은 있으면 함께 읽는다 — 이 프로세스 전에 남은 일을 가른다(#378).
  */
 final class SessionFiles {
     private static final String FILE_NAME = "[0-9]{1,10}\\.json";
@@ -62,6 +63,7 @@ final class SessionFiles {
         Optional<ConversationId> id = Optional.empty();
         Optional<Long> pid = Optional.empty();
         Optional<String> started = Optional.empty();
+        Optional<Instant> since = Optional.empty();
         for (String key = p.nextName(); key != null; key = p.nextName()) {
             p.nextToken();
             switch (key) {
@@ -71,12 +73,16 @@ final class SessionFiles {
                             .filter(text -> text.matches("[1-9][0-9]{0,9}"))
                             .map(Long::parseLong);
                 case "procStart" -> started = StreamingJson.scalar(p).filter(text -> !text.isBlank());
+                case "startedAt" ->
+                    since = StreamingJson.number(p)
+                            .filter(text -> text.matches("[1-9][0-9]{0,15}"))
+                            .map(text -> Instant.ofEpochMilli(Long.parseLong(text)));
                 default -> p.skipChildren();
             }
         }
         if (id.isEmpty() || pid.isEmpty() || started.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(new ConversationProcess(id.get(), pid.get(), started.get()));
+        return Optional.of(new ConversationProcess(id.get(), pid.get(), started.get(), since));
     }
 }

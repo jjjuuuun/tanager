@@ -46,6 +46,8 @@ record ClaudeLocations(
         Map<String, PathIgnored.Reason> ignored) {
 
     private static final String DEFAULT_PROJECT_DIR_NAME = ".claude";
+    /** 대화별 컨텍스트 파일을 두는 폴더 이름 — 사용률 파일 옆(#376). */
+    static final String CONTEXT_DIR_NAME = "tanager-context";
 
     ClaudeLocations {
         Objects.requireNonNull(managedDir, "managedDir");
@@ -57,6 +59,14 @@ record ClaudeLocations(
         Objects.requireNonNull(usageFile, "usageFile");
         Objects.requireNonNull(tempDir, "tempDir");
         ignored = Map.copyOf(ignored);
+    }
+
+    /**
+     * 대화마다의 컨텍스트 사용률 파일({@code <세션 ID>.json})을 상태줄 스크립트가 남기는 폴더(#376) — 사용률 파일 옆의 {@value #CONTEXT_DIR_NAME}.
+     * 사용률 파일을 옮기면 같이 옮겨 간다. 아직 없어도 된다 — 스크립트가 만든다.
+     */
+    Optional<Location> contextDir() {
+        return usageFile.flatMap(file -> file.sibling(CONTEXT_DIR_NAME));
     }
 
     /**

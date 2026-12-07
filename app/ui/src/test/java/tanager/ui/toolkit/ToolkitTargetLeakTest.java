@@ -41,6 +41,7 @@ import tanager.domain.toolkit.ToolkitKind;
 import tanager.domain.toolkit.ToolkitScope;
 import tanager.domain.toolkit.ToolkitView;
 import tanager.ui.i18n.Msg;
+import tanager.ui.motion.Loading;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitController.ToolkitScreen;
@@ -120,9 +121,10 @@ class ToolkitTargetLeakTest {
         }
         assertThat(late).as("마지막 대상은 늦게 오지 않는다").isEmpty();
 
-        // then — 남은 일. 마지막 대상에서 누른 경로 복사 ✓ 가 돌아올 때까지 지난다
+        // then — 남은 일. 마지막 대상에서 누른 경로 복사 ✓ 가 돌아오고, 조회마다 건 '아직 읽는 중' 일회용 타이머(#387)가 지날 때까지
         onEdt(() -> {
             delay.advance(ToolkitPanel.COPIED_FOR);
+            delay.advance(Loading.SLOW_AFTER);
             return null;
         });
         assertThat(query.pendingCount()).as("진행 중 조회").isZero();

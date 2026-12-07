@@ -3,7 +3,6 @@ package tanager.ui.toolkit;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
@@ -16,6 +15,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.toolkit.ToolkitItem;
 import tanager.domain.toolkit.ToolkitView;
 import tanager.ui.i18n.Msg;
+import tanager.ui.notice.Notice;
 
 /**
  * 도구함 동작 버튼의 실제 일(FR-TK-06, #218). 터미널에 입력은 {@link ToolkitTyping} 판정대로 포커스 창에 글자만 보낸다(Enter 없음). 파일 열기는
@@ -54,12 +54,12 @@ public final class ToolkitCommands implements ToolkitActions {
     private final Consumer<String> clipboard;
     private final Executor background;
     private final Executor ui;
-    private final Consumer<List<String>> notify;
+    private final Consumer<Notice> notify;
 
     /**
      * @param view 지금 도구함이 보이는 것(조회한 경로 · 읽은 항목)
      * @param clipboard 글자를 클립보드에 넣는다(EDT)
-     * @param notify 상태줄 알림(EDT)
+     * @param notify 알림 아이콘에 더한다(EDT). 아는 경로는 통째로 넘긴다(#391)
      */
     public ToolkitCommands(
             QueryToolkitUseCase query,
@@ -69,7 +69,7 @@ public final class ToolkitCommands implements ToolkitActions {
             Consumer<String> clipboard,
             Executor background,
             Executor ui,
-            Consumer<List<String>> notify) {
+            Consumer<Notice> notify) {
         this.query = Objects.requireNonNull(query, "query");
         this.view = Objects.requireNonNull(view, "view");
         this.terminal = Objects.requireNonNull(terminal, "terminal");
@@ -99,7 +99,7 @@ public final class ToolkitCommands implements ToolkitActions {
                 terminal.focus();
             }
             case ToolkitTyping.Decision.Warn(ShellEnvironment itemEnv, ShellEnvironment paneEnv) ->
-                notify.accept(List.of(Msg.TOOLKIT_TYPE_OTHER_ENV.text(
+                notify.accept(Notice.warning(Msg.TOOLKIT_TYPE_OTHER_ENV.text(
                         item.name(), ToolkitWarnings.environment(itemEnv), ToolkitWarnings.environment(paneEnv))));
             case ToolkitTyping.Decision.Disabled _ -> {}
         }
@@ -114,12 +114,12 @@ public final class ToolkitCommands implements ToolkitActions {
             return;
         }
         if (!document(source)) {
-            notify.accept(List.of(Msg.TOOLKIT_OPEN_REFUSED.text(source)));
+            notify.accept(Notice.warning(Msg.TOOLKIT_OPEN_REFUSED.text(source)).at(source));
             return;
         }
         Optional<Path> host = query.hostFile(item.source());
         if (host.isEmpty()) {
-            notify.accept(List.of(Msg.TOOLKIT_OPEN_FAILED.text(source)));
+            notify.accept(Notice.warning(Msg.TOOLKIT_OPEN_FAILED.text(source)).at(source));
             return;
         }
         Path file = host.get();
@@ -128,7 +128,8 @@ public final class ToolkitCommands implements ToolkitActions {
                 opener.open(file);
             } catch (IOException | RuntimeException e) {
                 LOG.log(System.Logger.Level.WARNING, "도구함 원본을 OS 편집기로 열지 못했다: " + file, e);
-                ui.execute(() -> notify.accept(List.of(Msg.TOOLKIT_OPEN_FAILED.text(file))));
+                ui.execute(() -> notify.accept(
+                        Notice.warning(Msg.TOOLKIT_OPEN_FAILED.text(file)).at(file.toString())));
             }
         });
     }

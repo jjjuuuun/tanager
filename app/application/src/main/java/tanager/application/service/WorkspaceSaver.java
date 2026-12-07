@@ -16,7 +16,7 @@ import tanager.application.state.Transition;
 import tanager.domain.workspace.WorkspaceSnapshot;
 
 /**
- * 작업 공간(탭 · 분할 · 창별 프로파일 · 마지막 cwd · 포커스)과 창 상태를 <b>첫 미저장 변경 후 1초</b>에 저장한다(FR-RES-01 · 03, #179 ·
+ * 작업 공간(탭 · 분할 · 창별 프로파일 · 마지막 cwd · 포커스 · 창에서 도는 대화 #386)과 창 상태를 <b>첫 미저장 변경 후 1초</b>에 저장한다(FR-RES-01 · 03, #179 ·
  * #180). 일정 조율은 {@link ThrottledSaver} 로 이력과 같다. 저장하는 값은 {@link WorkspaceSnapshot#capture} — 실제로 뜬 프로파일과 셸이
  * 알린 cwd 를 명세에 덮은 것이다. 레이아웃 · 세션 · cwd · 창 상태가 바뀌면 다시 계산해 파일에 있는 값과 다를 때만 예약한다.
  *
@@ -67,6 +67,7 @@ public final class WorkspaceSaver {
                 || event instanceof AppEvent.SessionsChanged
                 || event instanceof AppEvent.SessionCwdChanged
                 || event instanceof AppEvent.WindowChanged
+                || event instanceof AppEvent.PaneConversationsChanged
                 || event instanceof AppEvent.HistoryChanged;
         AppState current = state.snapshot();
         // 읽기 전용이면 예약도 하지 않는다 — 쓰지 않을 것을 1초마다 깨우지 않게
@@ -76,7 +77,11 @@ public final class WorkspaceSaver {
     }
 
     private static WorkspaceSnapshot capture(AppState current) {
-        return WorkspaceSnapshot.capture(current.workspace(), current.sessions(), current.window());
+        return WorkspaceSnapshot.capture(
+                current.workspace(),
+                current.sessions(),
+                current.window(),
+                current.paneConversations().byPane());
     }
 
     private void announce(HistoryStoreError error) {

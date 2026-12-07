@@ -23,6 +23,8 @@ import org.junit.jupiter.api.Test;
 import tanager.application.port.in.UsageReport;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.Subscription;
+import tanager.application.port.out.UsageLink;
+import tanager.application.port.out.UsageLinkState;
 import tanager.application.port.out.UsageSetup;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.toolkit.ProviderId;
@@ -32,6 +34,7 @@ import tanager.ui.chrome.ChromeButton;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.i18n.Messages;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.theme.ColorToken;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitIcon;
@@ -41,6 +44,7 @@ class UsageCardTest {
     private static final Instant NOW = Instant.parse("2026-12-02T03:00:00Z");
     private final FakeUsage usage = new FakeUsage();
     private final List<Runnable> edt = new ArrayList<>();
+    private final List<Notice> notices = new ArrayList<>();
     private LookAndFeel previous;
 
     @BeforeEach
@@ -87,7 +91,8 @@ class UsageCardTest {
                 () -> NOW,
                 new UsageText(Messages.of(Locale.KOREAN), ZoneId.of("UTC")),
                 edt::add,
-                text -> {});
+                text -> {},
+                notices::addAll);
     }
 
     private static ChromeButton button() {
@@ -223,5 +228,33 @@ class UsageCardTest {
 
         // then
         assertThat(edt).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("자동 연결 결과는 상태줄 알림으로 한 번만 보인다 — 방금 연결 · 깨진 설정 · 쓰기 실패(#390)")
+    void announcesLinks() {
+        // given
+        view(button()).start();
+        ShellEnvironment ubuntu = new ShellEnvironment.Wsl("Ubuntu");
+
+        // when
+        usage.listener.accept(new UsageReport(
+                Optional.empty(),
+                List.of(
+                        new UsageLink(new ShellEnvironment.Windows(), UsageLinkState.CONNECTED, true),
+                        UsageLink.of(ubuntu, UsageLinkState.BROKEN_SETTINGS),
+                        UsageLink.of(ubuntu, UsageLinkState.FAILED))));
+        usage.listener.accept(report(0.2));
+
+        // then
+        assertThat(notices)
+                .containsExactly(
+                        // 연결 성공은 정보(ⓘ), 문제는 주의 — 설정이 바뀌면 다시 시도하는 자동 반복이라 같은 문장은 다시 깜빡이지 않는다(#391)
+                        Notice.info("Claude Code 사용률을 자동으로 연결했다 — Windows"),
+                        Notice.warning(
+                                        "WSL · Ubuntu 의 Claude Code settings.json 을 읽을 수 없어(올바른 JSON · UTF-8 이 아님) 사용률을 연결하지 않았다")
+                                .quiet(),
+                        Notice.warning("WSL · Ubuntu 의 Claude Code 사용률을 연결하지 못했다(파일을 쓰지 못함) — 사용률 아이콘의 연결 방법을 본다")
+                                .quiet());
     }
 }

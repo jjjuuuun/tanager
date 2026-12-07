@@ -50,7 +50,7 @@ jobs:
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew spotlessCheck
 
   test-core:
@@ -63,10 +63,10 @@ jobs:
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - run: ./gradlew :domain:check :application:check :architecture:test jacocoCoverageVerification
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: core-test-reports
           path: "**/build/reports/"
@@ -81,12 +81,12 @@ jobs:
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       # WSL 은 GitHub 호스티드 러너에서 쓸 수 없으므로 @Tag("wsl") 테스트는 제외한다
       - run: ./gradlew check -PexcludeTags=wsl
         shell: pwsh
       - if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: windows-test-reports
           path: "**/build/reports/"
@@ -100,7 +100,7 @@ jobs:
   #     - uses: actions/checkout@v5
   #     - uses: actions/setup-java@v5
   #       with: { distribution: temurin, java-version: "25" }
-  #     - uses: gradle/actions/setup-gradle@v4
+  #     - uses: gradle/actions/setup-gradle@v5
   #     - run: ./gradlew check
 
   # 빌드 · 패키징 변경을 병합 전에 잡으려고 PR 에서도 돈다(약 몇 분 더 걸리는 비용은 감수, #22)
@@ -114,7 +114,7 @@ jobs:
         with:
           distribution: ${{ env.JAVA_DISTRIBUTION }}
           java-version: ${{ env.JAVA_VERSION }}
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - uses: ./.github/actions/setup-wix
       # app-image → 고지(LICENSE · THIRD-PARTY-NOTICES · D2Coding OFL)와 글꼴 검사(ADR-0010) → MSI
       # 버전을 release 처럼 넘겨야 정보 창이 읽는 매니페스트 버전도 검사된다(#319)
@@ -148,12 +148,12 @@ jobs:
           if grep -Evq '^[0-9a-f]{64}  [^/\\]+$' SHA256SUMS.txt; then echo "::error::SHA256SUMS.txt 에 형식이 아닌 줄이 있다"; exit 1; fi
           if [[ "$(wc -l < SHA256SUMS.txt)" -ne 2 ]]; then echo "::error::SHA256SUMS.txt 가 2줄(zip · MSI)이 아니다"; exit 1; fi
           sha256sum --strict -c SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: tanager-windows-app-image
           path: app/bootstrap/build/jpackage/
           retention-days: 7
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: tanager-windows-msi
           path: app/bootstrap/build/jpackage-installer/*.msi

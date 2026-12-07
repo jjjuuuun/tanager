@@ -21,11 +21,13 @@ import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.AppEvents;
 import tanager.application.port.in.ApplyThemeUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.CheckToolVersionsUseCase;
 import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
 import tanager.application.port.in.ManageHistoryUseCase;
 import tanager.application.port.in.OpenPaneUseCase;
+import tanager.application.port.in.PasteFilesUseCase;
 import tanager.application.port.in.QueryArtifactsUseCase;
 import tanager.application.port.in.QueryHistoryTreeUseCase;
 import tanager.application.port.in.QueryToolDataUseCase;
@@ -36,17 +38,20 @@ import tanager.application.port.in.SettingsRegistry;
 import tanager.application.port.in.SettingsUseCase;
 import tanager.application.port.in.ShellExecutablesUseCase;
 import tanager.application.port.in.StartSessionUseCase;
+import tanager.application.port.in.WatchContextUseCase;
 import tanager.application.port.in.WatchResourcesUseCase;
 import tanager.application.port.in.WatchUsageUseCase;
 import tanager.application.port.out.AppConfig;
 import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.UiLanguage;
+import tanager.domain.history.ConversationRef;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
 import tanager.domain.workspace.Workspace;
-import tanager.ui.files.ConversationTitles;
+import tanager.ui.files.TitleTracker;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.font.TerminalFonts;
 import tanager.ui.i18n.Msg;
@@ -97,9 +102,12 @@ public final class SwingUi {
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
+     * @param toolVersions 도구함 위 AI 도구 최소 버전 안내(#392)
      * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
+     * @param contexts 창 머리줄의 Claude Code 컨텍스트 사용률(#376). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
      * @param toolData Claude 데이터 화면의 조회(FR-TK-13, #330). 화면이 보이는 동안에만 묻는다
+     * @param filePaste 탐색기에서 복사하거나 끌어 놓은 파일을 창의 셸 형식 경로로(FR-SES-05, #384)
      * @param appearance 지금 쓸 테마 · 움직임(설정 + OS, #184). 시작 테마로 깔고, 바뀌면 화면 · 모든 터미널에 바로 쓴다(#185). 창이 활성화될 때
      *     OS 값을 다시 읽게 한다. 움직임을 끄면 전환 효과 없이 바로 바뀐다(FR-UI-04)
      * @param startLanguage 이번 실행이 시작할 때 고른 화면 언어(#302). 설정 창이 다른 언어가 설정되면 "다시 시작하면 적용됩니다" 를 보인다
@@ -127,9 +135,12 @@ public final class SwingUi {
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
+            CheckToolVersionsUseCase toolVersions,
             WatchUsageUseCase usage,
+            WatchContextUseCase contexts,
             QueryArtifactsUseCase artifacts,
             QueryToolDataUseCase toolData,
+            PasteFilesUseCase filePaste,
             ApplyThemeUseCase appearance,
             UiLanguage startLanguage,
             Workspace initial,
@@ -147,7 +158,12 @@ public final class SwingUi {
         AtomicReference<MainWindow> shown = new AtomicReference<>();
         // 창이 생기기 전에 온 설정은 들고 있다가 창을 만들 때 넣는다(#183)
         AtomicReference<AppConfig> latestSettings = new AtomicReference<>();
-        AtomicReference<ConversationTitles> latestTitles = new AtomicReference<>(ConversationTitles.NONE);
+        // 산출물 · 데이터 화면의 대화 이름 — 대화 목록과 Tanager 표시 정보(#377)를 합친다(#408). 콜백과 창 만들기 모두 EDT 다
+        TitleTracker titles = new TitleTracker();
+        // 창별 대화(#386)는 복원 때 창보다 먼저 올 수 있다 — 기다림 표시(#375)가 대화 줄을 찾을 때 쓴다
+        AtomicReference<Map<PaneId, ConversationRef>> latestPaneConversations = new AtomicReference<>(Map.of());
+        // 창이 생기기 전에 온 실행 중인 일(#378) — 창을 만들면 넘긴다
+        AtomicReference<Map<ConversationRef, List<RunningTask>>> latestTasks = new AtomicReference<>(Map.of());
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -169,13 +185,26 @@ public final class SwingUi {
             if (event instanceof AppEvent.SessionCwdChanged(PaneId pane, WorkspacePath cwd)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.cwdChanged(pane, cwd));
             }
-            // 산출물 화면의 대화 이름(#330). 창이 생기기 전에 온 것은 만들 때 넣는다
-            if (event instanceof AppEvent.ConversationsChanged(var listed)) {
-                latestTitles.set(ConversationTitles.of(listed));
-                Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(latestTitles.get()));
-            }
-            if (event instanceof AppEvent.SessionsChanged) {
+            // 산출물 화면의 대화 이름(#330) — 사이드바에서 바꾼 이름 · 보관도(#408). 창이 생기기 전에 온 것은 만들 때 넣는다
+            titles.accept(event)
+                    .ifPresent(
+                            next -> Optional.ofNullable(shown.get()).ifPresent(window -> window.titlesChanged(next)));
+            if (event instanceof AppEvent.SessionsChanged(var live)) {
                 Optional.ofNullable(shown.get()).ifPresent(MainWindow::sessionsChanged);
+                // 셸이 끝나거나 창이 닫혀 풀린 기다림(#375)
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(live.awaitingInput()));
+            }
+            if (event instanceof AppEvent.AwaitingInputChanged(var awaiting)) {
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(awaiting));
+            }
+            // 실행 중인 대화가 돌리는 일(#378)
+            if (event instanceof AppEvent.RunningTasksChanged(var tasks)) {
+                latestTasks.set(tasks);
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.runningTasksChanged(tasks));
+            }
+            if (event instanceof AppEvent.PaneConversationsChanged(var byPane)) {
+                latestPaneConversations.set(byPane);
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.paneConversationsChanged(byPane));
             }
             // 사이드바는 이력 · 환경 순서 · 대화(실행 중인 것 포함, #322)가 바뀌면 다시 투영한다(#84 · #215). 몰리면 한 번만 그린다
             if (event instanceof AppEvent.HistoryChanged
@@ -229,9 +258,12 @@ public final class SwingUi {
                     conversations,
                     resume,
                     toolkit,
+                    toolVersions,
                     usage,
+                    contexts,
                     artifacts,
                     toolData,
+                    filePaste,
                     onShutdown,
                     terminal,
                     motion,
@@ -243,7 +275,9 @@ public final class SwingUi {
                     osInfo);
             shown.set(window);
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
-            window.titlesChanged(latestTitles.get());
+            window.titlesChanged(titles.current());
+            window.paneConversationsChanged(latestPaneConversations.get());
+            window.runningTasksChanged(latestTasks.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,
@@ -263,7 +297,7 @@ public final class SwingUi {
             settingsFrame.loadSchemes();
             window.show(warnings);
             measurement.start();
-            inbox.attach(window::notify);
+            inbox.attach(window::notifyRecurring);
             // 창을 띄운 뒤 구독한다 — 앱과 수명이 같아 해제하지 않는다. 구독 전에 바뀐 값은 current() 로 한 번 맞춘다
             LiveTheme theme = new LiveTheme(
                     startTheme,

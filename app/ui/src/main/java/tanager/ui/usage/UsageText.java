@@ -10,12 +10,14 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.in.UsageReport;
+import tanager.application.port.out.UsageLink;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.toolkit.ToolUsage;
 import tanager.domain.toolkit.UsageLimit;
 import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
+import tanager.ui.notice.Notice;
 
 /** 사용률 보고 → 막대 줄과 기준 시각(순수, FR-TK-11, #326). */
 final class UsageText {
@@ -75,6 +77,44 @@ final class UsageText {
     private String reset(Instant at) {
         ZonedDateTime local = at.atZone(zone);
         return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
+    }
+
+    /**
+     * 자동 연결 결과 중 알림 아이콘에 알릴 것(#390 · #391) — 방금 연결함(정보) · 깨진 설정 · 쓰기 실패(주의). 설정이 바뀌면 다시 시도하는 자동 반복이라
+     * 문제는 같은 문장이면 다시 깜빡이지 않는다. 나머지는 연결 방법 창이 보인다.
+     */
+    List<Notice> notices(UsageReport report) {
+        List<Notice> notices = new ArrayList<>();
+        for (UsageLink link : report.linked()) {
+            String where = environment(link.env());
+            if (link.changed()) {
+                notices.add(Notice.info(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where)));
+                continue;
+            }
+            // 식으로 써서 상태가 늘면 컴파일러가 여기를 묻게 한다
+            Optional<Msg> notice = switch (link.state()) {
+                case BROKEN_SETTINGS -> Optional.of(Msg.USAGE_LINK_BROKEN_NOTICE);
+                case FAILED -> Optional.of(Msg.USAGE_LINK_FAILED_NOTICE);
+                case CONNECTED,
+                        NOT_CONNECTED,
+                        OFF,
+                        NO_USER_DIR,
+                        INLINE_COMMAND,
+                        UNKNOWN_SCRIPT,
+                        SCRIPT_MISSING,
+                        LINKED_FILE,
+                        EXECUTABLE_SCRIPT,
+                        SCRIPT_OUTSIDE,
+                        SCRIPT_ENCODING,
+                        UNQUOTABLE_PATH,
+                        REPLACE_UNSUPPORTED,
+                        BUSY,
+                        MANUAL -> Optional.empty(); // 연결 방법 창이 보인다
+            };
+            notice.ifPresent(
+                    msg -> notices.add(Notice.warning(messages.text(msg, where)).quiet()));
+        }
+        return notices;
     }
 
     /** "3분 전 기준". 미래 시각(시계 차이)은 방금으로 본다. */

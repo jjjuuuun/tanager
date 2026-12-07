@@ -6,6 +6,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.event.InputEvent;
 import java.awt.event.MouseEvent;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -42,10 +43,12 @@ import tanager.domain.session.TerminalSession;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.font.TerminalFontSet;
 import tanager.ui.keys.LayoutAction;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.TanagerTermWidget;
 import tanager.ui.terminal.TerminalSettings;
@@ -87,6 +90,33 @@ class PaneControllerTest {
             return null;
         });
         drain();
+    }
+
+    @Test
+    @DisplayName("창이 컨텍스트 사용률을 받으면 머리줄에 보이고(위험 단계 색), 값이 없어지면 사라진다(#376)")
+    void headerShowsContextUsage() {
+        // when
+        onEdt(() -> {
+            controller.contextUsage(Optional.of(ContextUsage.ofPercent(91)));
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller.contextBadge().isVisible())).isTrue();
+        assertThat(onEdt(() -> controller.contextBadge().getText())).contains("91%");
+        assertThat(onEdt(() -> controller.contextBadge().getParent())).isNotNull();
+        // 툴팁이 있는 라벨이라 마우스 사건을 직접 받는다 — 끌기 손잡이에도 든다
+        assertThat(onEdt(controller::dragHandles)).contains(onEdt(controller::contextBadge));
+        assertThat(onEdt(() -> controller.contextBadge().getForeground())).isEqualTo(ThemeColors.get(ColorToken.BAD));
+
+        // when
+        onEdt(() -> {
+            controller.contextUsage(Optional.empty());
+            return null;
+        });
+
+        // then
+        assertThat(onEdt(() -> controller.contextBadge().isVisible())).isFalse();
     }
 
     @Test
@@ -143,6 +173,50 @@ class PaneControllerTest {
         assertThat(sent).isFalse();
         assertThat(sessions.streams.getFirst().written()).isEmpty();
         assertThat(onEdt(controller::runningEnvironment)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("끌어 놓은 파일은 이 창의 셸 형식 경로로 바꿔 셸에 넣는다 — Enter 없이(#384)")
+    void pasteFilesTypesPathsForThisShell() {
+        // given
+        startAndConnect();
+        host.filesText = "\"C:\\my docs\\b.txt\"";
+        List<Path> files = List.of(Path.of("C:\\my docs\\b.txt"));
+
+        // when
+        onEdt(() -> {
+            controller.pasteFiles(files);
+            return null;
+        });
+        drain();
+
+        // then: 붙여넣기와 같은 길(JediTerm 의 입력 실행기)로 간다 — 키 입력과 순서가 같다
+        assertThat(host.filesAsked).containsExactly(new FilesAsked(files, PaneFixtures.CMD));
+        org.awaitility.Awaitility.await()
+                .atMost(Duration.ofSeconds(2))
+                .until(() -> !sessions.streams.getFirst().written().isEmpty());
+        assertThat(sessions.streams.getFirst().written())
+                .extracting(bytes -> new String(bytes, java.nio.charset.StandardCharsets.UTF_8))
+                .containsExactly("\"C:\\my docs\\b.txt\"");
+    }
+
+    @Test
+    @DisplayName("셸이 끝난 창에는 끌어 놓은 파일을 넣지 않는다(#384)")
+    void pasteFilesIgnoredAfterExit() {
+        // given
+        startAndConnect();
+        sessions.streams.getFirst().exit(0);
+        drain();
+
+        // when
+        onEdt(() -> {
+            controller.pasteFiles(List.of(Path.of("C:\\a.txt")));
+            return null;
+        });
+        drain();
+
+        // then
+        assertThat(sessions.streams.getFirst().written()).isEmpty();
     }
 
     @Test
@@ -1129,6 +1203,8 @@ class PaneControllerTest {
         }
     }
 
+    private record FilesAsked(List<Path> files, ShellProfile shell) {}
+
     private static final class RecordingHost implements PaneController.Host {
         volatile boolean focused = true;
         final List<Component> menuInvokers = new CopyOnWriteArrayList<>();
@@ -1159,13 +1235,23 @@ class PaneControllerTest {
         }
 
         final List<String> notices = new CopyOnWriteArrayList<>();
+        final List<FilesAsked> filesAsked = new CopyOnWriteArrayList<>();
+        volatile String filesText = "";
+
+        @Override
+        public Optional<String> filesText(List<Path> files, ShellProfile shell) {
+            filesAsked.add(new FilesAsked(files, shell));
+            return Optional.of(filesText);
+        }
 
         @Override
         public void viewChanged(TabTitle.Auto tabTitle, String status) {}
 
         @Override
-        public void notify(List<String> messages) {
-            notices.addAll(messages);
+        public void notify(List<Notice> messages) {
+            for (Notice message : messages) {
+                notices.add(message.text());
+            }
         }
 
         @Override

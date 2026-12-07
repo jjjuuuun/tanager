@@ -301,9 +301,10 @@ class ClaudeProjectsImporterTest {
         ConversationScan scan = ok(new ClaudeProjectsImporter(opener).scan(WSL, home.home()));
 
         // then
+        // 디스크 크기(0)보다 많이 읽었으므로 앞부분이 전부를 읽은 것으로 보고 끝부분은 열지 않는다(#377)
         assertThat(opened).hasSize(1);
         assertThat(opened.getFirst().read).isPositive().isLessThanOrEqualTo(1024 * 1024);
-        assertThat(opened.getFirst().closed).isTrue();
+        assertThat(opened).allSatisfy(stream -> assertThat(stream.closed).isTrue());
         assertThat(only(scan).title()).isEmpty();
     }
 

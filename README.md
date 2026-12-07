@@ -5,13 +5,13 @@
 **English** | [한국어](README.ko.md)
 
 [![CI](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/jjjuuuun/tanager/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/badge/release-v1.2.2-blue)](https://github.com/jjjuuuun/tanager/releases)
+[![Release](https://img.shields.io/badge/release-v1.3.0-blue)](https://github.com/jjjuuuun/tanager/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1**, **cmd** and **Git Bash** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
 
 > [!NOTE]
-> **Latest release: v1.2.2**: Korean input no longer comes back in full-width mode after a screen capture, and the usage card opens with a click and shows reset times as a weekday and time. New in 1.2.0: Git Bash joins the shells, and you can choose the program file of each shell. Claude Code receives its keys the way other terminals send them, and **some default keys moved to <kbd>Ctrl</kbd>+<kbd>Alt</kbd> combinations** (see [Key bindings](#key-bindings)). Conversations sit directly under their folder, with a green dot while one is running in a Tanager pane. The rail gains the **Artifacts** and **Claude data** views and a Claude Code usage icon. See the [roadmap](#roadmap).
+> **Latest release: v1.3.0**: see Claude Code at work. Panes mark when Claude Code waits for you and show how full its context is, conversations that were running reopen after a restart, and running subagents appear under their conversation. Rename and archive conversations, see the lines each conversation changed, and find auto memory, account skills and plugins in the toolkit. Copy on select, paste files from File Explorer as paths, and notifications on the rail. **Needs Claude Code 2.1.275 or later** ([Claude Code version](#claude-code-version)), saves `state.json` in a format older versions open read-only, and connects Claude Code usage by adding lines to your status line script (you can turn this off). See the [roadmap](#roadmap).
 
 ## Why Tanager?
 
@@ -38,6 +38,10 @@ If you run Claude Code (or any long-lived shell work) inside WSL, a reboot wipes
 | Extended keys for programs that ask for them, such as <kbd>Shift</kbd>+<kbd>Enter</kbd> in Claude Code; default keys that stay out of the way of shells | v1.2.0 |
 | Conversations directly under their folder with a green dot for running ones, **Local** / **Global** groups in the toolkit, drop a pane on the empty part of the tab row for a new tab | v1.2.0 |
 | Claude Code 5-hour and weekly usage icon, **Artifacts** view (what Claude made in a folder) and **Claude data** view (how much space it takes) | v1.2.0 |
+| Pane header shows when Claude Code waits for you and its context use; conversations that were running reopen after a restart; running subagents and background commands under their conversation | v1.3.0 |
+| Rename and archive conversations; lines changed per conversation and a side-by-side view of the changes in **Artifacts** | v1.3.0 |
+| Toolkit shows auto memory, skills from your claude.ai account and plugins, and warns about an old Claude Code; usage connects by itself | v1.3.0 |
+| Copy on select, paste or drop files from File Explorer as paths, notifications on the rail, loading indicators | v1.3.0 |
 | macOS | v2.0.0 (planned) |
 
 PowerShell 7 (`pwsh`), custom shell profiles and standalone MSYS2 or Cygwin are intentionally out of scope.
@@ -60,17 +64,18 @@ Each release also includes `SHA256SUMS.txt`, the SHA-256 checksums of its files 
 ### The window
 
 - **Title bar**: the logo, the menu bar (**File**, **Edit**, **View**, **Terminal**, **Settings**, **Help**) and a search box in the middle.
-- **Rail** on the left: **Folders**, **Toolkit**, **Artifacts** and **Claude data** choose what the sidebar shows. Clicking the view that is already shown collapses the sidebar. At the bottom are the Claude Code usage icon and the theme button (a sun or a moon), which chooses **Dark**, **Light** or **System**.
+- **Rail** on the left: **Folders**, **Toolkit**, **Artifacts** and **Claude data** choose what the sidebar shows. Clicking the view that is already shown collapses the sidebar. At the bottom are the notification icon, the Claude Code usage icon and the theme button (a sun or a moon), which chooses **Dark**, **Light** or **System**.
 - **Sidebar**: drag its right edge to change its width (double-click the edge for the default width), or use **View › Wider sidebar / Narrower sidebar**. **«** in its header collapses it.
 - **Tab row** above the terminals: **+** opens a tab with the default shell and **▾** lets you choose the shell. Drop a pane's header on **+**, or anywhere to the right of it, to move the pane to a new tab.
-- **Panes**: each header shows the environment and the current directory. The focused pane and the pane under the mouse also show ▥ ▤ (split), □ (zoom), **⋯** (the pane menu) and × (close).
+- **Panes**: each header shows the environment and the current directory and, while Claude Code runs in the pane, its context use (`ctx 45%`) and **Waiting for you** when it waits for your input. The focused pane and the pane under the mouse also show ▥ ▤ (split), □ (zoom), **⋯** (the pane menu) and × (close).
+- **Notifications** (icon at the bottom of the rail): Tanager's messages, such as a setting that could not be used, are collected here instead of the status bar. The icon blinks in the warning colour with an unread count when something new arrives; click it, or use **View › Show notifications**, for the recent ones with their time and **Copy path**.
 - **Status bar**: the current directory and, on one line, a `[Windows]` group and, while a WSL pane is open, a `[WSL <distro>]` group, for example `[Windows] CPU ▁▃ 4%   Memory ▂▃ 10.3/15.7 GB (66%)   Disk C: 120/456 GB (26%)  │  [WSL Ubuntu-24.04] CPU ▁ 2%   Memory ▁▂ 1.6/10.7 GB (15%)   Disk 121/1007 GB (12%)`. Each item reads name → graph → value.
 - **Empty screen**: closing the last pane keeps Tanager open and shows a button for each shell it found, with the default marked. Quit with the window's close button, <kbd>Alt</kbd>+<kbd>F4</kbd> or **File › Exit**.
 
 ### Working with Tanager
 
 1. Launch `Tanager.exe`. The first time, Tanager lists the shells it found on this PC — your WSL distros, Windows PowerShell 5.1, cmd and, if Git for Windows is installed, Git Bash. Pick one with the arrow keys and <kbd>Enter</kbd> (or <kbd>1</kbd>–<kbd>9</kbd>).
-2. After that, Tanager **reopens your last workspace**: tabs, splits, each pane's shell and last directory, the focused pane and the window position. Each pane starts a new shell in its last directory (running programs are not restored). A directory that no longer exists opens in the home directory with a notice in the pane header.
+2. After that, Tanager **reopens your last workspace**: tabs, splits, each pane's shell and last directory, the focused pane and the window position. Each pane starts a new shell in its last directory (running programs are not restored). If Claude Code was running in a pane, that pane runs `claude --resume <id>` to continue the conversation (turn this off in **Settings › Toolkit**). A directory that no longer exists opens in the home directory with a notice in the pane header.
 3. The shell runs in a full terminal (ConPTY). Korean text and IME input work thanks to the bundled D2Coding font.
 4. As you `cd`, the pane header and the status bar show where the shell is, and the folder appears in the **sidebar** under its environment ("WSL · Ubuntu", "Windows"; Git Bash folders are under "Windows"). Past Claude Code conversations are directly under their folder; open shells are not listed in the tree. Folders that no longer exist are greyed out.
 5. Split the window with the keys below or the pane header buttons. Drag the dividers to resize, and drag a pane by its header (≡) onto another pane to move or swap it.
@@ -79,7 +84,8 @@ Each release also includes `SHA256SUMS.txt`, the SHA-256 checksums of its files 
 8. **Search box and command palette**: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> finds folders in the sidebar. Type `>` first, or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>, to find any menu command by name and run it with <kbd>Enter</kbd>.
 9. In the sidebar:
    - Double-click a folder, press <kbd>Enter</kbd> or drag it onto a pane to open it in a new pane (drop it in the centre of a pane for a new tab). Right-click it for **Open here ▸ Right / Below** and **Open with another shell ▸** — WSL and Windows paths are translated.
-   - Double-click a conversation to resume it. A green dot marks a conversation that is running in a Tanager pane now.
+   - Double-click a conversation to resume it. A green dot marks a conversation that is running in a Tanager pane now, an amber dot one that is waiting for you, and its running subagents and background commands are listed under it.
+   - Right-click a conversation to **Rename…** (<kbd>F2</kbd>) or **Archive** it. Archived conversations are hidden; **Show archived conversations** in the folder menu brings them back.
    - The folder menu (right-click, the menu key or <kbd>Shift</kbd>+<kbd>F10</kbd>) also copies the path, pins, sets an alias, hides or removes it from history.
 10. The **status bar** shows CPU and memory with a small graph of recent use (0–100 %), and colours CPU, memory and disk by level: low (under 50 %), moderate, high (75 % and up) and critical (your warning threshold and up; for CPU, after it lasts 10 seconds). The tooltip shows the level and where each level starts. The Windows disk is the drive of the focused pane, or the system drive when the pane is in WSL's own file system. The WSL group shows the CPU and memory used inside WSL and its Linux disk; it is measured every 5 seconds and only while a WSL pane is open, so a stopped WSL VM is never woken up. Click an item to open Task Manager or Disk Cleanup, and right-click to turn items off. When the bar is narrow, the graphs are hidden first, then the percentages. **View › Status bar** hides the whole bar.
 11. **View** also changes the terminal text size (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>0</kbd>, 8–32 pt). The text size change is temporary and does not touch your font size setting. The theme is in the **Settings** menu and on the rail.
@@ -89,18 +95,39 @@ The theme follows the Windows light / dark mode unless you choose one. The inter
 
 ### Claude Code: toolkit, conversations, artifacts and usage
 
-All of these only read files and never change your Claude Code settings.
+All of these only read files and never change your Claude Code settings, except the automatic usage connection described under **Usage**.
 
-- **Toolkit** (a view in the left sidebar: **Toolkit** on the rail or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>; it replaces the folder tree while shown): select a folder or a conversation, or `cd` in the focused pane, to see the Claude Code skills and commands, subagents, memory (`CLAUDE.md`, rules), MCP servers, hooks and permissions that apply there. Items are in two groups: **Local** (used only in this folder: the project, personal settings and parent folders) and **Global** (used in every folder: your home folder and your organization). Badges tell local, parent and managed items apart, and shadowed items are greyed out. WSL panes read the distro's own `~/.claude`. Secret values (MCP `env`, headers, tokens) are masked as `••••`. `CLAUDE_CONFIG_DIR` is honoured. **Find** (<kbd>Ctrl</kbd>+<kbd>F</kbd>) narrows the list. Open an item for its details: **Type /name** sends `/name ` to the focused pane without pressing Enter (skills and commands), **Open file** opens the source in your default editor, and **Copy path** copies it (the button shows ✓ for a moment).
+- **Toolkit** (a view in the left sidebar: **Toolkit** on the rail or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>; it replaces the folder tree while shown): select a folder or a conversation, or `cd` in the focused pane, to see the Claude Code skills and commands, subagents, memory (`CLAUDE.md`, rules), MCP servers, hooks and permissions that apply there. Items are in two groups: **Local** (used only in this folder: the project, personal settings and parent folders) and **Global** (used in every folder: your home folder and your organization). Besides your own `.claude/` files, the toolkit lists Claude Code's auto memory for the folder (**Auto**), skills synced from your claude.ai account (**Account**) and the skills, commands, subagents, hooks and MCP servers of your installed plugins (**Plugin**; items of a turned-off plugin are dimmed with **Off**). Badges tell local, parent and managed items apart, and shadowed items are greyed out. If the Claude Code of that environment is older than 2.1.275, a line above the list says so. WSL panes read the distro's own `~/.claude`. Secret values (MCP `env`, headers, tokens) are masked as `••••`. `CLAUDE_CONFIG_DIR` is honoured. **Find** (<kbd>Ctrl</kbd>+<kbd>F</kbd>) narrows the list. Open an item for its details: **Type /name** sends `/name ` to the focused pane without pressing Enter (skills and commands), **Open file** opens the source in your default editor, and **Copy path** copies it (the button shows ✓ for a moment).
 - **Past conversations**: folders where you used Claude Code show a speech-bubble icon with the number of conversations, and the 20 most recent ones directly under the folder (**Show more** adds 20). Double-click one, or choose **Resume**, to open a new pane in that folder and run `claude --resume <id>`. The folder menu has **claude --continue here**. Only the working directory, the start of the first message and the file time are read, and they are kept in memory only. A green dot marks a conversation that is running in a Tanager pane now; Tanager checks every 5 seconds, using only the conversation ID, process number and start time that Claude Code saves for each process, and whether the process was started from a Tanager pane. In WSL, conversations in a tmux server or an editor started from a Tanager pane get a dot too.
-- **Artifacts** (on the rail): what Claude made in the folder you selected, or in the folder of the focused pane. **Files made and changed** lists the files of each conversation (named as in the folder tree), including those of subagents; files made by running commands are not included. **Temporary files** and **Subagent work folders** show what is left over. Double-click to open, right-click to copy the path. Files that could run when opened, such as `.bat` or `.py`, open their folder instead. Conversations are read only while this view is shown, and only paths are kept, in memory. Select a conversation in the folder tree to see only its files.
+  - **Waiting for you**: when Claude Code finishes or asks for permission in a pane you are not looking at, the pane header, its tab and the conversation get an amber dot until you focus the pane. Tanager reads this from the status Claude Code puts in the terminal title.
+  - **Running work**: the subagents (name, type, elapsed time) and background commands of a running conversation are listed under it, read-only, and disappear when they finish.
+  - **Rename and archive**: right-click a conversation for **Rename…** (<kbd>F2</kbd>; a name set with `/rename` is the default) and **Archive**. Archived conversations leave the tree and the folder count; the folder menu has **Show archived conversations**. Names and archive marks are kept only in Tanager's `state.json`, and the **Artifacts** and **Claude data** views use the same names.
+  - **After a restart**: a pane that was running a conversation when you closed Tanager runs `claude --resume <id>` again in its last folder. If the record is gone or the conversation is open elsewhere, only the shell opens. Turn it off with **Settings › Toolkit › Reopen previous Claude Code conversations**.
+- **Artifacts** (on the rail): what Claude made in the folder you selected, or in the folder of the focused pane. **Files made and changed** lists the files of each conversation (named as in the folder tree), including those of subagents; files made by running commands are not included. **Temporary files** and **Subagent work folders** show what is left over. Each file and conversation shows the lines added and removed (`+N −M`); right-click a file › **View changes** for a read-only side-by-side comparison of the file before the conversation first edited it (Claude Code's rewind snapshot) and the file now, without git. Double-click to open, right-click to copy the path. Files that could run when opened, such as `.bat` or `.py`, open their folder instead. Conversations are read only while this view is shown, and only paths are kept, in memory. Select a conversation in the folder tree to see only its files.
 - **Claude data** (on the rail): how much space Claude Code data takes, conversations largest first. **Local** has the **Conversation history**, **Rewind snapshots** and **Session environment** of the folder (or conversation) you selected; **Global** has what cannot be tied to any folder. Sizes only; nothing can be deleted from here, and other folders in `~/.claude` are not counted.
-- **Usage** (icon at the bottom of the rail): the colour shows the higher of your 5-hour and weekly Claude Code usage. Click it for the percentages, when each resets (such as `resets Thu 18:40`) and how old the values are; click outside the card to close it. ↻ reads the values again. To connect it:
-  1. Click the icon, then the plug icon next to ↻ (**How to connect**). For WSL, open a terminal of that distro first.
-  2. If `settings.json` of that environment already has `statusLine`, add the one line shown there to the script it runs. If not, save the script shown there and add `statusLine` (keep your other settings).
-  3. The values appear after Claude Code gives its first answer, and change only while Claude Code is working.
+- **Usage** (icon at the bottom of the rail): the colour shows the higher of your 5-hour and weekly Claude Code usage. Click it for the percentages, when each resets (such as `resets Thu 18:40`) and how old the values are; click outside the card to close it. ↻ reads the values again. The same script also gives the context use on the pane header (`ctx 45%`, warning colours from 75 %).
+  - **It connects by itself** (on by default): when Tanager starts, and when you first open a pane of a WSL distribution, it adds one or two lines to the script that `statusLine` in that environment's `settings.json` runs, right below the line that reads the input. If there is no `statusLine`, it creates `tanager-statusline.sh` (WSL) or `tanager-statusline.ps1` (Windows) in your Claude Code user folder and adds only `statusLine` to `settings.json`. No backup is made and nothing else changes. Broken JSON, one-line commands, scripts outside your home and links are left alone.
+  - **To connect it yourself**, or when automatic connection could not: click the icon, then the plug icon next to ↻ (**How to connect**), which says why it is not connected and shows the lines to add or the script to save.
+  - **To turn it off**: **Settings › Toolkit › Connect Claude usage automatically** (`toolkit.autoConnectUsage`). Lines already added stay until you remove them.
 
-  The script saves only the usage values to `tanager-usage.json` in your Claude Code user folder (usually `~/.claude`). If you already save them to another file, set it in **Settings › Claude Code locations › Usage file**. Tanager does not read your sign-in.
+  The values appear after Claude Code gives its next answer, and change only while Claude Code is working. The script saves only the usage values to `tanager-usage.json` in your Claude Code user folder (usually `~/.claude`), and the context use of each conversation to a small file per conversation next to it. If you already save usage to another file, set it in **Settings › Claude Code locations › Usage file**. Tanager does not read your sign-in.
+
+### Claude Code version
+
+Tanager reads files and settings that Claude Code writes. **Claude Code 2.1.275 or later** is required for every feature; with an older version the toolkit shows "Claude Code 2.1.275 or later is required — this environment has X.Y.Z" above the list. Tanager checks `claude --version` once per environment while a pane of that environment is open (it never wakes a WSL distro without a pane). Update with `claude update`.
+
+| Feature | Claude Code |
+|---|---|
+| Resume a past conversation (`claude --resume`, `--continue`) | 0.2.93 |
+| `CLAUDE_CONFIG_DIR` | 1.0.6 |
+| Toolkit: hooks · subagents | 1.0.38 · 1.0.60 |
+| Usage and context from the status line | 1.0.71 (status line), 2.1.6 (`context_window.used_percentage`), 2.1.80 (`rate_limits`) |
+| Toolkit: plugins · skills · `.claude/rules/` | 2.0.12 · 2.0.20 · 2.0.64 |
+| Rewind snapshots (Claude data, conversation diff) | 2.0.0 |
+| Toolkit: auto memory | 2.1.59 |
+| Waiting-for-input indicator (status in the tab title; does not work if the tab title is turned off in `/plugin`, from 2.1.333) | 2.1.228 |
+| Toolkit: skills and plugins synced from your claude.ai account | **2.1.275** |
+| Conversation files, running sessions, subagent transcripts, `session-env` | not documented — checked with 2.1.337 |
 
 ### Key bindings
 
@@ -136,7 +163,7 @@ Default key bindings (Windows). Tanager's keys work even while a shell has the f
 | Theme | — | The theme button at the bottom of the rail, or **Settings › Theme** |
 | Menu bar | <kbd>Alt</kbd> (press and release), then the underlined letter | Click a menu |
 
-<kbd>Alt</kbd> pressed together with another key, such as <kbd>Alt</kbd>+<kbd>F</kbd>, is not taken by the menu bar and goes to the shell. Copy and paste in the terminal are <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> (also in the **Edit** menu).
+<kbd>Alt</kbd> pressed together with another key, such as <kbd>Alt</kbd>+<kbd>F</kbd>, is not taken by the menu bar and goes to the shell. Copy and paste in the terminal are <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd> (also in the **Edit** menu). With **Copy on select** (on by default, **Settings › Terminal**), text you select with the mouse is copied as soon as you finish selecting; in programs that use the mouse, such as vim or tmux, hold <kbd>Shift</kbd> while dragging. Files copied in File Explorer are pasted as paths in the pane's shell format (`/mnt/c/…` in WSL, `/c/…` in Git Bash, `C:\…` in PowerShell and cmd), quoted when needed and without pressing Enter; dropping files on a pane does the same.
 
 Programs that ask for extended keys (the kitty keyboard protocol), such as Claude Code, get <kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>Ctrl</kbd>+<kbd>Enter</kbd> and similar keys as separate keys.
 
@@ -174,12 +201,15 @@ There is no menu item to open the settings file, but you can still edit `%APPDAT
   "appearance": { "theme": "SYSTEM", "animations": "AUTO",   // SYSTEM | DARK | LIGHT · AUTO | ON | OFF
                   "language": "SYSTEM" },                    // SYSTEM | EN | KO (applies after a restart)
   "terminal": { "font": "D2Coding", "size": 14, "lineHeight": 1.2, "scrollback": 10000,
-                "colorScheme": { "dark": "soft-midnight", "light": "soft-paper" } },
+                "colorScheme": { "dark": "soft-midnight", "light": "soft-paper" },
+                "copyOnSelect": true },                      // false = copy only with Ctrl+Shift+C / Ctrl+Insert
   "history": { "maxEntries": 2000, "exclude": ["/tmp/**", "**/node_modules/**"] },
   "monitor": { "enabled": true, "intervalSec": 2, "items": ["CPU", "MEMORY", "DISK", "WSL"],
                "thresholds": { "cpu": 0.90, "cpuSustainSec": 10, "memory": 0.85, "disk": 0.90 } },
   "keys": { "prefix": null, "bindings": { "pane.splitRight": "alt shift EQUALS" } },
-  "toolkit": { "importClaudeProjects": true }                // false = do not read past Claude Code conversations
+  "toolkit": { "importClaudeProjects": true,                 // false = do not read past Claude Code conversations
+               "resumeOnRestore": true,                      // false = do not resume conversations after a restart
+               "autoConnectUsage": true }                    // false = do not add the usage line to your status line script
 }
 ```
 
@@ -260,7 +290,8 @@ The full rules (in Korean) are in [`.claude/rules/git.md`](.claude/rules/git.md)
 | v1.0.0 | Toolkit panel and Claude Code conversations, menu bar, settings window, command palette, shell picker, stabilisation ✅ |
 | v1.1.0 | Usability polish — toolkit in the sidebar, resizable sidebar, one-line status bar, empty screen, settings saved with Save / Apply, language setting ✅ |
 | v1.2.0 | More shells and Claude Code views — Git Bash, shell program files, standard keys for Claude Code, simpler folder tree, Local / Global toolkit, usage icon, Artifacts and Claude data ✅ |
-| **v1.2.2** | Korean input and usage polish — no full-width input after a screen capture, usage card that opens with a click ✅ |
+| v1.2.2 | Korean input and usage polish — no full-width input after a screen capture, usage card that opens with a click ✅ |
+| **v1.3.0** | Claude Code at work — waiting-for-input and context use on panes, conversations that reopen after a restart, rename and archive, running subagents, changes per conversation, auto memory, account skills and plugins, automatic usage connection, copy on select, paste files as paths, notifications on the rail ✅ |
 | v2.0.0 | macOS (next, planned) |
 
 ## License

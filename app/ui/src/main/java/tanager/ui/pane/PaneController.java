@@ -21,7 +21,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.beans.PropertyChangeListener;
-import java.util.ArrayList;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,11 +56,11 @@ import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
 import tanager.domain.shared.PaneId;
 import tanager.domain.shared.Result;
+import tanager.domain.toolkit.ContextUsage;
 import tanager.domain.workspace.PaneSpec;
 import tanager.ui.chrome.ChromeIcon;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
-import tanager.ui.i18n.NoticeText;
 import tanager.ui.keys.KeyHelp;
 import tanager.ui.keys.Keymap;
 import tanager.ui.keys.LayoutAction;
@@ -68,6 +68,7 @@ import tanager.ui.measure.PaneMeter;
 import tanager.ui.motion.Animator;
 import tanager.ui.motion.Lerp;
 import tanager.ui.motion.Motion;
+import tanager.ui.notice.Notice;
 import tanager.ui.tabs.TabTitle;
 import tanager.ui.terminal.StreamTtyConnector;
 import tanager.ui.terminal.TanagerTermWidget;
@@ -96,8 +97,8 @@ public final class PaneController {
         /** 탭 자동 이름(셸 · 폴더, #181) · 상태줄 왼쪽 글자가 바뀌었다. */
         void viewChanged(TabTitle.Auto tabTitle, String status);
 
-        /** 사용자에게 알릴 것(상태줄 오른쪽). */
-        void notify(List<String> messages);
+        /** 사용자에게 알릴 것(레일 알림 아이콘, #391). */
+        void notify(List<Notice> messages);
 
         /** 이 창이 닫혔다(Esc). */
         void removed();
@@ -127,6 +128,14 @@ public final class PaneController {
         default PaneMeter meter() {
             return PaneMeter.OFF;
         }
+
+        /**
+         * 탐색기에서 복사하거나 끌어 놓은 파일들({@code files}, 호스트 경로)을 {@code shell} 에 넣을 글자(#384). 넣지 않으면 empty. EDT 에서
+         * 불린다.
+         */
+        default Optional<String> filesText(List<Path> files, ShellProfile shell) {
+            return Optional.empty();
+        }
     }
 
     private final PaneId id;
@@ -139,6 +148,10 @@ public final class PaneController {
 
     private final JLabel header = new JLabel();
     private final JLabel warning = new JLabel(WARNING_MARK);
+    // Claude Code 가 입력을 기다림(#375). 상태가 정하고 메인 창이 awaitingInput 으로 알린다
+    private final AwaitingBadge awaiting = new AwaitingBadge();
+    // 이 창에서 도는 Claude Code 대화의 컨텍스트 사용률(#376). 메인 창이 contextUsage 로 알린다
+    private final ContextBadge context = new ContextBadge();
     // 머리줄 왼쪽 끌기 손잡이(#151). 머리줄 어디를 끌어도 되지만 끌 수 있다는 표시와 안내를 여기에 둔다
     private final JLabel grip = new JLabel(new HeaderIcon(HeaderIcon.Shape.GRIP, ColorToken.MUTED));
     private final JPanel headerBar = new JPanel(new BorderLayout());
@@ -151,7 +164,7 @@ public final class PaneController {
     private boolean hovered;
     private final RoundedPane root = new RoundedPane(headerBar);
     private final JPanel body = new JPanel(new BorderLayout());
-    private final Notice notice = new Notice();
+    private final ExitPrompt notice = new ExitPrompt();
     private final ShellPickerPanel picker = new ShellPickerPanel(this::dispatch);
     private final PropertyChangeListener focusListener = event -> updateFocus();
     private final Animator focusBorder;
@@ -188,7 +201,7 @@ public final class PaneController {
         this.settings = Objects.requireNonNull(settings, "settings");
         this.host = Objects.requireNonNull(host, "host");
         this.focusBorder = new Animator(motion, 0, root::emphasis);
-        this.widget = new TanagerTermWidget(settings, host.meter());
+        this.widget = newWidget();
         layoutPane();
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusOwner", focusListener);
     }
@@ -296,6 +309,27 @@ public final class PaneController {
         terminalAction(Msg.TERMINAL_PASTE.text());
     }
 
+    /**
+     * 탐색기에서 이 창에 끌어 놓은 파일들(#384)을 이 셸 형식의 경로로 셸에 넣는다 — 붙여넣기와 같은 글자이고 Enter 는 없다. 셸이 실행 중이 아니면
+     * 무시한다. EDT 에서 부른다.
+     */
+    public void pasteFiles(List<Path> files) {
+        if (state instanceof PaneState.Running) {
+            filesText(files).ifPresent(widget::paste);
+        }
+    }
+
+    // 셸마다 새 위젯이다 — 붙여넣기가 지금 셸의 형식으로 파일 경로를 넣게 단다(#384)
+    private TanagerTermWidget newWidget() {
+        TanagerTermWidget created = new TanagerTermWidget(settings, host.meter());
+        created.pasteFilesAs(this::filesText);
+        return created;
+    }
+
+    private Optional<String> filesText(List<Path> files) {
+        return shell().flatMap(shell -> host.filesText(List.copyOf(files), shell));
+    }
+
     // JediTerm 이 키로 부르는 동작을 이름으로 찾아 부른다 — 이름은 TerminalSettings 의 동작 이름이다
     private void terminalAction(String name) {
         if (!(state instanceof PaneState.Running)) {
@@ -367,17 +401,37 @@ public final class PaneController {
         }
     }
 
+    /** Claude Code 가 이 창에서 입력을 기다리면 머리줄에 "입력 대기" 를 보인다(#375). EDT 에서 부른다. */
+    public void awaitingInput(boolean on) {
+        awaiting.show(on);
+    }
+
+    /** 머리줄의 입력 대기 표시(테스트용). */
+    JLabel awaitingBadge() {
+        return awaiting.component();
+    }
+
     /** 머리줄 글자(테스트용). */
     JLabel header() {
         return header;
     }
 
+    /** 이 창에서 도는 대화의 컨텍스트 사용률을 머리줄에 보인다 — 값이 없으면 숨긴다(#376). EDT 에서 부른다. */
+    public void contextUsage(Optional<ContextUsage> usage) {
+        context.show(Objects.requireNonNull(usage, "usage"));
+    }
+
+    /** 머리줄의 컨텍스트 사용률 표시(테스트용). */
+    JLabel contextBadge() {
+        return context.component();
+    }
+
     /**
-     * 끌어서 이 창을 옮기는 손잡이들(#151): 왼쪽 손잡이(≡) · 머리줄 · 경로 글자 · 경고 표시. 버튼은 빠진다. 끌기 판정은 창 영역({@code
+     * 끌어서 이 창을 옮기는 손잡이들(#151): 왼쪽 손잡이(≡) · 머리줄 · 경로 글자 · 경고 표시 · 컨텍스트 사용률(#376). 버튼은 빠진다. 끌기 판정은 창 영역({@code
      * LayoutView#addDragHandle})이 한다 — 여기서는 클릭(포커스) · 더블클릭(줌)만 받는다.
      */
     public List<JComponent> dragHandles() {
-        return List.of(grip, headerBar, header, warning);
+        return List.of(grip, headerBar, header, warning, context.component());
     }
 
     /** 끌기 손잡이(테스트용). */
@@ -435,7 +489,7 @@ public final class PaneController {
         switch (effect) {
             case PaneEffect.Launch(Attempt attempt) -> launch(attempt);
             case PaneEffect.Connect(StartedSession session) -> connect(session);
-            case PaneEffect.ShowNotices(List<StartNotice> notices) -> host.notify(describe(notices));
+            case PaneEffect.ShowNotices(List<StartNotice> notices) -> host.notify(StartNotices.of(notices));
             case PaneEffect.CloseStream(TerminalStream closing) -> closing.close();
             case PaneEffect.RemovePane _ -> {
                 dispose();
@@ -461,7 +515,7 @@ public final class PaneController {
         if (widgetConnected) {
             // 끝난 위젯은 다시 쓸 수 없다(ADR-0011) — 새 위젯을 놓고, 크기는 배치가 끝난 다음에 읽는다
             widget.close();
-            widget = new TanagerTermWidget(settings, host.meter());
+            widget = newWidget();
             widgetConnected = false;
             render();
         }
@@ -651,11 +705,15 @@ public final class PaneController {
         headerBar.add(headerRight(), BorderLayout.EAST);
         // 라벨은 툴팁 때문에 마우스 사건을 직접 받는다 — 머리줄 어디를 눌러도 같게 넷 모두에 단다
         MouseAdapter headerMouse = headerMouse();
+        // 컨텍스트 사용률(#376)도 툴팁이 있는 라벨이다
+        context.component().addMouseListener(headerMouse);
+        context.component().addMouseListener(hoverMouse);
         headerBar.addMouseListener(headerMouse);
         header.addMouseListener(headerMouse);
         warning.addMouseListener(headerMouse);
         grip.addMouseListener(headerMouse);
-        for (JComponent part : List.of(headerBar, header, warning, grip)) {
+        awaiting.component().addMouseListener(headerMouse);
+        for (JComponent part : List.of(headerBar, header, warning, grip, awaiting.component())) {
             part.addMouseListener(hoverMouse);
         }
         // 폭이 바뀌면 경로 줄임을 다시 계산한다
@@ -694,7 +752,9 @@ public final class PaneController {
         // GridBagLayout 은 한 줄로 놓고 세로 가운데에 맞춘다
         JPanel right = new JPanel(new GridBagLayout());
         right.setOpaque(false);
+        right.add(awaiting.component());
         right.add(warning);
+        right.add(context.component());
         addButton(right, new LayoutAction.Split(Orientation.ROW), HeaderIcon.Shape.SPLIT_RIGHT, Msg.LAYOUT_SPLIT_RIGHT);
         addButton(
                 right, new LayoutAction.Split(Orientation.COLUMN), HeaderIcon.Shape.SPLIT_DOWN, Msg.LAYOUT_SPLIT_DOWN);
@@ -857,20 +917,12 @@ public final class PaneController {
         widget.close();
     }
 
-    private static List<String> describe(List<StartNotice> notices) {
-        List<String> messages = new ArrayList<>();
-        for (StartNotice notice : notices) {
-            messages.add(NoticeText.DEFAULT.of(notice));
-        }
-        return messages;
-    }
-
     /** 종료 띠(터미널 아래 한 줄) 또는 실패 화면(본문 전체). Enter · Tab · Esc 를 받으려고 포커스를 가진다. */
-    private static final class Notice extends JPanel {
+    private static final class ExitPrompt extends JPanel {
         private final JTextArea message = new JTextArea();
         private final JLabel hint = new JLabel();
 
-        Notice() {
+        ExitPrompt() {
             super(new BorderLayout(0, 8));
             setFocusable(true);
             // Tab 이 포커스 이동으로 먹히지 않고 키 바인딩에 오게 한다

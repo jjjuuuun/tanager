@@ -1,6 +1,7 @@
 package tanager.application.port.in;
 
 import java.util.Map;
+import java.util.Set;
 import tanager.domain.history.HistoryTree;
 import tanager.domain.history.WorkspacePath;
 
@@ -16,8 +17,18 @@ public interface QueryHistoryTreeUseCase {
      * @param text 검색어(앞뒤 공백뿐이면 거르지 않는다)
      * @param showHidden 숨긴 항목도 보일지
      * @param shownConversations 그 폴더에만 기본 20 대신 쓸 보일 대화 수("더 보기"를 누를 때마다 늘린다). 검색 중에는 쓰지 않는다
+     * @param showArchived 보관한 대화도 보일 폴더("보관한 대화 보기", #377)
      */
-    HistoryTree tree(String text, boolean showHidden, Map<WorkspacePath, Integer> shownConversations);
+    HistoryTree tree(
+            String text,
+            boolean showHidden,
+            Map<WorkspacePath, Integer> shownConversations,
+            Set<WorkspacePath> showArchived);
+
+    /** 보관한 대화는 보이지 않는 트리(실행 중인 것만 보인다). */
+    default HistoryTree tree(String text, boolean showHidden, Map<WorkspacePath, Integer> shownConversations) {
+        return tree(text, showHidden, shownConversations, Set.of());
+    }
 
     /** 폴더별 보일 수 없이 그린 트리. */
     default HistoryTree tree(String text, boolean showHidden) {

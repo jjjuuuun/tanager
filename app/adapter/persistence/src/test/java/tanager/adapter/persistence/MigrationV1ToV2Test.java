@@ -175,21 +175,21 @@ class MigrationV1ToV2Test {
     }
 
     @Test
-    @DisplayName("체인: v1 은 현재 버전까지 올리고 Migrated(1, 2) 를 먼저 알린다. 현재 버전은 그대로다")
+    @DisplayName("체인: v1 은 현재 버전(4)까지 올리고 Migrated(1, 4) 를 먼저 알린다. 현재 버전은 그대로다")
     void chainUpgradesToCurrent() {
         // given
         ObjectNode v1 = fixture("v1-sdd-example.json");
-        ObjectNode v2 = fixture("v2.json");
+        ObjectNode v4 = fixture("v4.json");
 
         // when
         Migration.Step upgraded = Migrations.upgrade(v1, 1);
-        Migration.Step current = Migrations.upgrade(v2, 2);
+        Migration.Step current = Migrations.upgrade(v4, 4);
 
         // then
-        assertThat(Migrations.CURRENT).isEqualTo(2);
+        assertThat(Migrations.CURRENT).isEqualTo(4);
         assertThat(upgraded.root().get("schemaVersion").longValue()).isEqualTo(Migrations.CURRENT);
-        assertThat(upgraded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 2));
-        assertThat(current.root()).isEqualTo(v2);
+        assertThat(upgraded.notices()).containsExactly(new WorkspaceLoadNotice.Migrated(1, 4));
+        assertThat(current.root()).isEqualTo(v4);
         assertThat(current.notices()).isEmpty();
     }
 }

@@ -24,9 +24,14 @@ public final class HistoryTreeQuery implements QueryHistoryTreeUseCase {
     }
 
     @Override
-    public HistoryTree tree(String text, boolean showHidden, Map<WorkspacePath, Integer> shownConversations) {
+    public HistoryTree tree(
+            String text,
+            boolean showHidden,
+            Map<WorkspacePath, Integer> shownConversations,
+            Set<WorkspacePath> showArchived) {
         Objects.requireNonNull(text, "text");
         Objects.requireNonNull(shownConversations, "shownConversations");
+        Objects.requireNonNull(showArchived, "showArchived");
         AppState current = state.snapshot();
         boolean searching = !text.isBlank();
         TreeQuery query = new TreeQuery(
@@ -35,7 +40,8 @@ public final class HistoryTreeQuery implements QueryHistoryTreeUseCase {
                 current.environments(),
                 searching ? Integer.MAX_VALUE : TreeQuery.DEFAULT_CONVERSATIONS_PER_FOLDER,
                 Set.of(),
-                searching ? Map.of() : shownConversations);
+                searching ? Map.of() : shownConversations,
+                showArchived);
         return DirectoryTree.project(
                 current.history(), current.allConversations(), query, current.missing(), current.running());
     }

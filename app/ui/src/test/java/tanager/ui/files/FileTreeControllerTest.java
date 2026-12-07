@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -31,12 +32,16 @@ import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
 import tanager.domain.toolkit.TouchedFile;
+import tanager.ui.i18n.Msg;
+import tanager.ui.motion.ManualDelay;
 import tanager.ui.motion.Motion;
 import tanager.ui.theme.SoftDarkLaf;
 import tanager.ui.toolkit.ToolkitTarget.Signal;
@@ -51,6 +56,7 @@ class FileTreeControllerTest {
 
     private final FakeQuery query = new FakeQuery();
     private final List<String> calls = new ArrayList<>();
+    private final ManualDelay delay = new ManualDelay();
     private LookAndFeel previous;
     private FileTreePanel panel;
     private FileTreeController<ArtifactReport> controller;
@@ -73,8 +79,13 @@ class FileTreeControllerTest {
             public void copy(FileNode.Target target) {
                 calls.add("copy " + target.path().path());
             }
+
+            @Override
+            public void compare(FileNode.Target target) {
+                calls.add("compare " + target.path().path());
+            }
         });
-        controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+        controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
     }
 
     @AfterEach
@@ -92,6 +103,11 @@ class FileTreeControllerTest {
             asked.add(scope);
             listener = next;
             return () -> cancelled.add(scope);
+        }
+
+        @Override
+        public Subscription change(ChangedFile file, Consumer<FileChange> next) {
+            return () -> {};
         }
 
         @Override
@@ -183,6 +199,26 @@ class FileTreeControllerTest {
     }
 
     @Test
+    @DisplayName("툴팁도 HTML 로 읽히지 않는다 — 대화 이름은 사용자가 쓴 글이다(#408)")
+    void tooltipsAreNotHtml() {
+        // given
+        FileNode named =
+                new FileNode("c1", "<html><b>x", "", "<html><b>x · 대화 ID c1", false, Optional.empty(), List.of());
+        panel.show(List.of(named), "", false);
+        Rectangle row = panel.tree().getRowBounds(0);
+
+        // when
+        String tip = panel.tree()
+                .getToolTipText(
+                        new MouseEvent(panel.tree(), MouseEvent.MOUSE_MOVED, 0, 0, row.x + 1, row.y + 1, 0, false));
+        panel.title("산출물 · <html><b>x", "<html><b>x · /w/a");
+
+        // then
+        assertThat(tip).contains("&lt;html&gt;&lt;b&gt;x").doesNotContain("<b>");
+        assertThat(panel.titleTooltip()).contains("&lt;html&gt;&lt;b&gt;x").doesNotContain("<b>");
+    }
+
+    @Test
     @DisplayName("고른 폴더가 없으면 도구가 아니라 산출물을 말하는 안내를 보인다(#352)")
     void noTargetMessageIsAboutArtifacts() {
         assertThat(panel.statusText()).isEqualTo("사이드바에서 폴더나 대화를 고르면 산출물이 보인다");
@@ -224,6 +260,55 @@ class FileTreeControllerTest {
     }
 
     @Test
+    @DisplayName("목록을 다 읽고 바뀐 줄을 세는 동안에는 준비 중 글자가 없지만, 대상을 바꾸면 세던 것을 멈춘다(#374)")
+    void countingIsQuietButCancellable() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then — 준비 중 · 아직 읽는 중 글자가 없다
+        assertThat(panel.statusText()).isEmpty();
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when
+        controller.signal(new Signal.Selected(B));
+
+        // then
+        assertThat(query.cancelled).containsExactly(A);
+    }
+
+    @Test
+    @DisplayName("세는 중에 ↻ 를 누르면 그 조회를 끊고 지난 줄을 둔 채 다시 묻는다. 가렸다 보이면 처음부터 다시 읽는다(#374)")
+    void refreshWhileCounting() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+
+        // when
+        panel.refreshButton().doClick();
+
+        // then
+        assertThat(query.asked).containsExactly(A, A);
+        assertThat(query.cancelled).containsExactly(A);
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when — 다시 세는 중에 가렸다 보인다
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        controller.shown(false);
+        controller.shown(true);
+
+        // then
+        assertThat(query.cancelled).containsExactly(A, A);
+        assertThat(query.asked).containsExactly(A, A, A);
+    }
+
+    @Test
     @DisplayName("↻ 는 다 읽은 뒤에만 다시 묻는다. 부분 보고가 와도 사용자가 접은 묶음 · 고른 줄을 지킨다")
     void refreshAndKeepsExpansion() {
         // given
@@ -249,6 +334,120 @@ class FileTreeControllerTest {
         // then
         assertThat(query.asked).hasSize(2);
         assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더");
+    }
+
+    @Test
+    @DisplayName("처음 읽는 동안 목록 자리에 '불러오는 중…'이, 10초가 넘으면 '아직 읽는 중…'이 보이고, 찾은 것이 오거나 다 읽으면 사라진다(#387)")
+    void firstReadShowsLoadingInList() {
+        // given
+        controller.shown(true);
+
+        // when
+        controller.signal(new Signal.Selected(A));
+
+        // then — 150ms 전에는 깜빡이지 않게 글자가 없다(↻ 는 돈다)
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.statusText()).isEmpty();
+        assertThat(panel.reading()).isTrue();
+
+        // when — 아직 아무것도 찾지 못한 부분 보고가 150ms 안에 온다
+        query.listener.accept(new ArtifactReport(A, List.of(), false));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+
+        // when
+        delay.advance(Duration.ofMillis(150));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(panel.statusText()).isEmpty();
+
+        // when
+        delay.advance(Duration.ofSeconds(10));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_SLOW.text());
+
+        // when — 찾은 것이 생기면 줄이 보이고 글자는 아래 한 줄로 간다
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), false));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.statusText()).isEqualTo(Msg.LOADING_SLOW.text());
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.statusText()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("150ms 안에 다 읽으면 '불러오는 중…'은 한 번도 보이지 않는다 — 깜빡임 방지(#387)")
+    void fastReadNeverFlashesLoading() {
+        // given
+        controller.shown(true);
+        List<String> seen = new ArrayList<>();
+
+        // when
+        controller.signal(new Signal.Selected(A));
+        seen.add(panel.placeholderText());
+        query.listener.accept(new ArtifactReport(A, List.of(), true));
+        delay.advance(Duration.ofSeconds(30));
+        seen.add(panel.placeholderText());
+
+        // then
+        assertThat(seen).containsOnly("");
+        assertThat(panel.statusText()).isEqualTo("이 폴더에서 Claude 가 만든 것을 찾지 못했다");
+    }
+
+    @Test
+    @DisplayName("다른 대상으로 바꾸면 이전 읽기의 10초 타이머는 무시한다(#387)")
+    void slowTimerOfOldTargetIsIgnored() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        delay.advance(Duration.ofSeconds(6));
+
+        // when
+        controller.signal(new Signal.Selected(B));
+        delay.advance(Duration.ofSeconds(6));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_LIST.text());
+
+        // when
+        delay.advance(Duration.ofSeconds(4));
+
+        // then
+        assertThat(panel.placeholderText()).isEqualTo(Msg.LOADING_SLOW.text());
+    }
+
+    @Test
+    @DisplayName("다 읽은 대상에서 ↻ 를 누르면 보고를 기다리지 않고 바로 읽는 중이 된다 — 줄은 그대로, 아래 한 줄에 '불러오는 중…'(#387)")
+    void refreshShowsReadingImmediately() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+
+        // when
+        panel.refreshButton().doClick();
+
+        // then
+        assertThat(query.asked).hasSize(2);
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+        assertThat(panel.statusText()).isEqualTo(Msg.LOADING_LIST.text());
+        assertThat(panel.reading()).isTrue();
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true));
+
+        // then
+        assertThat(panel.statusText()).isEmpty();
     }
 
     @Test
@@ -316,7 +515,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         screen.shown(true);
         assertThat(panel.statusText()).isEqualTo("사이드바에서 폴더나 대화를 고르면 Claude 데이터가 보인다");
         assertThat(data.asked).isEmpty();
@@ -346,7 +545,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         StoredItem item = new StoredItem(path("/h/c1"), 1, 1, false, Optional.empty());
         screen.shown(true);
         screen.signal(new Signal.Selected(A));
@@ -389,7 +588,7 @@ class FileTreeControllerTest {
         // given
         FakeDataQuery data = new FakeDataQuery();
         FileTreeController<ToolDataReport> screen =
-                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"));
+                FileTreeController.data(data, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
         screen.shown(true);
         screen.signal(new Signal.Selected(A));
         data.listener.accept(new ToolDataReport(A, List.of(), Progress.ASLEEP));
@@ -436,5 +635,29 @@ class FileTreeControllerTest {
         assertThat(menu.getComponentCount()).isEqualTo(2);
         assertThat(gone.getComponent(0).isEnabled()).isFalse();
         assertThat(calls).containsExactly("open /w/a", "copy /w/b");
+    }
+
+    @Test
+    @DisplayName("바뀐 내용을 볼 수 있는 파일의 메뉴에만 바뀐 내용 보기가 있고, 누르면 그 파일을 비교한다(#374)")
+    void viewChangesMenu() {
+        // given
+        TouchedFile touched = new TouchedFile(path("/w/a/x.txt"), TouchedFile.Change.EDITED, true);
+        FileNode.Target comparable = new FileNode.Target(
+                touched.file(),
+                FileNode.Opens.FILE,
+                true,
+                Optional.of(new ChangedFile(new ProviderId("claude-code"), ID, touched)));
+        FileNode.Target plain = new FileNode.Target(touched.file(), FileNode.Opens.FILE, true);
+
+        // when
+        javax.swing.JPopupMenu menu = panel.menu(comparable);
+        javax.swing.JPopupMenu plainMenu = panel.menu(plain);
+
+        // then
+        assertThat(plainMenu.getComponentCount()).isEqualTo(2);
+        javax.swing.JMenuItem compare = (javax.swing.JMenuItem) menu.getComponent(0);
+        assertThat(compare.getText()).isEqualTo("바뀐 내용 보기");
+        compare.doClick();
+        assertThat(calls).containsExactly("compare /w/a/x.txt");
     }
 }

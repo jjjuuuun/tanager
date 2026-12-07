@@ -191,4 +191,40 @@ class ToolkitProperties {
         // then
         assertThat(total).isEqualTo(items.size());
     }
+
+    @Provide
+    Arbitrary<List<ToolkitItem>> withOrigins() {
+        Arbitrary<ToolkitOrigin> origin = Arbitraries.of(
+                new ToolkitOrigin.Config(),
+                new ToolkitOrigin.Account(),
+                new ToolkitOrigin.Plugin("kit@acme", true),
+                new ToolkitOrigin.Plugin("kit@acme", false));
+        Arbitrary<ToolkitItem> item = Combinators.combine(
+                        Arbitraries.of(ToolkitKind.SKILL, ToolkitKind.COMMAND, ToolkitKind.MCP_SERVER),
+                        Arbitraries.of("tdd", "TDD", "kit:s"),
+                        Arbitraries.of(ToolkitScope.class),
+                        origin)
+                .as((kind, name, scope, from) ->
+                        ToolkitFixtures.item(CLAUDE, kind, name, scope).withOrigin(from));
+        return item.list().ofMaxSize(20);
+    }
+
+    @Property
+    @Label("출처가 섞여도 꺼진 플러그인 항목은 늘 가려지지 않은 채이고, 가린 항목은 늘 쓸 수 있는 항목이다(#389)")
+    void unavailableItemsNeverWinNorLose(@ForAll("withOrigins") List<ToolkitItem> items) {
+        for (ScopePrecedence precedence : List.of(PRECEDENCE, RULES)) {
+            // when
+            List<ToolkitItem> marked = Shadowing.mark(items, precedence);
+
+            // then
+            for (ToolkitItem item : marked) {
+                if (!item.origin().available()) {
+                    assertThat(item.shadowed()).isFalse();
+                }
+                Shadowing.winnerOf(marked, item, precedence)
+                        .ifPresent(winner ->
+                                assertThat(winner.origin().available()).isTrue());
+            }
+        }
+    }
 }

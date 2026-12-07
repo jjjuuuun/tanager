@@ -4,6 +4,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ChangedFile;
 
 /**
  * AI 도구가 남긴 파일 화면(산출물 · Claude 데이터, #330)의 줄 하나.
@@ -12,7 +13,7 @@ import tanager.domain.history.WorkspacePath;
  * @param label 왼쪽 글자
  * @param detail 오른쪽 흐린 글자(크기 · 시각)
  * @param tooltip 툴팁(경로 전체 등). 비면 없음
- * @param dim 흐리게 — 지금 없는 파일
+ * @param dim 흐리게 — 지금 없는 파일, 보관한 대화(#408)
  * @param target 열고 복사할 것. 묶음 머리면 empty
  * @param children 아래 줄
  * @param look 묶음 머리의 모양
@@ -42,11 +43,18 @@ public record FileNode(
      *
      * @param opens 열면 무엇이 열리는가
      * @param exists 지금 있는가 — 없으면 경로 복사만 된다
+     * @param change 바뀐 내용을 볼 수 있으면 그 파일(#374). 비교할 이전 내용이 없다고 안 파일은 empty
      */
-    public record Target(WorkspacePath path, Opens opens, boolean exists) {
+    public record Target(WorkspacePath path, Opens opens, boolean exists, Optional<ChangedFile> change) {
         public Target {
             Objects.requireNonNull(path, "path");
             Objects.requireNonNull(opens, "opens");
+            Objects.requireNonNull(change, "change");
+        }
+
+        /** 바뀐 내용이 없는 줄. */
+        public Target(WorkspacePath path, Opens opens, boolean exists) {
+            this(path, opens, exists, Optional.empty());
         }
     }
 

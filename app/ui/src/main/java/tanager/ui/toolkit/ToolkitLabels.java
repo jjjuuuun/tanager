@@ -47,6 +47,12 @@ final class ToolkitLabels {
         return switch (key + "=" + value) {
             case "load=always" -> Msg.TOOLKIT_VALUE_LOAD_ALWAYS.text();
             case "load=paths" -> Msg.TOOLKIT_VALUE_LOAD_PATHS.text();
+            case "load=index" -> Msg.TOOLKIT_VALUE_LOAD_INDEX.text();
+            case "load=onDemand" -> Msg.TOOLKIT_VALUE_LOAD_ON_DEMAND.text();
+            case "type=user" -> Msg.TOOLKIT_VALUE_MEMORY_USER.text();
+            case "type=feedback" -> Msg.TOOLKIT_VALUE_MEMORY_FEEDBACK.text();
+            case "type=project" -> Msg.TOOLKIT_VALUE_MEMORY_PROJECT.text();
+            case "type=reference" -> Msg.TOOLKIT_VALUE_MEMORY_REFERENCE.text();
             case "list=allow" -> Msg.TOOLKIT_VALUE_LIST_ALLOW.text();
             case "list=ask" -> Msg.TOOLKIT_VALUE_LIST_ASK.text();
             case "list=deny" -> Msg.TOOLKIT_VALUE_LIST_DENY.text();

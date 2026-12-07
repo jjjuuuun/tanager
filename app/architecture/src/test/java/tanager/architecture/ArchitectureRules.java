@@ -42,6 +42,7 @@ import java.util.Set;
 import tanager.application.port.out.ArtifactSource;
 import tanager.application.port.out.ConversationSource;
 import tanager.application.port.out.ToolDataSource;
+import tanager.application.port.out.ToolVersionSource;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UsageSource;
 
@@ -214,6 +215,11 @@ final class ArchitectureRules {
         return implementationsLiveInToolkitAdapters(base, ToolDataSource.class);
     }
 
+    /** 버전 공급자({@link ToolVersionSource}) 구현도 toolkit 어댑터에만 둔다(#392). */
+    static ArchRule toolVersionSourcesLiveInToolkitAdapters(String base) {
+        return implementationsLiveInToolkitAdapters(base, ToolVersionSource.class);
+    }
+
     private static ArchRule implementationsLiveInToolkitAdapters(String base, Class<?> spi) {
         return classes()
                 .that()
@@ -251,13 +257,17 @@ final class ArchitectureRules {
             access -> access.getTargetOwner().isEquivalentTo(URL.class) && URL_OPENERS.contains(access.getName()));
 
     /**
-     * toolkit 어댑터는 파일을 쓰거나 지우지 않는다(FR-TK-07, ADR-0019) — 사용자 AI 도구 설정은 읽기만 한다. {@code FileChannel} 은 여는 옵션을
+     * toolkit 어댑터는 파일을 쓰거나 지우지 않는다(FR-TK-07, ADR-0019) — 사용자 AI 도구 설정은 읽기만 한다. 예외는 사용률 자동 연결의
+     * {@code adapter.toolkit.claude.UsageLinkWriter} 하나다(#390, ADR-0025). {@code FileChannel} 은 여는 옵션을
      * 정적으로 가릴 수 없어 의존 자체를 막는다. Jackson 은 파일 · 경로로 바로 쓰는 메서드만 막는다(문자열로 쓰기는 메모리 안이다).
      */
     static ArchRule toolkitAdaptersDoNotWriteFiles(String base) {
         return noClasses()
                 .that()
                 .resideInAPackage(base + ".adapter.toolkit..")
+                // 유일한 예외: 사용률 자동 연결(#390, ADR-0025) — 그 환경의 statusLine 설정 · 상태줄 스크립트만 쓴다
+                .and()
+                .doNotHaveFullyQualifiedName(base + ".adapter.toolkit.claude.UsageLinkWriter")
                 .should()
                 .dependOnClassesThat(assignableTo(FileOutputStream.class)
                         .or(assignableTo(FileWriter.class))
@@ -267,7 +277,8 @@ final class ArchitectureRules {
                         .or(assignableTo(FileSystemProvider.class)))
                 .orShould()
                 .accessTargetWhere(FileWrites.PREDICATE)
-                .because("toolkit 어댑터는 사용자 설정 파일을 절대 쓰지 않는다(architecture.md, FR-TK-07)");
+                .because("toolkit 어댑터는 사용자 설정 파일을 쓰지 않는다 — 예외는 사용률 연결의 UsageLinkWriter 하나(architecture.md,"
+                        + " FR-TK-07, ADR-0025)");
     }
 
     /**

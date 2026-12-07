@@ -15,6 +15,7 @@ import tanager.application.port.out.WorkspaceLoadNotice;
 import tanager.domain.history.ConversationRef;
 import tanager.domain.history.ImportOrigin;
 import tanager.domain.history.PastConversation;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkHistory;
 import tanager.domain.history.WorkspacePath;
@@ -133,6 +134,42 @@ public sealed interface AppEvent {
     record RunningConversationsChanged(Set<ConversationRef> running) implements AppEvent {
         public RunningConversationsChanged {
             running = Set.copyOf(running);
+        }
+    }
+
+    /**
+     * 실행 중인 대화가 지금 돌리는 서브에이전트 · 백그라운드 명령이 바뀌었다(#378). 새 표 전체를 싣는다(일이 없는 대화는 키가 없다) — 사이드바 대화 줄
+     * 아래의 일 줄. 저장하지 않는다.
+     */
+    record RunningTasksChanged(Map<ConversationRef, List<RunningTask>> tasks) implements AppEvent {
+        public RunningTasksChanged {
+            Map<ConversationRef, List<RunningTask>> copy = new HashMap<>();
+            for (var e : tasks.entrySet()) {
+                if (!e.getValue().isEmpty()) {
+                    copy.put(e.getKey(), List.copyOf(e.getValue()));
+                }
+            }
+            tasks = Map.copyOf(copy);
+        }
+    }
+
+    /**
+     * 창마다 그 창에서 도는(또는 복원 때 이어 열) 대화가 바뀌었다(#386). 새 표 전체를 싣는다. 작업 공간과 함께 저장한다 — 다음 시작 때 그 창에서 이어
+     * 연다.
+     */
+    record PaneConversationsChanged(Map<PaneId, ConversationRef> conversations) implements AppEvent {
+        public PaneConversationsChanged {
+            conversations = Map.copyOf(conversations);
+        }
+    }
+
+    /**
+     * Claude Code 가 입력을 기다리는 창이 바뀌었다(#375 — 일을 마침 · 권한 확인). 새 집합 전체를 싣는다 — 창 머리줄 · 탭 · 트리의 대화 줄에 표시한다.
+     * 저장하지 않는다. 셸이 끝나거나 창이 닫혀 풀린 기다림은 {@link SessionsChanged} 의 세션들({@code LiveSessions.awaitingInput()})로 온다.
+     */
+    record AwaitingInputChanged(Set<PaneId> panes) implements AppEvent {
+        public AwaitingInputChanged {
+            panes = Set.copyOf(panes);
         }
     }
 

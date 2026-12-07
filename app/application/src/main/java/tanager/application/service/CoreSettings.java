@@ -133,7 +133,14 @@ public final class CoreSettings implements SettingsContributor {
                                         TerminalConfig.MIN_SCROLLBACK,
                                         TerminalConfig.MAX_SCROLLBACK,
                                         Optional.of(UNIT_LINES)),
-                                "scrollback")),
+                                "scrollback"),
+                        field(
+                                ConfigPath.of("terminal", "copyOnSelect"),
+                                new FieldType.Bool(),
+                                "copy",
+                                "clipboard",
+                                "select",
+                                "mouse")),
                 section("shell", 40, shellFields(tools)),
                 section(
                         "toolkit",
@@ -146,7 +153,22 @@ public final class CoreSettings implements SettingsContributor {
                                 ConfigPath.of("toolkit", "importClaudeProjects"),
                                 new FieldType.Bool(),
                                 "claude",
-                                "conversation")),
+                                "conversation"),
+                        // 다시 켤 때 창에서 돌던 대화를 이어 연다(#386)
+                        field(
+                                ConfigPath.of("toolkit", "resumeOnRestore"),
+                                new FieldType.Bool(),
+                                "claude",
+                                "resume",
+                                "restore",
+                                "startup"),
+                        // 사용률을 자동으로 연결한다(#390)
+                        field(
+                                ConfigPath.of("toolkit", "autoConnectUsage"),
+                                new FieldType.Bool(),
+                                "usage",
+                                "claude",
+                                "statusline")),
                 section(
                         "history",
                         70,

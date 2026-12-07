@@ -364,4 +364,17 @@ class ClaudeArtifactSourceTest {
         // then
         assertThat(found).hasSize(1).first().isInstanceOf(ClaudeArtifactSource.class);
     }
+
+    @Test
+    @DisplayName("스냅샷 줄의 상대 경로는 대화 cwd 의 구분자로 잇는다 — Windows 는 역슬래시(#374)")
+    void relativeSnapshotPathJoinsCwd() {
+        ShellEnvironment windows = new ShellEnvironment.Windows();
+
+        assertThat(ClaudeArtifactSource.under(windows, "C:\\work", "src\\a.txt"))
+                .contains(WorkspacePath.of(windows, "C:\\work\\src\\a.txt")
+                        .value()
+                        .orElseThrow());
+        assertThat(ClaudeArtifactSource.under(UBUNTU, "/home/user/work", "src/a.txt"))
+                .contains(path("/home/user/work/src/a.txt"));
+    }
 }

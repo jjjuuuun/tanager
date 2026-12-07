@@ -71,9 +71,12 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
             new CommandReader(),
             new AgentReader(),
             new MemoryReader(),
+            new AutoMemoryReader(),
             new RuleReader(),
             new McpReader(),
-            new SettingsReader());
+            new SettingsReader(),
+            // 계정 스킬(AccountSkillReader)도 읽는다 — 설정을 한 번만 합치게
+            new PluginReader());
 
     private final FileOpener opener;
 
@@ -137,7 +140,7 @@ public final class ClaudeToolkitProvider implements ToolkitProvider {
 
     @Override
     public Optional<ScanStamp> stamp(ToolkitQuery query) {
-        Collector out = Collector.stamping();
+        Collector out = Collector.stamping(opener);
         ClaudeLayout layout = ClaudeLayout.of(query, out);
         if (!layout.reachable()) {
             return Optional.empty();

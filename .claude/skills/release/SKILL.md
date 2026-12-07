@@ -12,6 +12,7 @@ argument-hint: "[vX.Y.Z]"
 1. 버전: 인자가 있으면 그것, 없으면 `.github/milestones.json` 에서 열린 마일스톤의 `release`. 형식 `vX.Y.Z[-pre]`. 이미 있는 태그면 중단(`git tag -l`).
 2. 마일스톤의 열린 이슈 0개: `gh api "repos/{owner}/{repo}/milestones?state=open" --jq '.[] | {title, open_issues}'`. 남아 있으면 목록을 보여 주고 멈춘다.
 3. `git fetch origin` 후 dev 최신 커밋의 CI 가 green: `gh run list --branch dev --workflow ci --limit 1`.
+3-1. 프로젝트 지침 확인: dev 의 `.claude/CLAUDE.md` 상태 줄이 **이번 버전의 릴리스**(`**<버전> 릴리스**(<날짜>, …)`)로 되어 있어야 한다(`git show origin/dev:.claude/CLAUDE.md | grep '상태:'`). "준비 중" 이거나 이전 버전이면 7-2 문서 PR 에서 고치기 전에는 릴리스 PR 을 열지 않는다(#385).
 4. hotfix 역병합 누락 확인: `git rev-list --no-merges origin/dev..origin/main` 이 비어 있어야 한다(릴리스 merge commit 은 dev 에 없는 게 정상이라 `--no-merges` 로 뺀다). 커밋이 나오면 역병합 PR 을 먼저 연다(`/pr` D).
 
 ## B. 변경 내역
@@ -28,6 +29,7 @@ argument-hint: "[vX.Y.Z]"
        ```
        - `SHA256SUMS.txt`: 위 파일들의 SHA-256 체크섬. PowerShell 에서 `Get-FileHash <파일> -Algorithm SHA256` 을 실행해 그 파일의 줄과 비교하거나(대소문자는 상관없음), 내려받은 폴더에서 `sha256sum -c SHA256SUMS.txt` 를 실행합니다(WSL · Git Bash).
        ```
+   - `.claude/CLAUDE.md` 상태 줄: **"<버전> 릴리스(<날짜>, <마일스톤>)"** 로 쓴다 — "준비 중"으로 쓰지 않는다. 이 PR 은 릴리스 PR 바로 전에 dev 에 들어가 그대로 main 에 실리므로, 릴리스 시점에 맞는 문장이어야 한다(#385). 날짜는 태그를 붙일 날, 바로 앞 릴리스는 "이전:" 목록으로 옮기고, 다음 마일스톤은 "다음은 …". 묻지 않고 고친다. 같은 PR 에서 `.claude/rules/*.md` · `.claude/agents/*.md` 의 사실 문구(지원 셸 · 모듈 · 상태)가 이번 릴리스와 맞는지 본다.
    - `README.md`(영어) · `README.ko.md`: 이번 릴리스 기준으로 갱신 — 맨 위 최신 릴리스 안내, Release 배지 버전(정적 배지 `badge/release-<버전>-blue`), "What works in <버전>", 로드맵 ✅. 설치 절의 체크섬 안내(`SHA256SUMS.txt` · `Get-FileHash`)가 이번 릴리스에 맞는지 본다 — 체크섬이 없는 이전 릴리스를 가리키는 단서(영어 "Releases after v0.4.0" · 한국어 "v0.4.0 다음 릴리스부터는")는 지운다. 다음 릴리스 내용은 "예정"으로만 쓴다. 빌드 안내에 dev 로 전환하라는 줄을 넣지 않는다.
 
 ## C. 릴리스 PR (dev → main)
@@ -51,6 +53,7 @@ argument-hint: "[vX.Y.Z]"
 ## D. 병합한 뒤
 10. `git fetch origin && git switch main && git pull --ff-only`
 11. `git tag -a <버전> -m "<버전> — <마일스톤 제목>"` → `git push origin <버전>`
+    - GitHub 이 이벤트를 늦게 처리하면 release 실행이 몇 분 뒤에야 생긴다. 실행이 안 보여도 **태그를 지우고 다시 올리지 않는다** — 두 번 돌아 중복 실행이 생긴다(v1.2.2, 2026-12-04). `gh api "repos/{owner}/{repo}/actions/runs?created=>…"` 로 10분 이상 기다린 뒤 판단한다.
 12. `gh run watch` 로 release 워크플로를 본다. 끝나면 Release 에 MSI · zip · `SHA256SUMS.txt` 가 다 있는지 본다(`gh release view <버전> --json assets --jq '.assets[].name'`, 프리릴리스는 MSI 없음). 실패하면 아래대로 고치고 결과를 보고한다.
     - 일시적 실패(네트워크 등)면 `gh run rerun <id> --failed`.
     - 워크플로 자체가 틀렸으면 `hotfix/<n>-<slug>`(main 에서 분기) PR 로 고치고 merge commit 으로 병합한다(`/pr`).
@@ -62,4 +65,4 @@ argument-hint: "[vX.Y.Z]"
 14. `git switch dev && git pull --ff-only` 로 돌아와 다음 마일스톤을 알린다.
 
 ## E. hotfix 패치 릴리스
-hotfix PR 에는 영어 노트 `docs/releases/<패치 버전>.md` 와 README 배지 · 안내 갱신을 함께 넣는다(태그가 main 에 붙으므로). hotfix PR 이 main 에 병합됐으면 C 를 건너뛰고 D 의 10~13 을 패치 버전으로 한 뒤, `/pr` D 의 역병합 PR 을 연다.
+hotfix PR 에는 영어 노트 `docs/releases/<패치 버전>.md` 와 README 배지 · 안내 갱신, **`.claude/CLAUDE.md` 상태 줄("<패치 버전> 릴리스(<날짜>, …)")** 을 함께 넣는다(태그가 main 에 붙으므로, #385). hotfix PR 이 main 에 병합됐으면 C 를 건너뛰고 D 의 10~13 을 패치 버전으로 한 뒤, `/pr` D 의 역병합 PR 을 연다.

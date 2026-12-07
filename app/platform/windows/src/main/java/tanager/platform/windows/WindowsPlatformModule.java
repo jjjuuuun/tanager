@@ -18,6 +18,7 @@ import tanager.application.port.out.LaunchCommand;
 import tanager.application.port.out.PathTranslation;
 import tanager.application.port.out.PlatformDirs;
 import tanager.application.port.out.PlatformModule;
+import tanager.application.port.out.ProgramRunner;
 import tanager.application.port.out.ResourceProbe;
 import tanager.application.port.out.ShellExecutables;
 import tanager.application.port.out.ShellIntegration;
@@ -29,6 +30,7 @@ import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.session.ShellProfile;
 import tanager.domain.session.WorkingDir;
+import tanager.domain.shared.PaneId;
 
 /** Windows 계열(10 · 11). WSL · PowerShell 5.1 · cmd · Git Bash 는 이 모듈이 맡는다(M2~). */
 public final class WindowsPlatformModule implements PlatformModule {
@@ -55,6 +57,7 @@ public final class WindowsPlatformModule implements PlatformModule {
     private final WslMountRoots mounts = new WslMountRoots();
     private final DirectoryProbe directories;
     private final HostFiles hostFiles;
+    private final ProgramRunner programs;
 
     /** ServiceLoader 용. 실제 프로세스 실행과 시스템 환경변수를 쓴다. */
     public WindowsPlatformModule() {
@@ -125,6 +128,8 @@ public final class WindowsPlatformModule implements PlatformModule {
                 .map(dir -> Path.of(dir, APP_FOLDER))
                 .orElseGet(() -> Path.of(fallbackHome, "AppData", "Roaming", APP_FOLDER));
         this.hostFiles = new WindowsHostFiles(mounts, new ProcessCommandRunner(), userProfile, env);
+        // 남의 프로그램(AI 도구의 --version, #392)을 돌린다 — 표준 출력 상한을 둔다
+        this.programs = new WindowsProgramRunner(new ProcessCommandRunner(ProgramRunner.MAX_OUTPUT_BYTES), env, files);
     }
 
     private static Optional<String> nonBlank(Function<String, Optional<String>> env, String name) {
@@ -162,6 +167,16 @@ public final class WindowsPlatformModule implements PlatformModule {
         return WindowsLaunchCommands.of(profile, dir, userProfile, wslenv, prompt, integration);
     }
 
+    /** WSL 셸에는 창 표시를 더한다({@link WindowsLaunchCommands#withPane}, #386). */
+    @Override
+    public LaunchCommand launchCommand(ShellProfile profile, WorkingDir dir, Integration integration, PaneId pane) {
+        Objects.requireNonNull(pane, "pane");
+        return WindowsLaunchCommands.withPane(
+                launchCommand(profile, dir, integration),
+                profile.env(),
+                WindowsAppProcesses.paneToken(ProcessHandle.current().pid(), pane));
+    }
+
     @Override
     public PlatformDirs dirs() {
         Path dir = appData;
@@ -195,6 +210,11 @@ public final class WindowsPlatformModule implements PlatformModule {
     @Override
     public HostFiles hostFiles() {
         return hostFiles;
+    }
+
+    @Override
+    public ProgramRunner programs() {
+        return programs;
     }
 
     /** 다크/라이트(#184)와 '애니메이션 효과'(#152) 설정을 레지스트리에서 읽는다. 부를 때마다 reg.exe 를 두 번 실행한다. */

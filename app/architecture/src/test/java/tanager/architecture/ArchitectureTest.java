@@ -154,6 +154,14 @@ class ArchitectureTest {
     }
 
     @Test
+    @DisplayName("버전 공급자(ToolVersionSource) 구현은 tanager.adapter.toolkit.. 에만 있다")
+    void toolVersionSourcesLiveInToolkitAdapters() {
+        ArchitectureRules.toolVersionSourcesLiveInToolkitAdapters(BASE)
+                .allowEmptyShould(true)
+                .check(production);
+    }
+
+    @Test
     @DisplayName("제품 코드는 네트워크 API(HTTP · 소켓 · URL 연결)를 쓰지 않는다")
     void noNetworkAccess() {
         ArchitectureRules.noNetworkAccess(BASE).allowEmptyShould(true).check(production);

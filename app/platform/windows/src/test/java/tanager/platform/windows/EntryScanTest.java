@@ -171,4 +171,28 @@ class EntryScanTest {
         @Override
         public void close() {}
     }
+
+    private static boolean whole(String text, String entry, int bufferSize) throws IOException {
+        return EntryScan.hasWholeEntry(channel(text), entry, ByteBuffer.allocate(bufferSize), 1000);
+    }
+
+    @Test
+    @DisplayName("정확한 항목: 값까지 같고 바로 NUL 이나 파일 끝이어야 한다 — p3 는 p30 에 맞지 않는다(#386)")
+    void wholeEntryMatchesExactly() throws IOException {
+        String pane = "TANAGER_PANE=10:p3";
+        for (int size : List.of(1, 2, 3, 7, 4096)) {
+            assertThat(whole("A=" + SECRET + "\0TANAGER_PANE=10:p3\0B=1\0", pane, size))
+                    .as("가운데, 버퍼 %d", size)
+                    .isTrue();
+            assertThat(whole("A=1\0TANAGER_PANE=10:p3", pane, size))
+                    .as("파일 끝, 버퍼 %d", size)
+                    .isTrue();
+            assertThat(whole("TANAGER_PANE=10:p30\0TANAGER_PANE=10:p\0X_TANAGER_PANE=10:p3\0", pane, size))
+                    .as("비슷한 것, 버퍼 %d", size)
+                    .isFalse();
+            assertThat(whole("TANAGER_PANE=11:p3\0", pane, size))
+                    .as("다른 앱, 버퍼 %d", size)
+                    .isFalse();
+        }
+    }
 }

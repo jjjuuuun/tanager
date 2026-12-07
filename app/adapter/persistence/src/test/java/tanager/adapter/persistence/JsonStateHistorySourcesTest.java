@@ -261,7 +261,7 @@ class JsonStateHistorySourcesTest {
 
         // then
         assertThat(saved().get("history").has("importedUntil")).isFalse();
-        assertThat(saved().get("schemaVersion").intValue()).isEqualTo(2);
+        assertThat(saved().get("schemaVersion").intValue()).isEqualTo(4);
     }
 
     private static JsonNode entryAt(JsonNode root, String rawPath) {
