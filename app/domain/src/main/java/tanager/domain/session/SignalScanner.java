@@ -15,6 +15,8 @@ import java.util.Objects;
  *   <li>DCS · SOS · PM · APC({@code ESC P · X · ^ · _}) 문자열 안의 BEL 도 벨이 아니다 — ST({@code ESC \}) 까지 건너뛴다(그림 프로토콜 · tmux
  *       통과 등).
  *   <li>CAN · SUB 는 진행 중인 시퀀스를 취소한다. OSC 안의 ESC 뒤 다른 글자는 OSC 를 취소하고 새 이스케이프 시퀀스를 시작한다(xterm 과 같다).
+ *   <li>ESC 바로 뒤의 BEL({@code ESC BEL})은 그 이스케이프를 끝낼 뿐 벨로 세지 않는다 — xterm 은 울리지만 실제 출력에 드물고, 벨은 보조 신호라
+ *       놓쳐도 제목 판정에 영향이 없다.
  * </ul>
  *
  * <p>불변 값이다. {@link #feed} 는 받은 배열을 바꾸지 않는다. 진행 중인 시퀀스가 없고 조각에 ESC · BEL 이 없으면 할당 없이 같은 결과를 돌려준다
@@ -33,6 +35,7 @@ public final class SignalScanner {
     // "0;" · "2;" — 번호와 구분자
     private static final int PREFIX = 2;
     private static final byte[] NO_BODY = new byte[0];
+    private static final TerminalSignal BELL_SIGNAL = new TerminalSignal.Bell();
 
     /** GROUND · ESCAPE · OSC 본문 · OSC 본문 중 ESC · 문자열(DCS 등) · 문자열 중 ESC. */
     private enum Mode {
@@ -87,7 +90,8 @@ public final class SignalScanner {
         byte[] buf = body.length == 0 ? NO_BODY : Arrays.copyOf(body, PREFIX + MAX_TITLE);
         int len = body.length;
         boolean skip = discarding;
-        List<TerminalSignal> signals = new ArrayList<>();
+        // 신호가 없는 조각(색 · 커서 이동만 있는 출력)이 대부분이다 — 신호가 처음 나올 때만 목록을 만든다(NFR-01)
+        List<TerminalSignal> signals = List.of();
         for (int i = from; i < chunk.length; i++) {
             byte b = chunk[i];
             switch (m) {
@@ -97,8 +101,14 @@ public final class SignalScanner {
                     if (at < 0) {
                         i = chunk.length;
                     } else if (chunk[at] == BEL) {
-                        signals.add(new TerminalSignal.Bell());
+                        signals = add(signals, BELL_SIGNAL);
                         i = at;
+                    } else if (at + 1 < chunk.length) {
+                        // ESC 다음 글자까지 바로 본다 — 색(CSI)은 GROUND 로 곧장 돌아간다
+                        m = afterEscape(chunk[at + 1]);
+                        len = 0;
+                        skip = false;
+                        i = at + 1;
                     } else {
                         m = Mode.ESCAPE;
                         i = at;
@@ -111,7 +121,7 @@ public final class SignalScanner {
                 }
                 case OSC -> {
                     if (b == BEL) {
-                        title(buf, len, skip, signals);
+                        signals = title(buf, len, skip, signals);
                         m = Mode.GROUND;
                     } else if (b == ESC) {
                         m = Mode.OSC_ESCAPE;
@@ -130,7 +140,7 @@ public final class SignalScanner {
                 }
                 case OSC_ESCAPE -> {
                     if (b == ST_END) {
-                        title(buf, len, skip, signals);
+                        signals = title(buf, len, skip, signals);
                         m = Mode.GROUND;
                     } else {
                         m = afterEscape(b);
@@ -185,10 +195,18 @@ public final class SignalScanner {
         };
     }
 
-    private static void title(byte[] buf, int len, boolean skip, List<TerminalSignal> signals) {
-        if (!skip && len >= PREFIX) {
-            signals.add(new TerminalSignal.Title(new String(buf, PREFIX, len - PREFIX, StandardCharsets.UTF_8)));
+    private static List<TerminalSignal> title(byte[] buf, int len, boolean skip, List<TerminalSignal> signals) {
+        if (skip || len < PREFIX) {
+            return signals;
         }
+        return add(signals, new TerminalSignal.Title(new String(buf, PREFIX, len - PREFIX, StandardCharsets.UTF_8)));
+    }
+
+    // 빈 목록(불변)이면 그때 만든다
+    private static List<TerminalSignal> add(List<TerminalSignal> signals, TerminalSignal signal) {
+        List<TerminalSignal> out = signals.isEmpty() ? new ArrayList<>(2) : signals;
+        out.add(signal);
+        return out;
     }
 
     private static int nextControl(byte[] chunk, int from) {

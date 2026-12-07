@@ -69,6 +69,8 @@ class SignalScannerTest {
                         concat(utf8("\u001b]0;잘림\u001b]2;새 제목"), utf8("\u0007")),
                         List.of(title("새 제목"))),
                 Arguments.of("CSI 시퀀스 뒤의 BEL 은 벨", utf8("\u001b[31mred\u001b[0m\u0007"), List.of(BELL)),
+                Arguments.of("ESC 바로 뒤의 BEL 은 이스케이프를 끝낼 뿐 벨이 아니다", utf8("\u001b\u0007x\u0007"), List.of(BELL)),
+                Arguments.of("ESC ESC ] 는 두 번째 ESC 부터 OSC 다", utf8("\u001b\u001b]0;✳ a\u0007"), List.of(title("✳ a"))),
                 Arguments.of(
                         "제목 · 벨 · 제목이 순서대로",
                         concat(oscBel("0;◐ a"), utf8("x\u0007y"), oscSt("0;✳ a")),
