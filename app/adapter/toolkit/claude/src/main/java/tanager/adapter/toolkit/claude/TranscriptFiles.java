@@ -25,16 +25,25 @@ import tools.jackson.databind.json.JsonMapper;
  * 아니면 넣는다. 새로 만들었는지는 결과({@code toolUseResult.type} = {@code create}, 문구 "File created successfully")로 안다. 형식은 공개
  * 사양이 아니라 실제 기록의 키 모양을 보고 정했다(2026-12-02, Claude Code 2.1.334) — 모르는 모양의 줄은 건너뛴다.
  *
+ * <p>되감기 스냅샷 줄({@code file-history-snapshot}, #374)에서는 경로마다 판 1 의 백업 이름만 처음 것을 모은다 — 그 대화가 처음 손대기 전 내용의
+ * 파일 이름이다. {@code backupFileName} 이 null 이면 그때 파일이 없었다.
+ *
  * <p>기록은 뒤에 덧붙기만 하므로 지난 결과에서 이어 읽는다({@link #resume}). 줄바꿈이 없는 마지막 줄(쓰는 중)은 다음에 읽는다.
  *
  * @param offset 여기까지 읽었다(바이트)
  * @param cwd 첫 cwd — 대화를 시작한 폴더
  * @param pending 결과를 기다리는 호출(id → 경로 · 새 파일일 수 있는가)
  * @param files 경로 원문 → 한 일(나중에 손댄 것이 뒤)
+ * @param firstBackups 스냅샷 줄의 경로 원문(절대 또는 cwd 기준) → 판 1 백업 이름. 비면 그때 파일이 없었다
  */
-record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pending, Map<String, Change> files) {
+record TranscriptFiles(
+        long offset,
+        Optional<String> cwd,
+        Map<String, Call> pending,
+        Map<String, Change> files,
+        Map<String, Optional<String>> firstBackups) {
 
-    static final TranscriptFiles EMPTY = new TranscriptFiles(0, Optional.empty(), Map.of(), Map.of());
+    static final TranscriptFiles EMPTY = new TranscriptFiles(0, Optional.empty(), Map.of(), Map.of(), Map.of());
 
     /** 이보다 긴 줄은 버린다 — 파일 도구 호출은 쓴 내용을 담아도 이보다 훨씬 짧다. */
     static final int MAX_LINE = 16 * 1024 * 1024;
@@ -46,6 +55,7 @@ record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pend
     private static final byte[] FILE_PATH = ascii("\"file_path\"");
     private static final byte[] NOTEBOOK_PATH = ascii("\"notebook_path\"");
     private static final byte[] CWD = ascii("\"cwd\"");
+    private static final byte[] SNAPSHOT = ascii("\"file-history-snapshot\"");
     // 결과 문구는 한 줄이다. 이보다 길면 파일 도구의 결과가 아니다 — 글자로 만들지 않는다
     private static final int MAX_RESULT_CHARS = 4096;
 
@@ -56,6 +66,7 @@ record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pend
         pending = Map.copyOf(pending);
         // 순서를 지키는 사본
         files = Collections.unmodifiableMap(new LinkedHashMap<>(files));
+        firstBackups = Map.copyOf(firstBackups);
     }
 
     /** {@code in} 은 {@link #offset} 자리의 기록이다. 끝까지 읽은 새 결과 — 취소됐으면 읽은 데까지. 스트림을 닫는 것은 부르는 쪽이다. */
@@ -131,22 +142,25 @@ record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pend
         private Optional<String> cwd;
         private final Map<String, Call> pending;
         private final Map<String, Change> files;
+        private final Map<String, Optional<String>> firstBackups;
 
         Reader(TranscriptFiles from) {
             this.cwd = from.cwd;
             this.pending = new HashMap<>(from.pending);
             this.files = new LinkedHashMap<>(from.files);
+            this.firstBackups = new HashMap<>(from.firstBackups);
         }
 
         TranscriptFiles result(long offset) {
-            return new TranscriptFiles(offset, cwd, pending, files);
+            return new TranscriptFiles(offset, cwd, pending, files, firstBackups);
         }
 
         void line(byte[] line, int length) {
             boolean call = contains(line, length, TOOL_USE)
                     && (contains(line, length, FILE_PATH) || contains(line, length, NOTEBOOK_PATH));
             boolean answer = !pending.isEmpty() && contains(line, length, TOOL_RESULT);
-            if (!call && !answer && (cwd.isPresent() || !contains(line, length, CWD))) {
+            boolean snapshot = contains(line, length, SNAPSHOT);
+            if (!call && !answer && !snapshot && (cwd.isPresent() || !contains(line, length, CWD))) {
                 return;
             }
             try (JsonParser p = JSON.createParser(new ByteArrayInputStream(line, 0, length))) {
@@ -171,6 +185,7 @@ record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pend
                     case "cwd" -> folder = StreamingJson.string(p);
                     case "message" -> message(p, calls, answers);
                     case "toolUseResult" -> resultType = resultType(p);
+                    case "snapshot" -> snapshot(p);
                     default -> p.skipChildren();
                 }
             }
@@ -188,6 +203,45 @@ record TranscriptFiles(long offset, Optional<String> cwd, Map<String, Call> pend
                     }
                 }
             }
+        }
+
+        // {"trackedFileBackups": {경로: {"backupFileName": 이름 | null, "version": 판, ...}}} — 판 1 만, 경로마다 처음 것만
+        private void snapshot(JsonParser p) {
+            if (!StreamingJson.enterObject(p)) {
+                return;
+            }
+            for (String key = p.nextName(); key != null; key = p.nextName()) {
+                p.nextToken();
+                if (!key.equals("trackedFileBackups") || !StreamingJson.enterObject(p)) {
+                    p.skipChildren();
+                    continue;
+                }
+                for (String path = p.nextName(); path != null; path = p.nextName()) {
+                    p.nextToken();
+                    Optional<Optional<String>> found = backup(p);
+                    if (found.isPresent()) {
+                        firstBackups.putIfAbsent(path, found.get());
+                    }
+                }
+            }
+        }
+
+        // 판 1 이면 백업 이름(null 이면 empty), 아니면 empty
+        private static Optional<Optional<String>> backup(JsonParser p) {
+            if (!StreamingJson.enterObject(p)) {
+                return Optional.empty();
+            }
+            Optional<String> name = Optional.empty();
+            boolean first = false;
+            for (String key = p.nextName(); key != null; key = p.nextName()) {
+                p.nextToken();
+                switch (key) {
+                    case "backupFileName" -> name = StreamingJson.string(p);
+                    case "version" -> first = StreamingJson.number(p).equals(Optional.of("1"));
+                    default -> p.skipChildren();
+                }
+            }
+            return first ? Optional.of(name) : Optional.empty();
         }
 
         private void touch(Call call, String text, Optional<String> resultType) {

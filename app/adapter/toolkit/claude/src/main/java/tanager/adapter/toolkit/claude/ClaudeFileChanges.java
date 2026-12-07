@@ -25,9 +25,10 @@ import tanager.domain.toolkit.FileText;
 import tanager.domain.toolkit.TouchedFile;
 
 /**
- * 대화가 고친 파일의 바뀐 내용(#374). 이전 내용은 Claude Code 의 되감기 스냅샷 {@code <사용자 폴더>/file-history/<대화 ID>/<해시>@v<판>} 에서
- * 읽는다 — 해시는 그 환경의 절대 경로 글자(도구 호출의 {@code file_path} 그대로)의 SHA-256 앞 16자다. 형식은 공개 사양이 아니라 실제 폴더 · 대화 기록의
- * {@code file-history-snapshot} 줄을 보고 정했다(2026-12-04).
+ * 대화가 고친 파일의 바뀐 내용(#374). 이전 내용은 Claude Code 의 되감기 스냅샷 {@code <사용자 폴더>/file-history/<대화 ID>/<이름>} 에서
+ * 읽는다. 이름은 먼저 대화 기록의 {@code file-history-snapshot} 줄이 적은 판 1 의 {@code backupFileName} 을 쓰고({@link #firstBackups}, 목록을
+ * 읽을 때 알려 준다), 없으면 {@code <해시>@v1} 로 찾는다 — 해시는 그 환경의 절대 경로 글자(도구 호출의 {@code file_path} 그대로)의 SHA-256 앞
+ * 16자다. 형식은 공개 사양이 아니라 실제 폴더 · 대화 기록을 보고 정했다(2026-12-04).
  *
  * <ul>
  *   <li><b>이전</b> = 판 1: 그 대화가 파일 도구로 처음 손대기 직전 내용. 공식 문서는 체크포인트 100개를 넘어 지울 때도 파일마다 첫 스냅샷은 남긴다고
@@ -43,6 +44,9 @@ final class ClaudeFileChanges {
     /** 들고 있을 요약 수(LRU). */
     static final int MAX_ENTRIES = 4096;
 
+    /** 판 1 백업 이름을 들고 있을 대화 수(LRU). */
+    static final int MAX_CONVERSATIONS = 256;
+
     private static final String HISTORY = "file-history";
     private static final String FIRST = "@v1";
     private static final int HASH_CHARS = 16;
@@ -51,7 +55,8 @@ final class ClaudeFileChanges {
 
     private record Stamp(long size, FileTime modified) {}
 
-    private record Entry(Optional<Stamp> backup, Optional<Stamp> now, ChangeSummary summary) {}
+    private record Entry(
+            Optional<Path> backupFile, Optional<Stamp> backup, Optional<Stamp> now, ChangeSummary summary) {}
 
     /** 비교할 두 파일. */
     private record Sides(Optional<Path> backup, Optional<Path> now) {}
@@ -64,8 +69,22 @@ final class ClaudeFileChanges {
         }
     };
 
+    private final Map<ConversationId, Map<WorkspacePath, Optional<String>>> firstBackups =
+            new LinkedHashMap<>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(
+                        Map.Entry<ConversationId, Map<WorkspacePath, Optional<String>>> eldest) {
+                    return size() > MAX_CONVERSATIONS;
+                }
+            };
+
     ClaudeFileChanges(FileOpener opener) {
         this.opener = Objects.requireNonNull(opener, "opener");
+    }
+
+    /** 대화 기록의 스냅샷 줄이 적은 판 1 백업 이름(비면 그때 파일이 없었다). 목록을 읽을 때 부른다. */
+    synchronized void firstBackups(ConversationId conversation, Map<WorkspacePath, Optional<String>> backups) {
+        firstBackups.put(conversation, Map.copyOf(backups));
     }
 
     FileChange change(ProviderQuery query, ChangedFile file) {
@@ -102,17 +121,18 @@ final class ClaudeFileChanges {
         Optional<Stamp> now = sides.get().now().flatMap(ClaudeFileChanges::stamp);
         Optional<Entry> known = known(key);
         if (known.isPresent()
+                && known.get().backupFile().equals(sides.get().backup())
                 && known.get().backup().equals(backup)
                 && known.get().now().equals(now)) {
             return known.get().summary();
         }
         ChangeSummary summary = compare(sides.get()).summary();
-        remember(key, new Entry(backup, now, summary));
+        remember(key, new Entry(sides.get().backup(), backup, now, summary));
         return summary;
     }
 
     // 스냅샷이 있으면 그 판, 새로 만든 파일이면 빈 쪽. 어느 것도 아니면 비교할 수 없다
-    private static Optional<Sides> sides(ProviderQuery query, ChangedFile file) {
+    private Optional<Sides> sides(ProviderQuery query, ChangedFile file) {
         Optional<Path> history = ClaudeFiles.locations(query)
                 .userDir()
                 .map(dir ->
@@ -120,8 +140,20 @@ final class ClaudeFileChanges {
         if (history.isEmpty()) {
             return Optional.empty();
         }
-        Optional<Path> backup = Optional.empty();
-        for (String candidate : spellings(file.file().file().path())) {
+        Optional<Path> now = query.host().apply(file.file().file());
+        Optional<Optional<String>> recorded =
+                recorded(file.conversation(), file.file().file());
+        if (recorded.isPresent() && recorded.get().isEmpty()) {
+            // 처음 손대기 전에는 없던 파일 — 빈 파일과 비교한다
+            return Optional.of(new Sides(Optional.empty(), now));
+        }
+        Optional<Path> backup = recorded.flatMap(name -> name)
+                .filter(ClaudeFileChanges::plainName)
+                .map(history.get()::resolve)
+                .filter(Files::isRegularFile);
+        for (String candidate : backup.isPresent()
+                ? List.<String>of()
+                : spellings(file.file().file().path())) {
             Path each = history.get().resolve(hash(candidate) + FIRST);
             if (Files.isRegularFile(each)) {
                 backup = Optional.of(each);
@@ -131,8 +163,19 @@ final class ClaudeFileChanges {
         if (backup.isEmpty() && file.file().change() != TouchedFile.Change.CREATED) {
             return Optional.empty();
         }
-        Optional<Path> now = query.host().apply(file.file().file());
         return Optional.of(new Sides(backup, now));
+    }
+
+    private synchronized Optional<Optional<String>> recorded(ConversationId conversation, WorkspacePath path) {
+        return Optional.ofNullable(firstBackups.get(conversation)).map(backups -> backups.get(path));
+    }
+
+    // 기록이 적은 이름은 그 대화의 스냅샷 폴더 안 파일 이름이어야 한다 — 밖을 가리키면 쓰지 않는다
+    private static boolean plainName(String name) {
+        return !name.isEmpty()
+                && !name.equals(".")
+                && !name.equals("..")
+                && name.chars().noneMatch(c -> c == '/' || c == '\\' || c == ':');
     }
 
     // 경로는 정규화돼 있다(드라이브 글자는 대문자). 기록이 소문자 드라이브로 썼을 수도 있다

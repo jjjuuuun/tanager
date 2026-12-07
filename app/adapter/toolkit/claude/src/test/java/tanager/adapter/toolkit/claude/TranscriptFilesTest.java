@@ -6,11 +6,14 @@ import static tanager.adapter.toolkit.claude.Transcripts.call;
 import static tanager.adapter.toolkit.claude.Transcripts.created;
 import static tanager.adapter.toolkit.claude.Transcripts.done;
 import static tanager.adapter.toolkit.claude.Transcripts.failed;
+import static tanager.adapter.toolkit.claude.Transcripts.snapshot;
 import static tanager.adapter.toolkit.claude.Transcripts.updated;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -144,5 +147,48 @@ class TranscriptFilesTest {
         assertThat(read(call(CWD, "t1", "Write", "/w/a.txt"), created(CWD, "t1", "/w/a.txt"))
                         .toString())
                 .doesNotContain(Transcripts.SECRET);
+    }
+
+    @Test
+    @DisplayName("되감기 스냅샷 줄에서 경로마다 판 1 의 백업 이름을 처음 것만 모은다 — null 은 그때 파일이 없었다는 뜻이다")
+    void firstBackups() throws IOException {
+        // given
+        Map<String, String> first = new LinkedHashMap<>();
+        first.put("/w/a.txt", "aaaa@v1");
+        first.put("/w/new.txt", null);
+        Map<String, String> later = new LinkedHashMap<>();
+        later.put("/w/a.txt", "bbbb@v1");
+        later.put("rel/b.txt", "cccc@v1");
+
+        // when
+        TranscriptFiles files = read(
+                snapshot(1, first),
+                snapshot(2, Map.of("/w/a.txt", "aaaa@v2", "/w/late.txt", "dddd@v2")),
+                snapshot(1, later));
+
+        // then
+        assertThat(files.firstBackups())
+                .containsOnly(
+                        entry("/w/a.txt", Optional.of("aaaa@v1")),
+                        entry("/w/new.txt", Optional.empty()),
+                        entry("rel/b.txt", Optional.of("cccc@v1")));
+        assertThat(files.files()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("이어 읽어도 앞서 모은 백업 이름은 남는다")
+    void firstBackupsResume() throws IOException {
+        // given
+        byte[] head = bytes(snapshot(1, Map.of("/w/a.txt", "aaaa@v1")));
+
+        // when
+        TranscriptFiles first = read(TranscriptFiles.EMPTY, head);
+        byte[] all = (new String(head, StandardCharsets.UTF_8) + snapshot(1, Map.of("/w/b.txt", "bbbb@v1")) + "\n")
+                .getBytes(StandardCharsets.UTF_8);
+        TranscriptFiles next = read(first, all);
+
+        // then
+        assertThat(next.firstBackups())
+                .containsOnly(entry("/w/a.txt", Optional.of("aaaa@v1")), entry("/w/b.txt", Optional.of("bbbb@v1")));
     }
 }

@@ -1,6 +1,9 @@
 package tanager.adapter.toolkit.claude;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static tanager.adapter.toolkit.claude.Transcripts.call;
+import static tanager.adapter.toolkit.claude.Transcripts.snapshot;
+import static tanager.adapter.toolkit.claude.Transcripts.updated;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,11 +23,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.out.ProviderQuery;
+import tanager.application.port.out.ScanSink;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
+import tanager.domain.toolkit.ArtifactPart;
 import tanager.domain.toolkit.ChangeSummary;
 import tanager.domain.toolkit.ChangedFile;
+import tanager.domain.toolkit.ConversationScope;
 import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.FileText;
 import tanager.domain.toolkit.ProviderId;
@@ -252,5 +259,88 @@ class ClaudeFileChangesTest {
         // then
         assertThat(failed).isEqualTo(ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT));
         assertThat(again).isEqualTo(ChangeSummary.counted(1, 0));
+    }
+
+    private void transcript(String... lines) throws IOException {
+        Path file = root.resolve("home/user/.claude/projects/-home-user-work").resolve(C1.value() + ".jsonl");
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, String.join("\n", lines) + "\n");
+    }
+
+    private void scan() {
+        source.scan(query(), ConversationScope.of(path(UBUNTU, "/home/user/work")), new ScanSink<>() {
+            @Override
+            public void found(ArtifactPart part) {}
+
+            @Override
+            public boolean cancelled() {
+                return false;
+            }
+        });
+    }
+
+    @Test
+    @DisplayName("대화 기록의 스냅샷 줄이 적은 판 1 백업을 먼저 쓴다 — 이름이 해시 규칙과 달라도 찾는다")
+    void snapshotLineFirst() throws IOException {
+        // given
+        Files.writeString(history.resolve("custom-name@v1"), "a\nb\n");
+        backup(FILE, 1, "unrelated\n");
+        now("a\nB\n");
+        transcript(
+                snapshot(1, Map.of(FILE, "custom-name@v1")),
+                call("/home/user/work", "t1", "Edit", FILE),
+                updated("/home/user/work", "t1", FILE));
+        scan();
+
+        // when
+        FileChange change = source.change(query(), changed(TouchedFile.Change.EDITED));
+
+        // then
+        assertThat(change.summary()).isEqualTo(ChangeSummary.counted(1, 1));
+        assertThat(source.summary(query(), changed(TouchedFile.Change.EDITED))).isEqualTo(ChangeSummary.counted(1, 1));
+    }
+
+    @Test
+    @DisplayName("스냅샷 줄이 그때 파일이 없었다고(null) 하면 고친 파일도 빈 파일과 비교한다 — 대화 기록의 cwd 기준 상대 경로도 찾는다")
+    void snapshotLineAbsentAndRelative() throws IOException {
+        // given
+        now("x\n");
+        Map<String, String> backups = new LinkedHashMap<>();
+        backups.put("a.txt", null);
+        transcript(
+                call("/home/user/work", "t1", "Edit", FILE),
+                updated("/home/user/work", "t1", FILE),
+                snapshot(1, backups));
+        scan();
+
+        // when
+        FileChange change = source.change(query(), changed(TouchedFile.Change.EDITED));
+
+        // then
+        assertThat(change)
+                .isInstanceOfSatisfying(
+                        FileChange.Compared.class, c -> assertThat(c.created()).isTrue());
+        assertThat(change.summary()).isEqualTo(ChangeSummary.counted(1, 0));
+    }
+
+    @Test
+    @DisplayName("스냅샷 줄의 백업 이름이 폴더 밖을 가리키거나 없으면 해시 규칙으로 찾는다")
+    void snapshotLineUnsafeFallsBack() throws IOException {
+        // given
+        Files.writeString(root.resolve("home/user/.claude/secret@v1"), "secret\n");
+        backup(FILE, 1, "a\n");
+        now("a\nb\n");
+        transcript(
+                snapshot(1, Map.of(FILE, "../secret@v1")),
+                call("/home/user/work", "t1", "Edit", FILE),
+                updated("/home/user/work", "t1", FILE));
+        scan();
+
+        // when
+        FileChange change = source.change(query(), changed(TouchedFile.Change.EDITED));
+
+        // then
+        assertThat(change.summary()).isEqualTo(ChangeSummary.counted(1, 0));
+        assertThat(opened).noneMatch(file -> file.getFileName().toString().equals("secret@v1"));
     }
 }
