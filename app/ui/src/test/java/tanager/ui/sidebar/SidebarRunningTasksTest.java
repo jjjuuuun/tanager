@@ -207,19 +207,34 @@ class SidebarRunningTasksTest {
     }
 
     @Test
-    @DisplayName("창에 붙지 않은 사이드바는 일이 있어도 경과 시간 타이머를 돌리지 않는다 — 떼어 낸 패널이 타이머로 남지 않게")
-    void noTickWhileDetached() {
+    @DisplayName("경과 시간 타이머는 일이 있고 창에 붙어 있을 때만 돈다 — 붙지 않음 · 붙음 · 뗌 · 다시 붙음 · 일 없음")
+    void ticksOnlyWhileAttached() {
         // given
         SidebarPanel panel = panel();
+        AtomicReference<Boolean> attached = new AtomicReference<>(false);
 
         // when
-        boolean ticking = onEdt(() -> {
+        List<Boolean> ticking = onEdt(() -> {
+            List<Boolean> seen = new ArrayList<>();
+            panel.attachedBy(attached::get);
             panel.runningTasks(Map.of(REF1, List.of(REVIEW)));
-            return panel.ticking();
+            seen.add(panel.ticking());
+            attached.set(true);
+            panel.attachmentChanged();
+            seen.add(panel.ticking());
+            attached.set(false);
+            panel.attachmentChanged();
+            seen.add(panel.ticking());
+            attached.set(true);
+            panel.attachmentChanged();
+            seen.add(panel.ticking());
+            panel.runningTasks(Map.of());
+            seen.add(panel.ticking());
+            return seen;
         });
 
         // then
-        assertThat(ticking).isFalse();
+        assertThat(ticking).containsExactly(false, true, false, true, false);
     }
 
     @Test

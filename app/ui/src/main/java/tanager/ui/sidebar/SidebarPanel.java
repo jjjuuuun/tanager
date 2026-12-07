@@ -23,6 +23,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import javax.swing.AbstractAction;
@@ -149,6 +150,8 @@ public final class SidebarPanel {
     // 실행 중인 대화가 돌리는 일(#378)과, 일 줄의 경과 시간을 1초마다 다시 그리는 타이머(일이 있을 때만 돈다)
     private Map<ConversationRef, List<RunningTask>> tasks = Map.of();
     private final Timer taskTick = new Timer(TASK_TICK_MS, e -> repaintTasks());
+    // 트리가 창에 붙어 있는가 — 붙어 있을 때만 타이머를 돌린다(테스트는 바꿔 끼운다)
+    private BooleanSupplier attached;
     // 다시 투영하며 선택을 되살리는 중 — 사용자가 고른 것이 아니라 알리지 않는다
     private boolean restoring;
     private boolean pending;
@@ -201,9 +204,10 @@ public final class SidebarPanel {
         bindOpen();
         bindDrag();
         // 창에 붙거나 떨어질 때 경과 시간 타이머를 맞춘다(#378)
+        attached = tree::isDisplayable;
         tree.addHierarchyListener(e -> {
             if ((e.getChangeFlags() & HierarchyEvent.DISPLAYABILITY_CHANGED) != 0) {
-                tick();
+                attachmentChanged();
             }
         });
         tree.addTreeSelectionListener(e -> {
@@ -370,9 +374,19 @@ public final class SidebarPanel {
         requestRefresh();
     }
 
+    /** 창에 붙거나 떨어졌다(트리의 계층 변화). EDT. */
+    void attachmentChanged() {
+        tick();
+    }
+
+    /** 붙어 있는가를 바꿔 끼운다(테스트용 — 화면 없이 붙음 · 뗌을 흉내). */
+    void attachedBy(BooleanSupplier attached) {
+        this.attached = Objects.requireNonNull(attached, "attached");
+    }
+
     // 일이 있고 화면에 붙어 있을 때만 1초 타이머를 돌린다 — 떼어 낸 패널이 타이머로 남지 않게
     private void tick() {
-        if (tasks.isEmpty() || !tree.isDisplayable()) {
+        if (tasks.isEmpty() || !attached.getAsBoolean()) {
             taskTick.stop();
         } else if (!taskTick.isRunning()) {
             taskTick.start();
@@ -386,7 +400,7 @@ public final class SidebarPanel {
 
     // 보이는 일 줄만 다시 그린다 — 줄 모양은 그대로고 경과 시간 글자만 바뀐다
     private void repaintTasks() {
-        if (!tree.isDisplayable()) {
+        if (!attached.getAsBoolean()) {
             taskTick.stop();
             return;
         }
