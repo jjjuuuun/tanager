@@ -68,8 +68,8 @@
 ### 결정
 2 를 택한다.
 - **넣는 줄**(`UsageScripts`): 사용률 줄은 그대로 두고 컨텍스트 줄을 더한다. 컨텍스트 줄은 `session_id` · `context_window` 만 꺼내 `<사용률 파일 옆>/tanager-context/<세션 ID>.json`(`ClaudeLocations.contextDir()`, 사용률 파일을 옮기면 따라간다)에 `{"session_id":…, "context_window":{…}}` 를 남긴다. 대화 경로 · 이름 같은 나머지는 남기지 않는다.
-  - 원자적: 같은 폴더의 프로세스별 임시 파일 `<세션 ID>.json.<pid>.tmp`(같은 대화의 상태줄이 겹쳐 돌아도 비운 파일을 옮기지 않게)에 쓰고 bash `mv -f` · PowerShell `[IO.File]::Replace(…, [NullString]::Value)`(없으면 `Move`). PowerShell 은 `$null` 을 빈 글자로 넘겨 `Replace` 가 실패한다 — 실측.
-  - 정리: 그 대화의 파일을 **처음 만들 때만** 7일 넘게 바뀌지 않은 `*.json*` 을 지운다(bash `find -maxdepth 1 -type f -mtime +6 -delete` — 시작점이 링크면 따라가지 않는다, PowerShell `Get-ChildItem | Where-Object LastWriteTime` — 폴더가 링크 · junction 이면 하지 않는다). 매번 돌지 않아 상태줄이 느려지지 않고, 파일 수는 최근 7일의 대화 수로 묶인다.
+  - 원자적: 같은 폴더의 프로세스별 임시 파일 `<세션 ID>.json.<pid>.tmp`(같은 대화의 상태줄이 겹쳐 돌아도 비운 파일을 옮기지 않게)에 쓰고 bash `mv -f` · PowerShell `[IO.File]::Replace(…, [NullString]::Value)`(없으면 `Move`). PowerShell 은 `$null` 을 빈 글자로 넘겨 `Replace` 가 실패한다 — 실측. 옮기기 · 바꿔치기가 실패하면(대상이 읽기 전용 등) 그 임시 파일을 곧바로 지운다(bash `… && mv -f T F || rm -f T`, PowerShell 안쪽 `catch` 의 `[IO.File]::Delete`) — 돌 때마다 쌓이지 않는다.
+  - 정리: 그 대화의 파일을 **처음 만들 때만** 7일 넘게 바뀌지 않은 파일 중 이 기능이 만드는 두 모양(`*.json` · `*.json.*.tmp`)만 지운다 — 하위 폴더와 다른 모양(`x.jsonl` · `notes.json.bak` 등)은 둔다(bash `find -maxdepth 1 -type f \( -name '*.json' -o -name '*.json.*.tmp' \) -mtime +6 -delete >/dev/null` — 시작점이 링크면 따라가지 않고, Git Bash 에서 Windows `find.exe` 가 잡혀도 출력이 상태줄에 섞이지 않는다, PowerShell `Get-ChildItem | Where-Object LastWriteTime` — 폴더가 링크 · junction 이면 하지 않는다). 매번 돌지 않아 상태줄이 느려지지 않는다. 파일 수는 최근 7일의 대화 수에, 프로세스가 죽어 남은 임시 파일(다음 정리 때 지워짐)을 더한 만큼으로 묶인다.
   - 세션 ID 가 대화 ID 형식(`[A-Za-z0-9_][A-Za-z0-9_-]*`)이 아니면 쓰지 않는다 — 파일 이름이 폴더를 벗어나지 않는다. 폴더는 부모가 있을 때 한 단계만 만든다(bash `mkdir`, PowerShell 은 부모를 확인한 뒤 `CreateDirectory`). `session_id` 가 문자열이 아니면(`null`) 쓰지 않는다.
   - bash 줄은 POSIX sh(dash) 문법만 쓴다(`#!/bin/sh` 스크립트도 고친다 — `shellOf` 가 sh 계열을 BASH 로 본다). 실패해도 스크립트를 끝내지 않는 규칙은 사용률 줄과 같다.
 - **연결됨 판정**(`UsageLinks.connected`): 사용률 파일 경로가 든 줄과 컨텍스트 폴더 경로가 든 줄이 **둘 다** 있을 때. 하나라도 빠졌으면 `withLines` 가 입력 줄 바로 다음에 **빠진 줄만** 넣는다 — 옛 연결(사용률 줄만)은 컨텍스트 줄 하나가 더해진다. 있던 줄(사용자가 고친 사용률 줄 포함)은 한 글자도 바꾸지 않으므로 선택지 1 의 "사용자가 고친 줄" 판정이 필요 없다.
@@ -81,6 +81,7 @@
 - 감수하는 것:
   - 상태줄이 돌 때마다 프로세스를 몇 개 더 띄운다(bash: `tr` · `grep` · `mv`, 첫 쓰기 때 `mkdir` · `find`). Git Bash 에서는 수십 ms 일 수 있다 — 상태줄은 300ms 디바운스 뒤 비동기로 돈다.
   - `context_window` 를 중괄호 한 겹까지만 안다(`current_usage`). 더 깊어지면 bash 줄은 아무것도 남기지 않는다(조용히 없음).
+  - bash 줄은 jq 없이 글자로 찾으므로, 맨 위가 아닌 객체 안에 `"session_id"` 키가 먼저 나오면 그 값을 쓸 수 있다. 대화 ID 형식 검사로 폴더 밖에는 쓰지 않고, 읽는 쪽이 파일 이름과 `session_id` 를 맞춰 보므로 다른 창에 잘못 보이지는 않는다(그 대화의 값이 빠질 뿐).
   - 7일 넘게 아무 이벤트가 없던 대화가 다시 답하면 그때 파일을 다시 만든다 — 그사이 다른 대화가 시작돼 지워졌으면 다음 답까지 값이 없다.
   - 자동 연결이 꺼져 있거나 안내만 하는 경우(인라인 명령 등)는 사용자가 연결 방법 창의 두 줄을 붙여야 한다.
   - #390 으로 연결했지만 업그레이드할 수 없는 사용자(홈 밖 스크립트 · 자동 연결 끔 · 인코딩 등)는 사용률은 계속 보이는데 연결 방법 창이 "연결 안 됨 — <이유>" 를 보인다. 컨텍스트 줄이 없다는 점에서는 맞는 말이라 따로 상태를 두지 않았다 — 혼란스럽다는 의견이 오면 "사용률만 연결됨" 상태를 더한다.
