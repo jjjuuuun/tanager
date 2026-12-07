@@ -126,10 +126,16 @@ final class DataNodes {
     // 폴더 이름이 대화 ID 가 아니면 그대로 보인다
     private static FileNode row(
             Kind kind, String folder, StoredItem item, ConversationTitles titles, Instant now, ZoneId zone) {
-        String label = ConversationId.parse(folder)
+        Optional<ConversationId> conversation = ConversationId.parse(folder);
+        String label = conversation
                 .map(id -> ArtifactNodes.label(item.path().env(), id, titles))
                 .orElse(folder);
+        // 보관한 대화(#377)의 것은 흐리게, 툴팁에 보관 표시 — 산출물 화면 · 사이드바와 같다(#408)
+        boolean archived = conversation
+                .filter(id -> titles.archived(item.path().env(), id))
+                .isPresent();
         FileNode row = ArtifactNodes.folder(folder, label, item, now, zone);
+        String tip = label + " · " + row.tooltip();
         FileNode.Opens opens = switch (kind) {
             case CONVERSATION -> FileNode.Opens.CONTAINING_FOLDER;
             case REWIND, SESSION_ENV -> FileNode.Opens.FOLDER;
@@ -138,8 +144,10 @@ final class DataNodes {
                 folder,
                 label,
                 row.detail(),
-                label + " · " + row.tooltip(),
-                false,
+                conversation
+                        .map(id -> ArtifactNodes.archivedTip(item.path().env(), id, titles, tip))
+                        .orElse(tip),
+                archived,
                 Optional.of(new FileNode.Target(item.path(), opens, true)),
                 List.of());
     }

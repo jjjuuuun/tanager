@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Rectangle;
+import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -195,6 +196,26 @@ class FileTreeControllerTest {
         JLabel name = (JLabel) ((Container) row).getComponent(0);
         assertThat(name.getText()).isEqualTo("<html><b>x");
         assertThat(name.getClientProperty(BasicHTML.propertyKey)).isNull();
+    }
+
+    @Test
+    @DisplayName("툴팁도 HTML 로 읽히지 않는다 — 대화 이름은 사용자가 쓴 글이다(#408)")
+    void tooltipsAreNotHtml() {
+        // given
+        FileNode named =
+                new FileNode("c1", "<html><b>x", "", "<html><b>x · 대화 ID c1", false, Optional.empty(), List.of());
+        panel.show(List.of(named), "", false);
+        Rectangle row = panel.tree().getRowBounds(0);
+
+        // when
+        String tip = panel.tree()
+                .getToolTipText(
+                        new MouseEvent(panel.tree(), MouseEvent.MOUSE_MOVED, 0, 0, row.x + 1, row.y + 1, 0, false));
+        panel.title("산출물 · <html><b>x", "<html><b>x · /w/a");
+
+        // then
+        assertThat(tip).contains("&lt;html&gt;&lt;b&gt;x").doesNotContain("<b>");
+        assertThat(panel.titleTooltip()).contains("&lt;html&gt;&lt;b&gt;x").doesNotContain("<b>");
     }
 
     @Test

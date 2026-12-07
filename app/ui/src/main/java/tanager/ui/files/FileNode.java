@@ -13,7 +13,7 @@ import tanager.domain.toolkit.ChangedFile;
  * @param label 왼쪽 글자
  * @param detail 오른쪽 흐린 글자(크기 · 시각)
  * @param tooltip 툴팁(경로 전체 등). 비면 없음
- * @param dim 흐리게 — 지금 없는 파일
+ * @param dim 흐리게 — 지금 없는 파일, 보관한 대화(#408)
  * @param target 열고 복사할 것. 묶음 머리면 empty
  * @param children 아래 줄
  * @param look 묶음 머리의 모양

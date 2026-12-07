@@ -87,7 +87,7 @@ public final class FileTreePanel {
             return nodeOf(path)
                     .map(FileNode::tooltip)
                     .filter(tip -> !tip.isEmpty())
-                    .map(Html::tooltip)
+                    .map(FileTreePanel::plainTooltip)
                     .orElse(null);
         }
     };
@@ -240,7 +240,12 @@ public final class FileTreePanel {
     /** 제목을 바꾼다(고른 폴더 · 대화 이름). */
     public void title(String text, String tooltip) {
         title.setText(text);
-        title.setToolTipText(tooltip.isEmpty() ? null : Html.tooltip(tooltip));
+        title.setToolTipText(tooltip.isEmpty() ? null : plainTooltip(tooltip));
+    }
+
+    // 툴팁은 대화 이름(사용자가 쓴 글, #408) · 파일 이름으로 시작한다 — 한 줄이어도 escape 한 <html> 로 감싸 태그로 읽히지 않게 한다
+    private static String plainTooltip(String text) {
+        return Html.tooltip(List.of(text));
     }
 
     /**
@@ -432,6 +437,10 @@ public final class FileTreePanel {
 
     String titleText() {
         return title.getText();
+    }
+
+    String titleTooltip() {
+        return title.getToolTipText();
     }
 
     String statusText() {

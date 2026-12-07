@@ -22,7 +22,8 @@ import tanager.ui.toolkit.ToolkitDates;
 
 /**
  * 산출물 보고 → 줄(순수, FR-TK-12, #330): 만든 · 고친 파일(대화별) / 임시 파일(대화별) / 작업 폴더. 빈 묶음은 보이지 않는다. 대화 이름은
- * 사이드바가 이미 가진 제목이고, 없으면 ID 앞부분이다 — 기록의 본문은 보이지 않는다.
+ * 사이드바와 같은 보이는 이름(Tanager 이름 &gt; {@code /rename} 이름 &gt; 요약, #408)이고, 없으면 ID 앞부분이다 — 기록의 본문은 보이지
+ * 않는다. 보관한 대화의 줄(대화 묶음 · 임시 폴더)은 숨기지 않고 흐리게 그린다 — 파일은 그대로 남아 있다.
  *
  * <p>바뀐 줄을 세었으면(#374) 파일 옆에 {@code +N −M}(또는 이진 · 큰 파일 · 이전 내용 없음), 대화 옆에 센 파일의 합계를 붙인다. 아직 세지 않은 파일은
  * 숫자 없이 보이고 바뀐 내용을 열 수 있다 — 열면 그때 읽는다.
@@ -143,9 +144,13 @@ final class ArtifactNodes {
                     FileNode.group("omitted", Msg.ARTIFACTS_OMITTED.text(conversation.omitted()), "", "", List.of()));
         }
         String about = Msg.ARTIFACTS_CONVERSATION_TIP.text(conversation.id().value());
-        String tip = titles.of(folder.env(), conversation.id())
-                .map(title -> title + " · " + about)
-                .orElse(about);
+        String tip = archivedTip(
+                folder.env(),
+                conversation.id(),
+                titles,
+                titles.of(folder.env(), conversation.id())
+                        .map(title -> title + " · " + about)
+                        .orElse(about));
         List<String> detail = new ArrayList<>();
         if (counted) {
             detail.add(lines(added, removed, approximate));
@@ -156,12 +161,19 @@ final class ArtifactNodes {
             detail.add(Msg.ARTIFACTS_NOT_COUNTED.text(uncounted));
         }
         detail.add(when);
-        return FileNode.group(
+        return new FileNode(
                 conversation.id().value(),
                 label(folder.env(), conversation.id(), titles),
                 String.join(" · ", detail),
                 tip,
+                titles.archived(folder.env(), conversation.id()),
+                Optional.empty(),
                 children);
+    }
+
+    /** 보관한 대화(#377)면 툴팁 끝에 보관 표시를 붙인다 — 줄은 사이드바처럼 흐리다(#408). */
+    static String archivedTip(ShellEnvironment env, ConversationId id, ConversationTitles titles, String tip) {
+        return titles.archived(env, id) ? tip + " · " + Msg.SIDEBAR_CONVERSATION_ARCHIVED.text() : tip;
     }
 
     /** 대화 이름: 사이드바의 제목, 모르면 "대화 0a1b2c3d". */
@@ -239,7 +251,15 @@ final class ArtifactNodes {
             case IMAGES -> Msg.ARTIFACTS_IMAGES;
         };
         String label = label(item.path().env(), id, titles);
-        return folder(id.value() + "/" + kind, name.text() + " · " + label, item, now, zone);
+        FileNode row = folder(id.value() + "/" + kind, name.text() + " · " + label, item, now, zone);
+        return new FileNode(
+                row.id(),
+                row.label(),
+                row.detail(),
+                archivedTip(item.path().env(), id, titles, row.tooltip()),
+                titles.archived(item.path().env(), id),
+                row.target(),
+                row.children());
     }
 
     /** 크기 · 시각이 붙은 폴더 줄. */
