@@ -9,8 +9,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>사용률 줄: 표준 입력 JSON 에서 {@code rate_limits} 만 꺼내 사용률 파일로 남긴다. 입력에 {@code rate_limits} 가 없으면(대화의 첫 응답 전)
  *       앞 값을 그대로 둔다.
  *   <li>컨텍스트 줄(#376): {@code session_id} 와 {@code context_window} 만 꺼내 대화마다 {@code <폴더>/<세션 ID>.json} 으로 남긴다 — 여러 대화가
- *       한 파일에 섞이지 않는다. 같은 폴더의 임시 파일({@code <세션 ID>.json.tmp})에 쓰고 옮겨(rename) 읽는 쪽이 반쯤 쓴 파일을 보지 않는다. 그 대화의
- *       파일을 처음 만들 때만 7일 넘게 바뀌지 않은 파일을 지워 파일 수가 계속 늘지 않는다. 세션 ID 가 대화 ID 형식({@code [A-Za-z0-9_][A-Za-z0-9_-]*})이
+ *       한 파일에 섞이지 않는다. 같은 폴더의 프로세스별 임시 파일({@code <세션 ID>.json.<pid>.tmp})에 쓰고 옮겨(rename) 읽는 쪽이 반쯤 쓴 파일을 보지
+ *       않는다. 옮기지 못하면 임시 파일을 바로 지운다. 그 대화의 파일을 처음 만들 때만 7일 넘게 바뀌지 않은 {@code *.json} · {@code *.json.*.tmp}
+ *       (이 줄이 만드는 두 모양)를 지워 파일 수가 계속 늘지 않는다. 세션 ID 가 대화 ID 형식({@code [A-Za-z0-9_][A-Za-z0-9_-]*})이
  *       아니면 쓰지 않는다 — 파일 이름이 폴더를 벗어나지 않게.
  * </ul>
  *
@@ -56,7 +57,7 @@ final class UsageScripts {
         String file = quoted + "/\"$tanager_sid.json\"";
         // 임시 파일은 프로세스마다 — 같은 대화의 상태줄이 겹쳐 돌아도 비운 파일을 옮기지 않는다
         String temp = quoted + "/\"$tanager_sid.json.$$.tmp\"";
-        return "tanager_in=$(printf '%s' \"$" + variable + "\" | tr -d '\\r\\n'); tanager_sid=;"
+        return "tanager_in=$(printf '%s' \"$" + variable + "\" | tr -d '\\r\\n') || true; tanager_sid=;"
                 + " case $tanager_in in *'\"session_id\"'*) tanager_sid=${tanager_in#*'\"session_id\"'} ;; esac;"
                 // 키 뒤가 바로 문자열이 아니면(null 등) 버린다 — 다음 키 이름을 ID 로 쓰지 않게
                 + " case ${tanager_sid%%'\"'*} in *[!' :']*) tanager_sid= ;; esac;"
@@ -67,9 +68,10 @@ final class UsageScripts {
                 + " if [ -n \"$tanager_sid\" ] && [ -n \"$tanager_window\" ]; then {"
                 + " [ -d " + quoted + " ] || mkdir " + quoted + ";"
                 + " [ -e " + file + " ] || find " + quoted
-                + " -maxdepth 1 -type f -name '*.json*' -mtime +6 -delete;"
+                // 이 줄이 만드는 두 모양만. 출력은 버린다 — Git Bash 에서 Windows find.exe 가 잡혀도 상태줄에 섞이지 않게
+                + " -maxdepth 1 -type f \\( -name '*.json' -o -name '*.json.*.tmp' \\) -mtime +6 -delete >/dev/null;"
                 + " printf '{\"session_id\":\"%s\",%s}\\n' \"$tanager_sid\" \"$tanager_window\" >| " + temp
-                + " && mv -f " + temp + " " + file + "; } 2>/dev/null || true; fi";
+                + " && mv -f " + temp + " " + file + " || rm -f " + temp + "; } 2>/dev/null || true; fi";
     }
 
     /** 새 bash 상태줄 스크립트 — 사용률 · 대화별 컨텍스트를 남기고 모델 이름을 보인다. */
@@ -119,12 +121,15 @@ final class UsageScripts {
                 + " [void][IO.Directory]::CreateDirectory($tanager_dir) };"
                 + " if (-not ((New-Object IO.DirectoryInfo $tanager_dir).Attributes -band [IO.FileAttributes]::ReparsePoint)) {"
                 + " Get-ChildItem -LiteralPath $tanager_dir -File -ErrorAction SilentlyContinue | Where-Object {"
-                + " $_.Name -like '*.json*' -and $_.LastWriteTime -lt (Get-Date).AddDays(-7) }"
+                + " ($_.Name -like '*.json' -or $_.Name -like '*.json.*.tmp')"
+                + " -and $_.LastWriteTime -lt (Get-Date).AddDays(-7) }"
                 + " | Remove-Item -Force -ErrorAction SilentlyContinue } } catch {} };"
-                + " [IO.File]::WriteAllText($tanager_tmp, (@{ session_id = $tanager_sid;"
+                // 쓰기 · 바꿔치기가 실패하면 임시 파일을 바로 지운다 — 돌 때마다 쌓이지 않게
+                + " try { [IO.File]::WriteAllText($tanager_tmp, (@{ session_id = $tanager_sid;"
                 + " context_window = $tanager_window } | ConvertTo-Json -Depth 5 -Compress));"
                 + " if ([IO.File]::Exists($tanager_file)) { [IO.File]::Replace($tanager_tmp, $tanager_file,"
-                + " [NullString]::Value) } else { [IO.File]::Move($tanager_tmp, $tanager_file) } } } catch {}";
+                + " [NullString]::Value) } else { [IO.File]::Move($tanager_tmp, $tanager_file) } }"
+                + " catch { try { [IO.File]::Delete($tanager_tmp) } catch {} } } } catch {}";
     }
 
     /** 새 PowerShell 상태줄 스크립트. */

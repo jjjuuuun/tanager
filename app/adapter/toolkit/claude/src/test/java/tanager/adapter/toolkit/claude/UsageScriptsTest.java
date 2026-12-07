@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,6 +51,12 @@ class UsageScriptsTest {
         Optional<Path> found = candidates.stream().filter(Files::isExecutable).findFirst();
         Assumptions.assumeTrue(found.isPresent(), "bash 가 없다");
         return found.get().toString();
+    }
+
+    private static List<Path> concat(List<Path> first, List<Path> second) {
+        List<Path> all = new ArrayList<>(first);
+        all.addAll(second);
+        return all;
     }
 
     private static String slashed(Path path) {
@@ -264,7 +272,7 @@ class UsageScriptsTest {
         assertThat(run(command, withContext("s1", WINDOW_45))).isEqualTo(new Run(0, "mine"));
         assertContext(context.resolve("s1.json"), "s1", 45);
         try (var files = Files.list(context)) {
-            // 임시 파일(<ID>.json.tmp)은 옮겨져 남지 않는다
+            // 임시 파일(<ID>.json.<pid>.tmp)은 옮겨져 남지 않는다
             assertThat(files.map(p -> p.getFileName().toString())).containsExactly("s1.json");
         }
 
@@ -305,14 +313,44 @@ class UsageScriptsTest {
         // given
         Path context = Files.createDirectories(dir.resolve("context"));
         Path old = context.resolve("old.json");
-        Path oldTemp = context.resolve("killed.json.tmp");
+        // 죽은 프로세스가 남긴 임시 파일
+        Path oldTemp = context.resolve("killed.json.4242.tmp");
         Path recent = context.resolve("recent.json");
-        for (Path file : List.of(old, oldTemp, recent)) {
+        // 이 기능이 만드는 모양이 아니거나 하위 폴더에 있는 것은 오래돼도 둔다
+        Path others = Files.createDirectories(context.resolve("sub"));
+        List<Path> kept =
+                List.of(context.resolve("x.jsonl"), context.resolve("notes.json.bak"), others.resolve("old.json"));
+        for (Path file : concat(List.of(old, oldTemp, recent), kept)) {
             Files.writeString(file, "{}");
         }
         FileTime longAgo = FileTime.from(Instant.now().minus(Duration.ofDays(10)));
-        Files.setLastModifiedTime(old, longAgo);
-        Files.setLastModifiedTime(oldTemp, longAgo);
+        for (Path file : concat(List.of(old, oldTemp), kept)) {
+            Files.setLastModifiedTime(file, longAgo);
+        }
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(dir.resolve("usage.json"), context, "-eu"));
+
+        // when
+        Run run = run(List.of(bash(), slashed(script)), withContext("new", WINDOW_45));
+
+        // then — find 의 출력도 상태줄에 섞이지 않는다
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        try (var files = Files.list(context)) {
+            assertThat(files.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("recent.json", "new.json", "x.jsonl", "notes.json.bak", "sub");
+        }
+        assertThat(kept).allMatch(Files::exists);
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @DisplayName("bash 컨텍스트 줄: 폴더가 다른 곳을 가리키는 링크면 정리하지 않는다 — 대상 폴더의 오래된 파일이 남는다(#376)")
+    void bashContextLineKeepsLinkedFolder() throws Exception {
+        // given
+        Path target = Files.createDirectories(dir.resolve("elsewhere"));
+        Path old = Files.writeString(target.resolve("old.json"), "{}");
+        Files.setLastModifiedTime(old, FileTime.from(Instant.now().minus(Duration.ofDays(10))));
+        Path context = Files.createSymbolicLink(dir.resolve("context"), target);
         Path script = dir.resolve("mine.sh");
         Files.writeString(script, strictBash(dir.resolve("usage.json"), context, "-eu"));
 
@@ -321,8 +359,35 @@ class UsageScriptsTest {
 
         // then
         assertThat(run).isEqualTo(new Run(0, "mine"));
-        try (var files = Files.list(context)) {
-            assertThat(files.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("recent.json", "new.json");
+        assertThat(old).exists();
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS)
+    @DisplayName("bash 컨텍스트 줄: 옮기기에 실패하면 임시 파일을 바로 지운다 — 돌 때마다 쌓이지 않는다(#376)")
+    void bashContextLineRemovesTempOnFailure() throws Exception {
+        // given — 대화 파일 자리가 쓸 수 없는 폴더라 옮기기가 실패한다
+        Assumptions.assumeFalse("root".equals(System.getProperty("user.name")), "root 는 권한을 무시한다");
+        Path context = Files.createDirectories(dir.resolve("context"));
+        Path blocked = Files.createDirectories(context.resolve("s1.json"));
+        Files.setPosixFilePermissions(blocked, PosixFilePermissions.fromString("r-xr-xr-x"));
+        Path script = dir.resolve("mine.sh");
+        Files.writeString(script, strictBash(dir.resolve("usage.json"), context, "-Ceuo pipefail"));
+
+        try {
+            // when
+            List<Run> runs = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                runs.add(run(List.of(bash(), slashed(script)), withContext("s1", WINDOW_45)));
+            }
+
+            // then
+            assertThat(runs).containsOnly(new Run(0, "mine"));
+            try (var files = Files.list(context)) {
+                assertThat(files.map(p -> p.getFileName().toString())).containsExactly("s1.json");
+            }
+        } finally {
+            Files.setPosixFilePermissions(blocked, PosixFilePermissions.fromString("rwxr-xr-x"));
         }
     }
 
@@ -397,8 +462,18 @@ class UsageScriptsTest {
         // given
         Path context = Files.createDirectories(dir.resolve("context"));
         Path old = Files.writeString(context.resolve("old.json"), "{}");
+        Path oldTemp = Files.writeString(context.resolve("killed.json.4242.tmp"), "{}");
         Path recent = Files.writeString(context.resolve("recent.json"), "{}");
-        Files.setLastModifiedTime(old, FileTime.from(Instant.now().minus(Duration.ofDays(10))));
+        Path others = Files.createDirectories(context.resolve("sub"));
+        List<Path> kept =
+                List.of(context.resolve("x.jsonl"), context.resolve("notes.json.bak"), others.resolve("old.json"));
+        for (Path file : kept) {
+            Files.writeString(file, "{}");
+        }
+        FileTime longAgo = FileTime.from(Instant.now().minus(Duration.ofDays(10)));
+        for (Path file : concat(List.of(old, oldTemp), kept)) {
+            Files.setLastModifiedTime(file, longAgo);
+        }
         Path script = dir.resolve("mine.ps1");
         Files.writeString(script, strictPowerShell(context));
 
@@ -409,7 +484,61 @@ class UsageScriptsTest {
         assertThat(run).isEqualTo(new Run(0, "mine"));
         assertThat(recent).exists();
         try (var files = Files.list(context)) {
-            assertThat(files.map(p -> p.getFileName().toString())).containsExactlyInAnyOrder("recent.json", "new.json");
+            assertThat(files.map(p -> p.getFileName().toString()))
+                    .containsExactlyInAnyOrder("recent.json", "new.json", "x.jsonl", "notes.json.bak", "sub");
+        }
+        assertThat(kept).allMatch(Files::exists);
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 5.1 컨텍스트 줄: 폴더가 junction 이면 정리하지 않는다 — 대상 폴더의 오래된 파일이 남는다(#376)")
+    void powerShellContextLineKeepsJunction() throws Exception {
+        // given
+        Path target = Files.createDirectories(dir.resolve("elsewhere"));
+        Path old = Files.writeString(target.resolve("old.json"), "{}");
+        Files.setLastModifiedTime(old, FileTime.from(Instant.now().minus(Duration.ofDays(10))));
+        Path context = dir.resolve("context");
+        Run link = run(List.of("cmd.exe", "/c", "mklink", "/J", context.toString(), target.toString()), "");
+        Assumptions.assumeTrue(link.exit() == 0, "junction 을 만들 수 없는 환경");
+        Path script = dir.resolve("mine.ps1");
+        Files.writeString(script, strictPowerShell(context));
+
+        // when
+        Run run = run(powerShell(script), withContext("new", WINDOW_45));
+
+        // then
+        assertThat(run).isEqualTo(new Run(0, "mine"));
+        assertThat(old).exists();
+    }
+
+    @Test
+    @Tag("windows")
+    @EnabledOnOs(OS.WINDOWS)
+    @DisplayName("PowerShell 5.1 컨텍스트 줄: 바꿔치기에 실패하면 임시 파일을 바로 지운다 — 돌 때마다 쌓이지 않는다(#376)")
+    void powerShellContextLineRemovesTempOnFailure() throws Exception {
+        // given — 대화 파일이 읽기 전용이라 바꿔치기가 실패한다
+        Path context = Files.createDirectories(dir.resolve("context"));
+        Path target = Files.writeString(context.resolve("s1.json"), "{}");
+        Files.setAttribute(target, "dos:readonly", true);
+        Path script = dir.resolve("mine.ps1");
+        Files.writeString(script, strictPowerShell(context));
+
+        try {
+            // when
+            List<Run> runs = new ArrayList<>();
+            for (int i = 0; i < 3; i++) {
+                runs.add(run(powerShell(script), withContext("s1", WINDOW_45)));
+            }
+
+            // then
+            assertThat(runs).containsOnly(new Run(0, "mine"));
+            try (var files = Files.list(context)) {
+                assertThat(files.map(p -> p.getFileName().toString())).containsExactly("s1.json");
+            }
+        } finally {
+            Files.setAttribute(target, "dos:readonly", false);
         }
     }
 
