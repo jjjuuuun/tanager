@@ -153,10 +153,11 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
         return viewport.getWidth() - x - RIGHT_MARGIN;
     }
 
-    // 검색어에 맞은 노드는 강조색(#85), 숨긴 · 사라진 폴더는 흐리게(#86 · #186). 대화 줄은 흐리지 않고 맞은 부분만 강조한다(#219)
+    // 검색어에 맞은 노드는 강조색(#85), 숨긴 · 사라진 폴더는 흐리게(#86 · #186). 대화 줄은 맞은 부분만 강조하고(#219), 보관한 대화(실행 중 ·
+    // 보관한 대화 보기로 보이는 것)만 흐리게 그린다(#377)
     private static ColorToken colorOf(SidebarItem item) {
         return switch (item.kind()) {
-            case CONVERSATION -> ColorToken.TEXT;
+            case CONVERSATION -> item.hidden() ? ColorToken.MUTED : ColorToken.TEXT;
             case MORE_CONVERSATIONS, ENVIRONMENT, PINNED_SECTION -> ColorToken.MUTED;
             case PINNED, FOLDER -> {
                 if (item.matched()) {

@@ -219,6 +219,16 @@ public final class NoticeText {
         };
     }
 
+    /** 대화 이름으로 쓸 수 없는 이유(입력칸 아래, #377). 규칙은 별칭과 같다. */
+    public String conversationName(AliasProblem problem) {
+        return switch (problem) {
+            case BLANK -> t(Msg.CONVERSATION_NAME_BLANK);
+            case TOO_LONG -> t(Msg.CONVERSATION_NAME_TOO_LONG, Alias.MAX_CODE_POINTS);
+            case INVISIBLE_CHARACTER -> t(Msg.CONVERSATION_NAME_INVISIBLE);
+            case NO_VISIBLE_CHARACTER -> t(Msg.CONVERSATION_NAME_NO_VISIBLE);
+        };
+    }
+
     /** 대화 가져오기를 이번 실행 동안 끈 이유(#215). */
     public String of(AppEvent.ImportProblem problem) {
         String tool = toolName(problem.origin().source());

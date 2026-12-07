@@ -773,6 +773,11 @@ class SidebarConversationsTest {
         public Optional<Optional<String>> editAlias(Optional<String> current) {
             return Optional.empty();
         }
+
+        @Override
+        public Optional<Optional<String>> editConversationName(Optional<String> current) {
+            return Optional.empty();
+        }
     }
 
     private static final class NoManage implements ManageHistoryUseCase {

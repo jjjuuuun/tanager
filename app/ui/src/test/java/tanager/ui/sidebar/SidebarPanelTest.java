@@ -509,6 +509,11 @@ class SidebarPanelTest {
         public Optional<Optional<String>> editAlias(Optional<String> current) {
             return aliasAnswer;
         }
+
+        @Override
+        public Optional<Optional<String>> editConversationName(Optional<String> current) {
+            return Optional.empty();
+        }
     }
 
     /** 사이드바가 연 것을 적어 둔다. */

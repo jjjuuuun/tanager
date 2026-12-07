@@ -7,6 +7,7 @@ import java.util.Optional;
 import tanager.domain.history.Alias;
 import tanager.domain.history.PastConversation;
 import tanager.domain.history.ShellEnvironment;
+import tanager.domain.history.TreeNode;
 import tanager.domain.history.VisitedDirectory;
 import tanager.domain.history.WorkspacePath;
 import tanager.ui.html.Html;
@@ -52,7 +53,22 @@ final class SidebarText {
      * 대화 툴팁(시안 B): 전체 요약(줄바꿈, 툴팁 기준 폭 — {@link tanager.ui.theme.Spacing#TOOLTIP_WIDTH}) · 절대 시각과 세션 ID 앞 8자 · (실행 중이면 그 사실) · 더블클릭 안내. HTML 이며 요약은 이스케이프한다.
      */
     static String conversationTooltip(PastConversation conversation, boolean running, ZoneId zone, Locale locale) {
-        String summary = ConversationText.summary(conversation);
+        return conversationTooltip(conversation, ConversationText.summary(conversation), running, false, zone, locale);
+    }
+
+    /** 트리의 대화 줄 툴팁 — 보이는 이름(#377)으로, 보관한 대화면 그 사실을 붙인다. */
+    static String conversationTooltip(TreeNode.Conversation row, ZoneId zone, Locale locale) {
+        return conversationTooltip(
+                row.conversation(), ConversationText.label(row), row.running(), row.archived(), zone, locale);
+    }
+
+    private static String conversationTooltip(
+            PastConversation conversation,
+            String summary,
+            boolean running,
+            boolean archived,
+            ZoneId zone,
+            Locale locale) {
         String id = conversation.id().value();
         String shortId = id.substring(0, Math.min(ID_PREFIX, id.length()));
         // 긴 요약은 툴팁 기준 폭에서 낱말 사이로 줄을 바꾼다(#306 — 전의 <div style="width"> 는 한글을 글자마다 끊었다)
@@ -64,6 +80,7 @@ final class SidebarText {
                 + Html.escape(ConversationDates.full(conversation.lastActive(), zone, locale)) + " · "
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_SESSION.text(shortId)) + "<br>"
                 + (running ? Html.escape(Msg.SIDEBAR_CONVERSATION_RUNNING.text()) + "<br>" : "")
+                + (archived ? Html.escape(Msg.SIDEBAR_CONVERSATION_ARCHIVED.text()) + "<br>" : "")
                 + Html.escape(Msg.SIDEBAR_CONVERSATION_TIP_RESUME.text()) + "</html>";
     }
 

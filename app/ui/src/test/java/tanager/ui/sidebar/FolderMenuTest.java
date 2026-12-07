@@ -94,7 +94,7 @@ class FolderMenuTest {
     }
 
     @Test
-    @DisplayName("대화 메뉴는 요약 복사 하나이고 요약이 있을 때만 활성이다(#219)")
+    @DisplayName("대화 메뉴는 요약 복사(요약이 있을 때만 활성, #219) · 이름 바꾸기 · 보관이다(#377)")
     void conversationMenu() {
         // given
         tanager.domain.history.PastConversation titled = new tanager.domain.history.PastConversation(
@@ -114,9 +114,31 @@ class FolderMenuTest {
         List<MenuItem> items = FolderMenu.items(new MenuTarget.Conversation(titled));
 
         // then
-        assertThat(items).extracting(MenuItem::label).containsExactly("요약 복사");
-        assertThat(enabled(items)).containsExactly(MenuAction.COPY_SUMMARY);
+        assertThat(items).extracting(MenuItem::label).containsExactly("요약 복사", "이름 바꾸기…", "보관");
+        assertThat(enabled(items))
+                .containsExactly(MenuAction.COPY_SUMMARY, MenuAction.RENAME_CONVERSATION, MenuAction.ARCHIVE);
         assertThat(enabled(FolderMenu.items(new MenuTarget.Conversation(untitled))))
-                .isEmpty();
+                .containsExactly(MenuAction.RENAME_CONVERSATION, MenuAction.ARCHIVE);
+        assertThat(FolderMenu.items(new MenuTarget.Conversation(titled, Optional.of("이름"), true)))
+                .extracting(MenuItem::action)
+                .containsExactly(MenuAction.COPY_SUMMARY, MenuAction.RENAME_CONVERSATION, MenuAction.UNARCHIVE);
+    }
+
+    @Test
+    @DisplayName("보관한 대화가 있는 폴더 메뉴 끝에 '보관한 대화 보기 (N)', 보이는 중이면 '감추기'가 붙는다(#377)")
+    void archivedToggleInFolderMenu() {
+        // given
+        Optional<VisitedDirectory> visit = Optional.of(visit(false, Optional.empty(), false));
+
+        // when
+        List<MenuItem> none = FolderMenu.items(new MenuTarget.Folder(INFRA, visit, 0, false));
+        List<MenuItem> some = FolderMenu.items(new MenuTarget.Folder(INFRA, visit, 3, false));
+        List<MenuItem> showing = FolderMenu.items(new MenuTarget.Folder(INFRA, visit, 0, true));
+
+        // then
+        assertThat(none).extracting(MenuItem::action).doesNotContain(MenuAction.TOGGLE_ARCHIVED);
+        assertThat(some.getLast().label()).isEqualTo("보관한 대화 보기 (3)");
+        assertThat(showing.getLast().label()).isEqualTo("보관한 대화 감추기");
+        assertThat(some.getLast().action()).isEqualTo(MenuAction.TOGGLE_ARCHIVED);
     }
 }

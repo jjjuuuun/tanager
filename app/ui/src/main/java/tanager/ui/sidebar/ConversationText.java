@@ -5,6 +5,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.ToIntFunction;
 import tanager.domain.history.PastConversation;
+import tanager.domain.history.TreeNode;
 import tanager.ui.i18n.Msg;
 
 /**
@@ -46,6 +47,11 @@ final class ConversationText {
     /** 요약, 없으면 "(제목 없음)". */
     static String summary(PastConversation conversation) {
         return conversation.title().orElseGet(Msg.SIDEBAR_CONVERSATION_UNTITLED::text);
+    }
+
+    /** 줄에 보일 이름: Tanager 이름 > Claude Code {@code /rename} 이름 > 요약, 모두 없으면 "(제목 없음)"(#377). */
+    static String label(TreeNode.Conversation row) {
+        return row.label().orElseGet(Msg.SIDEBAR_CONVERSATION_UNTITLED::text);
     }
 
     /** {@code text} 에서 {@code query}(앞뒤 공백 무시, 대소문자 무시)가 처음 나오는 자리. 빈 검색어면 없다. */
