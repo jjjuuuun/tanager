@@ -20,6 +20,16 @@ class WindowsProgramRunnerTest {
     private static final ShellEnvironment UBUNTU = new ShellEnvironment.Wsl("Ubuntu");
     private static final Duration TIMEOUT = Duration.ofSeconds(5);
     private static final List<String> VERSION = List.of("--version");
+    // WSL 의 PATH 이름은 Linux 기본 PATH 로 고정해 찾는다 — 배포판 PATH 뒤에 붙는 Windows PATH(/mnt/c/…)를 보지 않게
+    private static final List<String> WSL_ON_PATH = List.of(
+            "wsl.exe",
+            "-d",
+            "Ubuntu",
+            "--exec",
+            "/usr/bin/env",
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+            "claude",
+            "--version");
 
     private final ScriptedCommandRunner commands = new ScriptedCommandRunner();
     private final FakeWindowsFiles files = new FakeWindowsFiles();
@@ -36,10 +46,10 @@ class WindowsProgramRunnerTest {
     }
 
     @Test
-    @DisplayName("WSL 의 PATH 이름은 wsl.exe --exec 로 그 배포판 안에서 돌린다(셸을 거치지 않는다)")
+    @DisplayName("WSL 의 PATH 이름은 wsl.exe --exec env 로 Linux 기본 PATH 만 보고 돌린다(셸 · Windows PATH 를 거치지 않는다)")
     void wslOnPath_runsThroughWslExec() {
         // given
-        List<String> command = List.of("wsl.exe", "-d", "Ubuntu", "--exec", "claude", "--version");
+        List<String> command = WSL_ON_PATH;
         commands.on(command, printed("2.1.336 (Claude Code)\n"));
 
         // when
@@ -48,6 +58,7 @@ class WindowsProgramRunnerTest {
         // then
         assertThat(output).contains("2.1.336 (Claude Code)\n");
         assertThat(commands.commands()).containsExactly(command);
+        assertThat(String.join(" ", commands.commands().getFirst())).doesNotContain("/mnt/");
         assertThat(commands.timeouts()).containsExactly(TIMEOUT);
         assertThat(commands.envs()).containsExactly(Map.of("WSL_UTF8", "1"));
     }
@@ -117,9 +128,7 @@ class WindowsProgramRunnerTest {
     @DisplayName("0 이 아닌 종료 · 띄우지 못함 · 시간 초과는 empty")
     void failures_empty() {
         // given
-        commands.on(
-                List.of("wsl.exe", "-d", "Ubuntu", "--exec", "claude", "--version"),
-                new CommandOutcome.Exited(1, "2.1.336".getBytes(StandardCharsets.UTF_8)));
+        commands.on(WSL_ON_PATH, new CommandOutcome.Exited(1, "2.1.336".getBytes(StandardCharsets.UTF_8)));
         commands.on(
                 List.of("wsl.exe", "-d", "Ubuntu", "--exec", "/opt/claude", "--version"),
                 new CommandOutcome.TimedOut(TIMEOUT));
@@ -151,7 +160,7 @@ class WindowsProgramRunnerTest {
     @DisplayName("출력은 앞 MAX_OUTPUT_BYTES 바이트만")
     void hugeOutput_truncated() {
         // given
-        List<String> command = List.of("wsl.exe", "-d", "Ubuntu", "--exec", "claude", "--version");
+        List<String> command = WSL_ON_PATH;
         commands.on(command, printed("9".repeat(ProgramRunner.MAX_OUTPUT_BYTES * 2)));
 
         // when

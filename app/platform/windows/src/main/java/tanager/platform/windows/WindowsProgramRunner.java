@@ -20,8 +20,9 @@ import tanager.domain.history.ShellEnvironment;
  * <ul>
  *   <li>Windows 환경: {@code <이름>.exe} 를 바로 띄운다. PATH 이름은 앱의 {@code PATH} 폴더에서 처음 찾은 {@code .exe} — 지금 폴더는 보지 않고,
  *       {@code .cmd} · {@code .bat} 은 {@code cmd.exe} 의 명령줄 해석을 거쳐야 해서 보지 않는다.
- *   <li>WSL 환경: {@code wsl.exe -d <배포판> --exec <경로|이름> <인자…>} + {@code WSL_UTF8=1}. {@code --exec} 는 사용자 로그인 셸을 거치지 않고
- *       argv 를 그대로 넘긴다(platform.md). 이름은 배포판의 기본 PATH 에서 찾는다.
+ *   <li>WSL 환경: {@code wsl.exe -d <배포판> --exec <경로> <인자…>} + {@code WSL_UTF8=1}. {@code --exec} 는 사용자 로그인 셸을 거치지 않고
+ *       argv 를 그대로 넘긴다(platform.md). 이름은 {@code /usr/bin/env} 로 Linux 기본 PATH({@link #WSL_LINUX_PATH})만 보고 찾는다 — Windows
+ *       PATH 는 보지 않는다.
  * </ul>
  *
  * <p>명령줄로 옮길 때 갈라질 수 있는 인자(따옴표 · 제어 문자 · 공백 원소의 끝 {@code \}, 공백 · 따옴표가 든 배포판 이름)는 띄우지 않는다(#107 과 같은
@@ -31,6 +32,10 @@ final class WindowsProgramRunner implements ProgramRunner {
     private static final Logger LOG = System.getLogger(WindowsProgramRunner.class.getName());
     private static final Map<String, String> WSL_ENV = Map.of("WSL_UTF8", "1");
     private static final String EXE = ".exe";
+    // WSL 의 PATH 이름은 이 Linux 기본 PATH 에서만 찾는다. 배포판의 PATH 뒤에는 Windows PATH(appendWindowsPath 기본 켬, /mnt/c/…)가 붙어
+    // Windows 쪽 npm 셈(확장자 없는 claude)을 잡거나 drvfs 를 훑느라 시간 초과가 날 수 있다(#392 리뷰, 실측)
+    static final String WSL_LINUX_PATH = "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+    private static final String ENV = "/usr/bin/env";
 
     private final CommandRunner runner;
     private final Function<String, Optional<String>> env;
@@ -66,15 +71,18 @@ final class WindowsProgramRunner implements ProgramRunner {
         if (distro.isEmpty() || distro.chars().anyMatch(c -> c <= ' ' || c == '"' || c == 0x7f)) {
             return Optional.empty();
         }
-        String target = switch (program) {
-            case Program.OnPath(String name) -> name;
-            case Program.InFolder(var folder, String name) -> folder.path() + "/" + name;
-        };
-        if (!safe(target)) {
-            return Optional.empty();
-        }
         List<String> command = new ArrayList<>(List.of("wsl.exe", "-d", distro, "--exec"));
-        command.addAll(with(target, args));
+        switch (program) {
+            case Program.OnPath(String name) -> command.addAll(List.of(ENV, WSL_LINUX_PATH, name));
+            case Program.InFolder(var folder, String name) -> {
+                String target = folder.path() + "/" + name;
+                if (!safe(target)) {
+                    return Optional.empty();
+                }
+                command.add(target);
+            }
+        }
+        command.addAll(args);
         return run(command, WSL_ENV, timeout);
     }
 

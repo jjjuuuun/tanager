@@ -36,7 +36,7 @@ public interface ProgramRunner {
         /** 실행 파일 이름(확장자 없이 — Windows 는 구현이 {@code .exe} 를 붙인다). */
         String name();
 
-        /** 그 환경의 PATH 에서 찾는다(WSL 은 로그인 셸이 아닌 기본 PATH). */
+        /** 그 환경의 PATH 에서 찾는다(WSL 은 Linux 기본 PATH 만 — 배포판 PATH 뒤에 붙는 Windows PATH 는 보지 않는다). */
         record OnPath(String name) implements Program {
             public OnPath {
                 requireName(name);

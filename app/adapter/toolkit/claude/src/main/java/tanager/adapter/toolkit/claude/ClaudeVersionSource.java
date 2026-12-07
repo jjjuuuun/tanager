@@ -17,7 +17,7 @@ import tanager.domain.toolkit.ToolVersion;
  * 그 환경에 깔린 Claude Code 의 {@code claude --version}(#392). 출력 꼴은 {@code 2.1.336 (Claude Code)} 다.
  *
  * <p>찾는 순서: ① 기본 설치(네이티브 설치기)가 두는 {@code <홈>/.local/bin/claude} — WSL 은 {@code wsl.exe --exec} 가 로그인 셸을 거치지 않아
- * 이 폴더가 PATH 에 없다. ② 그 환경의 PATH 의 {@code claude}(WSL 은 기본 PATH, Windows 는 앱의 PATH 의 {@code .exe}). 로그인 · 대화형 셸로 rc
+ * 이 폴더가 PATH 에 없다. ② 그 환경의 PATH 의 {@code claude}(WSL 은 Linux 기본 PATH 만 — 뒤에 붙는 Windows PATH 는 보지 않는다, Windows 는 앱의 PATH 의 {@code .exe}). 로그인 · 대화형 셸로 rc
  * 를 읽어 찾지 않는다 — 사용자 rc 가 출력 · 대기 · 부작용을 낼 수 있다. 그래서 nvm 등 rc 가 PATH 에 넣는 설치와 Windows npm 의 {@code
  * claude.cmd} 는 찾지 못하고, 그러면 모름이다(안내를 보이지 않을 뿐이다).
  *
