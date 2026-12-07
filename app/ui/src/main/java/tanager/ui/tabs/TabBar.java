@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import javax.swing.AbstractAction;
 import javax.swing.JButton;
@@ -83,6 +84,9 @@ public final class TabBar {
     private static final int CLOSE_ICON = 12;
     private static final float TARGET_STROKE = 1.5f;
     private static final float DRAGGED_ALPHA = 0.45f;
+    // 기다림 점(#375): 탭 왼쪽 여백(TabStrip.PAD_LEFT) 안, 글자 앞
+    private static final int AWAITING_DOT = 6;
+    private static final int AWAITING_INSET = 3;
     private static final String ACTIVE_FACE = "Tanager.tab.active";
     private static final String HOVER_FACE = "Tanager.tab.hover";
     private static final String ROW_FACE = "Tanager.tabRow.background";
@@ -148,6 +152,7 @@ public final class TabBar {
     private Optional<Integer> insert = Optional.empty();
     private Optional<Integer> paneTarget = Optional.empty();
     private Optional<Editing> editing = Optional.empty();
+    private Set<TabId> awaiting = Set.of();
 
     /** @param motion 스크롤 전환(FR-UI-04). 전환을 시작할 때마다 읽는다 */
     public TabBar(Actions actions, Supplier<Motion> motion) {
@@ -204,6 +209,22 @@ public final class TabBar {
             scroll.animateTo(row().reveal(active, offset));
         }
         strip.repaint();
+    }
+
+    /** Claude Code 가 입력을 기다리는 창이 든 탭들(#375) — 글자 앞에 경고색 점을 찍는다. */
+    public void awaiting(Set<TabId> tabs) {
+        Set<TabId> next = Set.copyOf(tabs);
+        if (!next.equals(awaiting)) {
+            awaiting = next;
+            strip.repaint();
+        }
+    }
+
+    /** {@code index} 번째 탭의 기다림 점 가운데(막대 좌표, 테스트용). */
+    Point awaitingDot(int index) {
+        TabStrip.Row row = row();
+        int x = row.viewportX() + row.slots().get(index).x() - offset;
+        return new Point(x + AWAITING_INSET + AWAITING_DOT / 2, TAB_TOP + TAB_HEIGHT / 2);
     }
 
     /** 순서 바꾸기를 취소한다(Esc). 누르거나 끄는 중이었으면 true — 그때만 Esc 를 가로챈다. */
@@ -557,7 +578,13 @@ public final class TabBar {
             if (row.onClose(i, event.getX(), offset)) {
                 return Msg.TAB_CLOSE.text();
             }
-            return tabs.get(i).title().tooltip(row.slots().get(i).truncated()).orElse(null);
+            TabBar.Entry tab = tabs.get(i);
+            Optional<String> tooltip = tab.title().tooltip(row.slots().get(i).truncated());
+            if (awaiting.contains(tab.id())) {
+                // 점의 색만으로 알리지 않는다(#375)
+                return Msg.TAB_AWAITING_INPUT.text(tooltip.orElse(tab.title().text()));
+            }
+            return tooltip.orElse(null);
         }
 
         @Override
@@ -607,6 +634,11 @@ public final class TabBar {
                 if (i == active) {
                     tab.setColor(ThemeColors.get(ColorToken.ACCENT));
                     tab.fillRect(x + ACCENT_INSET, TAB_TOP, slot.width() - 2 * ACCENT_INSET, ACCENT_LINE);
+                }
+                if (awaiting.contains(tabs.get(i).id())) {
+                    tab.setColor(ThemeColors.get(ColorToken.WARN));
+                    tab.fillOval(
+                            x + AWAITING_INSET, TAB_TOP + (TAB_HEIGHT - AWAITING_DOT) / 2, AWAITING_DOT, AWAITING_DOT);
                 }
                 boolean editingThis = editing.flatMap(e -> indexOf(e.tab())).equals(Optional.of(i));
                 if (!editingThis) {

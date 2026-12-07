@@ -5,6 +5,7 @@ import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.DoubleSupplier;
 import javax.swing.Icon;
 import javax.swing.JTree;
@@ -13,6 +14,7 @@ import javax.swing.SwingConstants;
 import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
+import tanager.domain.history.ConversationRef;
 import tanager.ui.html.Html;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Loading;
@@ -38,6 +40,13 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     // 이번 줄이 차지할 폭(모르면 음수)과 오른쪽 끝까지 채울지
     private int available = -1;
     private boolean fill;
+    // Claude Code 가 입력을 기다리는 창에서 도는 대화(#375)
+    private Set<ConversationRef> awaiting = Set.of();
+
+    /** 입력을 기다리는 창에서 도는 대화들 — 다음 그리기부터 초록 점 옆에 경고색 점을 찍는다(#375). */
+    void awaiting(Set<ConversationRef> conversations) {
+        awaiting = Set.copyOf(conversations);
+    }
 
     /** @param turn 준비 중 표시의 지금 각도(0..1 바퀴) */
     SidebarRenderer(DoubleSupplier turn) {
@@ -70,7 +79,15 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             case SidebarItem.Decoration.Dated dated -> {
                 line.setForeground(getForeground());
                 line.setToolTipText(getToolTipText());
-                line.show(item.label(), dated.date(), dated.highlight(), dated.running(), getFont(), available);
+                line.show(
+                        item.label(),
+                        dated.date(),
+                        dated.highlight(),
+                        dated.running(),
+                        // 초록 점(실행 중) 옆에만 — 복원 대기 · 잠시 남은 옛 대화 줄에는 그리지 않는다
+                        dated.running() && awaits(item.key()),
+                        getFont(),
+                        available);
                 return line;
             }
             case SidebarItem.Decoration.ClaudeUse claude -> trailing(claudeUse(claude.conversations()));
@@ -78,6 +95,11 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             case SidebarItem.Decoration.None _ -> {}
         }
         return this;
+    }
+
+    private boolean awaits(NodeKey key) {
+        return key instanceof NodeKey.Conversation(var source, var id)
+                && awaiting.contains(new ConversationRef(source, id));
     }
 
     private Icon claudeUse(int conversations) {
