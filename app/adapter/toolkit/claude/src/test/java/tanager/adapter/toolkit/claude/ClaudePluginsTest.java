@@ -17,6 +17,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledOnOs;
+import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.io.TempDir;
 import tanager.application.port.out.ScanStamp;
 import tanager.application.port.out.ToolkitQuery;
@@ -600,9 +602,38 @@ class ClaudePluginsTest {
     }
 
     @Test
-    @DisplayName("이름 · 마켓 · 버전에 Windows 예약 문자(* ? < > | 등)가 있는 플러그인은 건너뛰고 나머지 Claude 항목은 그대로 보인다")
-    void windowsReservedCharactersAreSkipped() throws IOException {
-        // given — Linux 에서는 만들 수 있는 폴더 이름이지만 Windows 에서는 경로가 되지 못한다
+    @DisplayName("기록의 이름 · 마켓 · 버전에 Windows 예약 문자(* ? < > | 등)가 있어도 공급자는 실패하지 않고 나머지 플러그인 · Claude 항목은 그대로 보인다")
+    void windowsReservedCharactersInRecordsDoNotFailTheProvider() throws IOException {
+        // given — 기록에만 예약 문자를 둔다(Windows 에서는 그런 폴더를 만들 수 없다). 정상 플러그인 하나를 곁에 둔다
+        fullPlugin(cache("acme", "formatter", "1.0.0"), "formatter");
+        write(plugins().resolve("installed_plugins.json"), """
+                {"version": 2, "plugins": {
+                  "fmt@acme": [{"scope": "user", "version": "1.0*"}],
+                  "f?x@acme": [{"scope": "user", "version": "1"}],
+                  "lint@ac<me": [{"scope": "user", "version": "1"}],
+                  "formatter@acme": [{"scope": "user", "version": "1.0.0"}]
+                }}
+                """);
+        userSettings("{\"enabledPlugins\": {\"fmt@acme\": true, \"f?x@acme\": true, \"lint@ac<me\": true,"
+                + " \"formatter@acme\": true}}");
+        fullPlugin(claude().resolve("skills/pipe"), "pi|pe");
+        write(claude().resolve("skills/tdd/SKILL.md"), "---\nname: tdd\n---\n");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).containsExactlyInAnyOrder("tdd", "formatter:s");
+        assertThat(scan.items())
+                .filteredOn(i -> i.origin() instanceof ToolkitOrigin.Plugin)
+                .allMatch(i -> i.origin().equals(new ToolkitOrigin.Plugin("formatter@acme", true)));
+    }
+
+    @Test
+    @DisabledOnOs(OS.WINDOWS) // 예약 문자가 든 폴더는 Windows 에서 만들 수 없다
+    @DisplayName("폴더가 실제로 있어도 이름 · 마켓 · 버전에 Windows 예약 문자가 있는 플러그인은 읽지 않는다 — 어느 OS 에서든 같은 결과")
+    void windowsReservedCharactersAreSkippedEvenIfFoldersExist() throws IOException {
+        // given — Linux 에서는 만들 수 있는 폴더 이름
         fullPlugin(cache("acme", "fmt", "1.0*"), "fmt");
         fullPlugin(cache("acme", "f?x", "1"), "f?x");
         fullPlugin(cache("ac<me", "lint", "1"), "lint");
@@ -614,15 +645,12 @@ class ClaudePluginsTest {
                 }}
                 """);
         userSettings("{\"enabledPlugins\": {\"fmt@acme\": true, \"f?x@acme\": true, \"lint@ac<me\": true}}");
-        fullPlugin(claude().resolve("skills/pipe"), "pi|pe");
-        write(claude().resolve("skills/tdd/SKILL.md"), "---\nname: tdd\n---\n");
 
         // when
         ToolkitScan scan = scan();
 
         // then
         assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
-        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).contains("tdd");
     }
 
     @Test
