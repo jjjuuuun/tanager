@@ -1,6 +1,7 @@
 package tanager.adapter.toolkit.claude;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.System.Logger.Level;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
@@ -9,6 +10,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.InstantSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -24,6 +26,7 @@ import tanager.application.port.out.ConversationScan;
 import tanager.application.port.out.ConversationSource;
 import tanager.domain.history.ConversationId;
 import tanager.domain.history.PastConversation;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.history.WorkspacePath;
@@ -48,6 +51,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     private final FileOpener opener;
     // 끝부분에서 읽은 /rename 이름(#377). 같은 (크기, 수정 시각)이면 다시 열지 않는다 — 읽을 때 본 파일만 남긴다
     private final Map<Path, TailStamp> tails = new ConcurrentHashMap<>();
+    // 실행 중인 대화가 돌리는 일(#378) — 찾은 기록 위치 · 읽은 자리를 기억한다
+    private final RunningTaskFiles running;
 
     /** {@code ServiceLoader} 용. */
     public ClaudeProjectsImporter() {
@@ -55,7 +60,18 @@ public final class ClaudeProjectsImporter implements ConversationSource {
     }
 
     ClaudeProjectsImporter(FileOpener opener) {
+        this(opener, InstantSource.system());
+    }
+
+    /** @param clock 멈춘 서브에이전트를 가를 지금 시각(#378) */
+    ClaudeProjectsImporter(FileOpener opener, InstantSource clock) {
+        this(opener, clock, FolderEntries.SYSTEM);
+    }
+
+    /** @param entries 서브에이전트 폴더 목록을 읽는 자리(#378 — 테스트가 횟수를 센다) */
+    ClaudeProjectsImporter(FileOpener opener, InstantSource clock, FolderEntries entries) {
         this.opener = Objects.requireNonNull(opener, "opener");
+        this.running = new RunningTaskFiles(opener, clock, entries);
     }
 
     @Override
@@ -118,6 +134,8 @@ public final class ClaudeProjectsImporter implements ConversationSource {
                     e.getClass().getSimpleName());
             return Result.err(new ConversationError.Unreadable());
         }
+        // 실행 중인 대화의 기록을 찾을 때 먼저 볼 위치(#378)
+        running.known(projects, files);
         Tally tally = new Tally();
         List<PastConversation> conversations = new ArrayList<>();
         for (Path file : files) {
@@ -162,6 +180,30 @@ public final class ClaudeProjectsImporter implements ConversationSource {
         Objects.requireNonNull(query, "query");
         Objects.requireNonNull(id, "id");
         return locationsOf(query).contextDir().flatMap(dir -> new ContextFiles(opener).read(dir.host(), id));
+    }
+
+    /**
+     * 그 대화의 서브에이전트({@code <세션ID>/subagents/agent-*.meta.json})와 백그라운드 명령(대화 기록의 Bash 결과 · 작업 알림)(#378) — {@link
+     * RunningTaskFiles}. 위치를 모르거나 기록이 없으면 비어 있다.
+     */
+    @Override
+    public Optional<List<RunningTask>> tasks(ConversationQuery query, ConversationProcess process) {
+        Objects.requireNonNull(query, "query");
+        Objects.requireNonNull(process, "process");
+        Optional<Location> projects = locationsOf(query).projectsDir();
+        if (projects.isEmpty()) {
+            return Optional.of(List.of());
+        }
+        try {
+            return Optional.of(running.read(projects.get().host(), process));
+        } catch (UncheckedIOException e) {
+            // 일시적으로 읽지 못함 — "모름". 경로 · 내용이 담길 수 있어 메시지는 남기지 않는다
+            LOG.log(
+                    Level.DEBUG,
+                    "대화가 돌리는 일을 읽지 못했다: {0}",
+                    e.getCause().getClass().getSimpleName());
+            return Optional.empty();
+        }
     }
 
     private static ClaudeLocations locationsOf(ConversationQuery query) {

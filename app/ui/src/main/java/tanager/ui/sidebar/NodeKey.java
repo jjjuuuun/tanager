@@ -50,4 +50,21 @@ sealed interface NodeKey {
             Objects.requireNonNull(folder, "folder");
         }
     }
+
+    /** 실행 중인 대화가 돌리는 일 하나(#378) — 대화와 그 안의 일 ID. */
+    record Task(VisitSource source, ConversationId conversation, String task) implements NodeKey {
+        public Task {
+            Objects.requireNonNull(source, "source");
+            Objects.requireNonNull(conversation, "conversation");
+            Objects.requireNonNull(task, "task");
+        }
+    }
+
+    /** 일 줄들 끝의 "그 밖에 N개"(#378). */
+    record MoreTasks(VisitSource source, ConversationId conversation) implements NodeKey {
+        public MoreTasks {
+            Objects.requireNonNull(source, "source");
+            Objects.requireNonNull(conversation, "conversation");
+        }
+    }
 }

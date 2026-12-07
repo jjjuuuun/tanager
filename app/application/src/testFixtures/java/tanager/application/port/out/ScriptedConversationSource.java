@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.VisitSource;
 import tanager.domain.session.ShellLine;
@@ -35,6 +36,11 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final Map<ShellEnvironment, Map<ConversationId, ContextUsage>> contexts = new HashMap<>();
     private final List<ConversationId> contextReads = new ArrayList<>();
     private Optional<RuntimeException> contextFailure = Optional.empty();
+    private final Map<ConversationId, List<RunningTask>> tasks = new HashMap<>();
+    private final List<ConversationProcess> taskQueries = new ArrayList<>();
+    private Optional<RuntimeException> tasksFailure = Optional.empty();
+    private Runnable beforeTasks = () -> {};
+    private boolean tasksUnknown;
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -105,6 +111,46 @@ public final class ScriptedConversationSource implements ConversationSource {
     /** {@link #processes(ConversationQuery)} 가 받은 쿼리들(받은 순서, 불변 사본). */
     public synchronized List<ConversationQuery> processQueries() {
         return List.copyOf(processQueries);
+    }
+
+    /** 대화 {@code id} 의 프로세스가 지금 돌리는 일로 {@code running} 을 돌려준다(#378). 빈 목록이면 끝났다. */
+    public synchronized ScriptedConversationSource tasks(ConversationId id, List<RunningTask> running) {
+        tasks.put(Objects.requireNonNull(id, "id"), List.copyOf(running));
+        return this;
+    }
+
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 이 예외를 던진다(공급자 버그 흉내). 빈 값이면 다시 정상이다. */
+    public synchronized void failTasksWith(Optional<RuntimeException> failure) {
+        this.tasksFailure = Objects.requireNonNull(failure, "failure");
+    }
+
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 "모름"(일시적으로 읽지 못함)을 돌려준다. false 면 다시 정상이다. */
+    public synchronized void tasksUnknown(boolean unknown) {
+        this.tasksUnknown = unknown;
+    }
+
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 답하기 전에 {@code hook} 을 부른다(부르는 순서를 보는 테스트용). */
+    public synchronized void beforeTasks(Runnable hook) {
+        this.beforeTasks = Objects.requireNonNull(hook, "hook");
+    }
+
+    @Override
+    public synchronized Optional<List<RunningTask>> tasks(ConversationQuery query, ConversationProcess process) {
+        Objects.requireNonNull(query, "query");
+        beforeTasks.run();
+        taskQueries.add(Objects.requireNonNull(process, "process"));
+        if (tasksFailure.isPresent()) {
+            throw tasksFailure.get();
+        }
+        if (tasksUnknown) {
+            return Optional.empty();
+        }
+        return Optional.of(tasks.getOrDefault(process.id(), List.of()));
+    }
+
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 받은 프로세스들(받은 순서, 불변 사본). */
+    public synchronized List<ConversationProcess> taskQueries() {
+        return List.copyOf(taskQueries);
     }
 
     /** 이 대화의 기록이 없어졌다 — {@link #hasRecord} 가 false 다(#386). */

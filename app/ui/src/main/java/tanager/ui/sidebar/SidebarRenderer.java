@@ -4,9 +4,12 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.time.Instant;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.DoubleSupplier;
+import java.util.function.Supplier;
 import javax.swing.Icon;
 import javax.swing.JTree;
 import javax.swing.JViewport;
@@ -15,7 +18,9 @@ import javax.swing.plaf.basic.BasicTreeUI;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.DefaultTreeCellRenderer;
 import tanager.domain.history.ConversationRef;
+import tanager.domain.history.RunningTask;
 import tanager.ui.html.Html;
+import tanager.ui.i18n.Messages;
 import tanager.ui.i18n.Msg;
 import tanager.ui.motion.Loading;
 import tanager.ui.theme.ColorToken;
@@ -27,6 +32,8 @@ import tanager.ui.theme.ThemeColors;
  * <p>줄은 트리 폭에 맞춘다(ADR-0006 개정 #203 — 이름 · 요약은 한 줄 말줄임). 폭을 넘는 글자는 끝을 줄이고, 줄 오른쪽에 붙는 것(Claude 사용
  * 표시 · 대화 날짜)은 오른쪽 끝에 붙인다. 트리 폭을 모르면(화면에 놓이기 전) 글자에 맞춘다.
  *
+ * <p>실행 중인 대화가 돌리는 일 줄(#378)은 {@link TaskLine} 이 그리고, 경과 시간은 그릴 때마다 {@code now} 로 잰다.
+ *
  * <p>대화를 처음 읽는 중(#387)이면 말풍선 대신 도는 원호(지금 각도는 {@code turn})나, 애니메이션을 껐으면 작은 글자를 붙인다.
  */
 final class SidebarRenderer extends DefaultTreeCellRenderer {
@@ -35,7 +42,10 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     private static final float SMALL_POINTS = 12f;
 
     private final ConversationLine line = new ConversationLine();
+    private final TaskLine taskLine = new TaskLine();
     private final DoubleSupplier turn;
+    private final Supplier<Instant> now;
+    private final Messages messages;
     private final int defaultGap = getIconTextGap();
     // 이번 줄이 차지할 폭(모르면 음수)과 오른쪽 끝까지 채울지
     private int available = -1;
@@ -50,7 +60,17 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
 
     /** @param turn 준비 중 표시의 지금 각도(0..1 바퀴) */
     SidebarRenderer(DoubleSupplier turn) {
+        this(turn, Instant::now, Messages.of(Locale.getDefault(Locale.Category.DISPLAY)));
+    }
+
+    /**
+     * @param now 일 줄의 경과 시간을 잴 지금 시각(#378)
+     * @param messages 경과 시간을 쓸 화면 언어
+     */
+    SidebarRenderer(DoubleSupplier turn, Supplier<Instant> now, Messages messages) {
         this.turn = Objects.requireNonNull(turn, "turn");
+        this.now = Objects.requireNonNull(now, "now");
+        this.messages = Objects.requireNonNull(messages, "messages");
     }
 
     @Override
@@ -65,17 +85,34 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             return this;
         }
         available = availableWidth(tree, node);
-        setText(item.secondary()
-                .map(alias -> "<html>" + Html.escape(item.label()) + " <font color=\"" + hex(ColorToken.MUTED) + "\">"
-                        + Html.escape(alias) + "</font></html>")
-                .orElse(item.label()));
+        boolean taskRow = item.kind() == SidebarItem.Kind.TASK || item.kind() == SidebarItem.Kind.MORE_TASKS;
+        // 일 줄은 TaskLine 이 그린다 — 사용자 글자(일 이름)를 라벨에 넣어 HTML 로 해석시키지 않는다
+        setText(
+                taskRow
+                        ? ""
+                        : item.secondary()
+                                .map(alias -> "<html>" + Html.escape(item.label()) + " <font color=\""
+                                        + hex(ColorToken.MUTED) + "\">" + Html.escape(alias) + "</font></html>")
+                                .orElse(item.label()));
         setToolTipText(item.tooltip().orElse(null));
         setForeground(ThemeColors.get(colorOf(item)));
         switch (item.kind()) {
-            case CONVERSATION, MORE_CONVERSATIONS -> setIcon(null);
+            case CONVERSATION, MORE_CONVERSATIONS, TASK, MORE_TASKS -> setIcon(null);
             case PINNED_SECTION, PINNED, ENVIRONMENT, FOLDER -> {}
         }
+        if (item.kind() == SidebarItem.Kind.MORE_TASKS) {
+            taskLine.setForeground(getForeground());
+            taskLine.setToolTipText(getToolTipText());
+            taskLine.showMore(item.label(), getFont(), available);
+            return taskLine;
+        }
         switch (item.decoration()) {
+            case SidebarItem.Decoration.Task task -> {
+                taskLine.setForeground(getForeground());
+                taskLine.setToolTipText(getToolTipText());
+                taskLine.show(task.task(), elapsed(task.task()), getFont(), available);
+                return taskLine;
+            }
             case SidebarItem.Decoration.Dated dated -> {
                 line.setForeground(getForeground());
                 line.setToolTipText(getToolTipText());
@@ -95,6 +132,12 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             case SidebarItem.Decoration.None _ -> {}
         }
         return this;
+    }
+
+    private String elapsed(RunningTask task) {
+        return task.elapsed(now.get())
+                .map(duration -> TaskElapsed.compact(duration, messages))
+                .orElse("");
     }
 
     private boolean awaits(NodeKey key) {
@@ -158,7 +201,8 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
     private static ColorToken colorOf(SidebarItem item) {
         return switch (item.kind()) {
             case CONVERSATION -> item.hidden() ? ColorToken.MUTED : ColorToken.TEXT;
-            case MORE_CONVERSATIONS, ENVIRONMENT, PINNED_SECTION -> ColorToken.MUTED;
+            case TASK -> ColorToken.TEXT;
+            case MORE_CONVERSATIONS, MORE_TASKS, ENVIRONMENT, PINNED_SECTION -> ColorToken.MUTED;
             case PINNED, FOLDER -> {
                 if (item.matched()) {
                     yield ColorToken.ACCENT;

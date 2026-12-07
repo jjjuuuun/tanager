@@ -27,6 +27,7 @@ final class Notices {
             case AppEvent.SessionNotice(var _, var notice) -> Optional.of(NoticeText.DEFAULT.of(notice));
             case AppEvent.ConversationsChanged conversations -> Optional.empty();
             case AppEvent.RunningConversationsChanged running -> Optional.empty();
+            case AppEvent.RunningTasksChanged tasks -> Optional.empty();
             case AppEvent.PaneConversationsChanged panes -> Optional.empty();
             case AppEvent.AwaitingInputChanged awaiting -> Optional.empty();
             case AppEvent.SettingsChanged changed -> Optional.empty();

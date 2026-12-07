@@ -46,6 +46,7 @@ import tanager.application.port.out.ConfigPath;
 import tanager.application.port.out.JsonValue;
 import tanager.application.port.out.UiLanguage;
 import tanager.domain.history.ConversationRef;
+import tanager.domain.history.RunningTask;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.shared.PaneId;
 import tanager.domain.workspace.WindowState;
@@ -161,6 +162,8 @@ public final class SwingUi {
         TitleTracker titles = new TitleTracker();
         // 창별 대화(#386)는 복원 때 창보다 먼저 올 수 있다 — 기다림 표시(#375)가 대화 줄을 찾을 때 쓴다
         AtomicReference<Map<PaneId, ConversationRef>> latestPaneConversations = new AtomicReference<>(Map.of());
+        // 창이 생기기 전에 온 실행 중인 일(#378) — 창을 만들면 넘긴다
+        AtomicReference<Map<ConversationRef, List<RunningTask>>> latestTasks = new AtomicReference<>(Map.of());
         // 고른 터미널 색 구성표 · 설정 창도 창과 같이 EDT 에서 만들고, 그 전에 온 설정은 만들 때 넣는다(#274)
         AtomicReference<LiveSchemes> liveSchemes = new AtomicReference<>();
         AtomicReference<SettingsWindow> settingsWindow = new AtomicReference<>();
@@ -193,6 +196,11 @@ public final class SwingUi {
             }
             if (event instanceof AppEvent.AwaitingInputChanged(var awaiting)) {
                 Optional.ofNullable(shown.get()).ifPresent(window -> window.awaitingChanged(awaiting));
+            }
+            // 실행 중인 대화가 돌리는 일(#378)
+            if (event instanceof AppEvent.RunningTasksChanged(var tasks)) {
+                latestTasks.set(tasks);
+                Optional.ofNullable(shown.get()).ifPresent(window -> window.runningTasksChanged(tasks));
             }
             if (event instanceof AppEvent.PaneConversationsChanged(var byPane)) {
                 latestPaneConversations.set(byPane);
@@ -269,6 +277,7 @@ public final class SwingUi {
             Optional.ofNullable(latestSettings.get()).ifPresent(window::settingsChanged);
             window.titlesChanged(titles.current());
             window.paneConversationsChanged(latestPaneConversations.get());
+            window.runningTasksChanged(latestTasks.get());
             SettingsWindow settingsFrame = new SettingsWindow(
                     new SettingsWindow.Services(
                             registry,
