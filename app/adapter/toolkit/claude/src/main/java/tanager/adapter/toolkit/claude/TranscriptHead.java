@@ -14,9 +14,14 @@ import tools.jackson.databind.json.JsonMapper;
 
 /**
  * 대화 기록(JSONL) 앞부분에서 얻는 두 값 — {@code cwd} 가 있는 첫 줄의 cwd 와 첫 사용자 메시지의 요약. 그 밖의 내용은 들고 있지 않는다(NFR-06).
- * 형식은 공개 사양이 아니라 실제 파일을 보고 정한 규칙이다(ADR-0020).
+ * 형식은 공개 사양이 아니라 실제 파일을 보고 정한 규칙이다(ADR-0020). 크기를 알고 읽었고 파일 전체가 이미 읽혔으면({@code complete}) 남은 줄에서
+ * {@code /rename} 이름({@code customTitle}, #377)도 찾는다 — 끝부분을 따로 열지 않게.
  */
-record TranscriptHead(Optional<String> cwd, Optional<String> title) {
+record TranscriptHead(Optional<String> cwd, Optional<String> title, Optional<String> customTitle, boolean complete) {
+
+    TranscriptHead(Optional<String> cwd, Optional<String> title) {
+        this(cwd, title, Optional.empty(), false);
+    }
 
     /** 한 파일에서 읽는 최대 줄 수. */
     static final int MAX_LINES = 200;
@@ -31,14 +36,31 @@ record TranscriptHead(Optional<String> cwd, Optional<String> title) {
 
     /** 앞에서부터 한 줄씩 읽어 cwd 와 요약을 둘 다 찾거나 상한에 닿으면 멈춘다. 스트림은 닫는다. */
     static TranscriptHead read(InputStream raw) throws IOException {
+        TranscriptHead head = read(raw, Long.MAX_VALUE);
+        return new TranscriptHead(head.cwd(), head.title());
+    }
+
+    /**
+     * {@link #read(InputStream)} 와 같되, 크기가 {@code size} 인 파일을 이미 다 읽었으면(버퍼에 들어왔으면) 남은 줄도 훑어 마지막 {@code
+     * custom-title} 이름을 찾고 {@code complete} 로 알린다. 남은 줄은 이미 메모리에 있어 더 읽지 않는다 — 상한({@link #MAX_BYTES})은 같다.
+     */
+    static TranscriptHead read(InputStream raw, long size) throws IOException {
         Optional<String> cwd = Optional.empty();
         Optional<String> title = Optional.empty();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(new BoundedInputStream(raw, MAX_BYTES), StandardCharsets.UTF_8))) {
+        Optional<String> customTitle = Optional.empty();
+        Counted counted = new Counted(new BoundedInputStream(raw, MAX_BYTES));
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(counted, StandardCharsets.UTF_8))) {
+            boolean ended = false;
+            // 파일 크기만큼 이미 읽었으면 끝까지 버퍼에 있다(그사이 늘어난 뒷부분은 다음 읽기에서 본다)
             for (int n = 0; n < MAX_LINES && (cwd.isEmpty() || title.isEmpty()); n++) {
                 String line = reader.readLine();
                 if (line == null) {
+                    ended = true;
                     break;
+                }
+                Optional<String> named = TranscriptTail.customTitleOf(line);
+                if (named.isPresent()) {
+                    customTitle = named;
                 }
                 Optional<JsonNode> node = parse(line);
                 if (node.isEmpty()) {
@@ -51,8 +73,46 @@ record TranscriptHead(Optional<String> cwd, Optional<String> title) {
                     title = prompt(node.get()).flatMap(PastConversation::summarize);
                 }
             }
+            if (!ended && counted.count >= size) {
+                // 파일 끝까지 이미 버퍼에 있다 — 남은 줄에서 이름만 찾는다
+                for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                    Optional<String> named = TranscriptTail.customTitleOf(line);
+                    if (named.isPresent()) {
+                        customTitle = named;
+                    }
+                }
+                ended = true;
+            }
+            boolean complete = counted.count >= size;
+            return new TranscriptHead(cwd, title, complete ? customTitle : Optional.empty(), complete);
         }
-        return new TranscriptHead(cwd, title);
+    }
+
+    // 아래 스트림에서 실제로 읽은 바이트 수
+    private static final class Counted extends java.io.FilterInputStream {
+        long count;
+
+        Counted(InputStream in) {
+            super(in);
+        }
+
+        @Override
+        public int read() throws IOException {
+            int b = super.read();
+            if (b >= 0) {
+                count++;
+            }
+            return b;
+        }
+
+        @Override
+        public int read(byte[] buffer, int off, int len) throws IOException {
+            int n = super.read(buffer, off, len);
+            if (n > 0) {
+                count += n;
+            }
+            return n;
+        }
     }
 
     private static Optional<JsonNode> parse(String line) {
