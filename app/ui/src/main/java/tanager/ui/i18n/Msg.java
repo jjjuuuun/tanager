@@ -43,6 +43,7 @@ public enum Msg {
     SIDEBAR_LOADING_TIP("sidebar.loading.tip"),
     SIDEBAR_LOADING_SLOW_TIP("sidebar.loading.slow.tip"),
     SIDEBAR_TASK_SUBAGENT("sidebar.task.subagent"),
+    SIDEBAR_TASK_SUBAGENT_UNTYPED("sidebar.task.subagent.untyped"),
     SIDEBAR_TASK_COMMAND("sidebar.task.command"),
     SIDEBAR_TASK_STARTED("sidebar.task.started"),
     SIDEBAR_TASK_MORE("sidebar.task.more"),

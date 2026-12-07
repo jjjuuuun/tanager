@@ -423,6 +423,165 @@ class ClaudeRunningTasksTest {
         assertThat(readBytes.get()).isLessThan(BackgroundCommands.INITIAL_WINDOW + 64 * 1024);
     }
 
+    private static String stop(String tool, String useId, String key, String taskId) {
+        ObjectNode line = JSON.createObjectNode().put("type", "assistant").put("timestamp", "2026-12-07T02:00:00Z");
+        ObjectNode block = line.putObject("message").putArray("content").addObject();
+        block.put("type", "tool_use").put("id", useId).put("name", tool);
+        block.putObject("input").put(key, taskId);
+        return line.toString();
+    }
+
+    private static String stopResult(String useId, boolean error) {
+        ObjectNode line = JSON.createObjectNode().put("type", "user").put("timestamp", "2026-12-07T02:00:01Z");
+        ObjectNode block = line.putObject("message").putArray("content").addObject();
+        block.put("tool_use_id", useId).put("type", "tool_result").put("content", "합성 결과");
+        if (error) {
+            block.put("is_error", true);
+        }
+        line.putObject("toolUseResult").put("message", "합성").put("task_id", "x");
+        return line.toString();
+    }
+
+    @Test
+    @DisplayName("멈추기 도구(TaskStop · 옛 KillShell)가 오류 없이 끝나면 그 명령은 끝났다 — 오류면 그대로 둔다")
+    void stopToolEndsCommand() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)),
+                bash("toolu_2", "make b", Optional.empty(), SINCE.plusSeconds(32)),
+                launched("toolu_2", "bq2", SINCE.plusSeconds(33)),
+                bash("toolu_3", "make c", Optional.empty(), SINCE.plusSeconds(34)),
+                launched("toolu_3", "bq3", SINCE.plusSeconds(35)));
+        assertThat(tasks()).hasSize(3);
+
+        // when
+        append(
+                stop("TaskStop", "toolu_s1", "task_id", "bq1"),
+                stopResult("toolu_s1", false),
+                stop("KillShell", "toolu_s2", "shell_id", "bq2"),
+                stopResult("toolu_s2", false),
+                stop("TaskStop", "toolu_s3", "task_id", "bq3"),
+                stopResult("toolu_s3", true));
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq3");
+    }
+
+    @Test
+    @DisplayName("끝을 뜻하지 않는 상태의 알림은 끝으로 보지 않는다")
+    void nonFinalStatusKeepsCommand() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)));
+
+        // when
+        append(enqueued("bq1", "running"));
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq1");
+    }
+
+    @Test
+    @DisplayName("부모 기록의 알림 · 멈추기로 끝난 서브에이전트는 메타에 끝 표시가 없어도 빠진다")
+    void parentNoticeEndsSubagent() throws IOException {
+        // given
+        agent("a1", meta("reviewer", "PR 리뷰", false), SINCE.plusSeconds(60), SINCE.plusSeconds(500));
+        agent("a2", meta("Explore", "찾기", false), SINCE.plusSeconds(61), SINCE.plusSeconds(500));
+        agent("a3", meta("Plan", "계획", false), SINCE.plusSeconds(62), SINCE.plusSeconds(500));
+        assertThat(tasks()).hasSize(3);
+
+        // when
+        append(
+                enqueued("a1", "completed"),
+                stop("TaskStop", "toolu_s1", "task_id", "a2"),
+                stopResult("toolu_s1", false));
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("a3");
+    }
+
+    @Test
+    @DisplayName("오래전에 쓴 메타가 많은 폴더도 열지 않고 시각으로 거른다 — 지금 도는 것만 연다")
+    void manyOldMetasAreNotOpened() throws IOException {
+        // given
+        for (int i = 0; i < 1200; i++) {
+            Path metaFile = subagents.resolve("agent-old" + i + ".meta.json");
+            Files.writeString(metaFile, meta("Explore", "옛 일 " + i, true));
+            Files.setLastModifiedTime(metaFile, FileTime.from(SINCE.minusSeconds(86_400 + i)));
+        }
+        agent("a1", meta("reviewer", "PR 리뷰", false), SINCE.plusSeconds(60), SINCE.plusSeconds(500));
+
+        // when
+        List<RunningTask> found = tasks();
+        List<String> first = List.copyOf(opened);
+        opened.clear();
+        tasks();
+
+        // then
+        assertThat(found).extracting(RunningTask::id).containsExactly("a1");
+        assertThat(first).noneMatch(name -> name.startsWith("agent-old"));
+        assertThat(opened).noneMatch(name -> name.startsWith("agent-"));
+    }
+
+    @Test
+    @DisplayName("줄바꿈으로 끝나지 않은 마지막 줄은 다음에 줄이 끝난 뒤 읽는다")
+    void partialLastLineWaits() throws IOException {
+        // given
+        append(bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)));
+        String line = launched("toolu_1", "bq1", SINCE.plusSeconds(31));
+        Files.writeString(transcript, line.substring(0, 40), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        assertThat(tasks()).isEmpty();
+
+        // when
+        Files.writeString(transcript, line.substring(40) + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq1");
+    }
+
+    @Test
+    @DisplayName("읽기 단위보다 긴 줄도 이어 붙여 읽고, 상한을 넘는 줄은 건너뛰되 그 뒤 줄은 읽는다")
+    void longLines() throws IOException {
+        // given
+        tasks();
+        String longCommand = "echo " + "y".repeat(300 * 1024);
+        String huge = "{\"type\":\"user\",\"backgroundTaskId\":\"" + "z".repeat(BackgroundCommands.MAX_LINE) + "\"}";
+
+        // when
+        append(
+                bash("toolu_1", longCommand, Optional.of("긴 명령"), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)),
+                huge,
+                bash("toolu_2", "make b", Optional.empty(), SINCE.plusSeconds(32)),
+                launched("toolu_2", "bq2", SINCE.plusSeconds(33)));
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::label).containsExactly("긴 명령", "make b");
+    }
+
+    @Test
+    @DisplayName("기록이 줄어들면(다시 쓰였으면) 처음부터 다시 읽는다")
+    void shrunkTranscriptResets() throws IOException {
+        // given
+        append(
+                bash("toolu_1", "make a", Optional.empty(), SINCE.plusSeconds(30)),
+                launched("toolu_1", "bq1", SINCE.plusSeconds(31)),
+                bash("toolu_2", "make b", Optional.empty(), SINCE.plusSeconds(32)),
+                launched("toolu_2", "bq2", SINCE.plusSeconds(33)));
+        assertThat(tasks()).hasSize(2);
+
+        // when
+        Files.writeString(
+                transcript,
+                bash("toolu_9", "make z", Optional.empty(), SINCE.plusSeconds(40)) + "\n"
+                        + launched("toolu_9", "bq9", SINCE.plusSeconds(41)) + "\n");
+
+        // then
+        assertThat(tasks()).extracting(RunningTask::id).containsExactly("bq9");
+    }
+
     // ---- 프로세스 시작 시각 ----
 
     @Test

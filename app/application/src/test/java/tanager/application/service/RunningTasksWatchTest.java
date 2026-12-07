@@ -157,6 +157,29 @@ class RunningTasksWatchTest {
     }
 
     @Test
+    @DisplayName("초록 점을 먼저 알리고 일은 그 뒤에 묻는다 — 일 읽기가 느려도 점이 밀리지 않는다")
+    void dotBeforeTasks() {
+        // given
+        processes.inPane(UBUNTU, 100, "777", P1);
+        source.tasks(C1, List.of(REVIEW));
+        List<Boolean> dotAlready = new ArrayList<>();
+        source.beforeTasks(() -> {
+            actorExecutor.runAll();
+            synchronized (events) {
+                dotAlready.add(events.stream().anyMatch(AppEvent.RunningConversationsChanged.class::isInstance));
+            }
+        });
+
+        // when
+        imported();
+        sessionStarted();
+
+        // then
+        assertThat(dotAlready).isNotEmpty().containsOnly(true);
+        assertThat(published()).containsExactly(Map.of(REF1, List.of(REVIEW)));
+    }
+
+    @Test
     @DisplayName("실행 중이 아닌 대화(다른 터미널의 c2)는 일을 묻지도 않는다")
     void asksOnlyRunningConversations() {
         // given

@@ -39,6 +39,7 @@ public final class ScriptedConversationSource implements ConversationSource {
     private final Map<ConversationId, List<RunningTask>> tasks = new HashMap<>();
     private final List<ConversationProcess> taskQueries = new ArrayList<>();
     private Optional<RuntimeException> tasksFailure = Optional.empty();
+    private Runnable beforeTasks = () -> {};
 
     /** 받은 호출 하나 — 환경과 그 홈의 호스트 경로. */
     public record Scan(ShellEnvironment env, Path hostHome) {}
@@ -122,9 +123,15 @@ public final class ScriptedConversationSource implements ConversationSource {
         this.tasksFailure = Objects.requireNonNull(failure, "failure");
     }
 
+    /** {@link #tasks(ConversationQuery, ConversationProcess)} 가 답하기 전에 {@code hook} 을 부른다(부르는 순서를 보는 테스트용). */
+    public synchronized void beforeTasks(Runnable hook) {
+        this.beforeTasks = Objects.requireNonNull(hook, "hook");
+    }
+
     @Override
     public synchronized List<RunningTask> tasks(ConversationQuery query, ConversationProcess process) {
         Objects.requireNonNull(query, "query");
+        beforeTasks.run();
         taskQueries.add(Objects.requireNonNull(process, "process"));
         if (tasksFailure.isPresent()) {
             throw tasksFailure.get();

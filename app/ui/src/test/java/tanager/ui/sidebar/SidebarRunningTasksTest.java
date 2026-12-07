@@ -296,7 +296,7 @@ class SidebarRunningTasksTest {
     }
 
     @Test
-    @DisplayName("일 줄은 이름을 글자 그대로 그리고(HTML 로 해석하지 않는다) 오른쪽에 경과 시간을 붙인다")
+    @DisplayName("일 줄은 이름을 글자 그대로 그리고(HTML 로 해석하지 않는다) 오른쪽에 경과 시간을 붙인다 — 종류를 모르면 툴팁은 '서브에이전트'만")
     void rendersPlainTextAndElapsed() {
         // given
         RunningTask html = new RunningTask(
@@ -321,6 +321,10 @@ class SidebarRunningTasksTest {
         TaskLine line = (TaskLine) row;
         assertThat(line.label()).isEqualTo("<html><b>굵게</b>");
         assertThat(line.elapsed()).isEqualTo(Msg.SIDEBAR_TASK_ELAPSED_MINUTES.text(1));
+        assertThat(line.getToolTipText())
+                .contains(Msg.SIDEBAR_TASK_SUBAGENT_UNTYPED.text())
+                .contains("&lt;b&gt;")
+                .doesNotContain("<b>");
     }
 
     private static final class NoManage implements ManageHistoryUseCase {

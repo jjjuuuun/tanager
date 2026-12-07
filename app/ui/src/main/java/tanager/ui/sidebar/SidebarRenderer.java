@@ -85,10 +85,15 @@ final class SidebarRenderer extends DefaultTreeCellRenderer {
             return this;
         }
         available = availableWidth(tree, node);
-        setText(item.secondary()
-                .map(alias -> "<html>" + Html.escape(item.label()) + " <font color=\"" + hex(ColorToken.MUTED) + "\">"
-                        + Html.escape(alias) + "</font></html>")
-                .orElse(item.label()));
+        boolean taskRow = item.kind() == SidebarItem.Kind.TASK || item.kind() == SidebarItem.Kind.MORE_TASKS;
+        // 일 줄은 TaskLine 이 그린다 — 사용자 글자(일 이름)를 라벨에 넣어 HTML 로 해석시키지 않는다
+        setText(
+                taskRow
+                        ? ""
+                        : item.secondary()
+                                .map(alias -> "<html>" + Html.escape(item.label()) + " <font color=\""
+                                        + hex(ColorToken.MUTED) + "\">" + Html.escape(alias) + "</font></html>")
+                                .orElse(item.label()));
         setToolTipText(item.tooltip().orElse(null));
         setForeground(ThemeColors.get(colorOf(item)));
         switch (item.kind()) {

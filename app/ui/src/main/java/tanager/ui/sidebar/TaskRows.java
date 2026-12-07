@@ -62,7 +62,10 @@ final class TaskRows {
         List<String> lines = new ArrayList<>();
         lines.add(
                 switch (task.kind()) {
-                    case SUBAGENT -> Msg.SIDEBAR_TASK_SUBAGENT.text(task.type().orElse("-"));
+                    case SUBAGENT ->
+                        task.type()
+                                .map(Msg.SIDEBAR_TASK_SUBAGENT::text)
+                                .orElseGet(Msg.SIDEBAR_TASK_SUBAGENT_UNTYPED::text);
                     case COMMAND -> Msg.SIDEBAR_TASK_COMMAND.text();
                 });
         lines.add(task.label());

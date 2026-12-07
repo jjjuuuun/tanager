@@ -5,7 +5,6 @@ import java.io.InputStream;
 import java.nio.file.DirectoryIteratorException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -18,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import tanager.domain.history.PastConversation;
@@ -30,9 +30,13 @@ import tools.jackson.core.JsonToken;
  * agent-<id>.jsonl} 은 공식 문서에 있고, 옆의 {@code agent-<id>.meta.json} 은 공개 사양이 아니라 Claude Code 2.1.3xx 가 쓰는 모양을 본
  * 규칙이다: 서브에이전트가 끝나면 {@code "finished": true} 가 붙는다.
  *
- * <p>실행 중 = 메타에 끝 표시가 없고, 그 프로세스가 시작한 뒤에 기록이 쓰였고({@code since} — 비정상 종료한 전 실행이 남긴 것을 뺀다), 마지막 기록이
- * {@link #IDLE_LIMIT} 안이다(끝 표시 없이 멈춘 것을 언젠가는 지운다). 메타에서는 종류 · 설명 · 끝 표시만, 기록에서는 첫 줄의 {@code timestamp} 만
- * 읽는다 — 지시문(첫 줄의 message)은 문자열로 만들지 않고 건너뛴다. 메타는 (크기, 수정 시각)이 같으면, 시작 시각은 한 번 읽으면 다시 열지 않는다.
+ * <p>실행 중 = 메타에 끝 표시가 없고, 부모 대화 기록에서 알림 · 멈추기로 끝났다고 보지 않았고({@code ended}), 그 프로세스가 시작한 뒤에 기록이
+ * 쓰였고({@code since} — 비정상 종료한 전 실행이 남긴 것을 뺀다), 마지막 기록이 {@link #IDLE_LIMIT} 안이다(끝 표시 없이 멈춘 것을 언젠가는
+ * 지운다). 수정 시각은 파일을 쓴 쪽(WSL)의 시계, 지금은 앱의 시계다 — 둘이 크게 어긋나면 한 시간 판정이 그만큼 밀린다.
+ *
+ * <p>비용: 폴더 목록을 한 번 읽어 그 항목의 속성으로 시각을 거른다(Windows 는 목록이 속성을 함께 준다 — {@code \\wsl.localhost} 위에서 파일마다
+ * 왕복하지 않는다). 거르고 남은 메타만 연다 — 메타는 (크기, 수정 시각)이 같으면, 시작 시각(기록 첫 줄의 {@code timestamp})은 한 번 읽으면 다시
+ * 열지 않는다. 메타에서는 종류 · 설명 · 끝 표시만 읽고, 기록 첫 줄의 지시문은 문자열로 만들지 않고 건너뛴다.
  *
  * <p>스레드 안전하지 않다 — 부르는 쪽({@link RunningTaskFiles})이 잠근다.
  */
@@ -42,6 +46,7 @@ final class SubagentFiles {
 
     private static final Pattern META =
             Pattern.compile("agent-([A-Za-z0-9_-]{1," + RunningTask.MAX_ID + "})\\.meta\\.json");
+    private static final Pattern LOG = Pattern.compile("agent-([A-Za-z0-9_-]{1," + RunningTask.MAX_ID + "})\\.jsonl");
     // 실제 메타는 400바이트 안팎이다
     private static final long MAX_META_BYTES = 64 * 1024;
     // 첫 줄은 지시문을 담는다 — 이보다 길면 시작 시각 없이 보인다
@@ -71,43 +76,79 @@ final class SubagentFiles {
         };
     }
 
-    /** {@code folder}(서브에이전트 폴더)에서 지금 도는 것. 폴더가 없거나 읽을 수 없으면 비어 있다. */
-    List<RunningTask> read(Path folder, Optional<Instant> since, Instant now) {
+    /** 한 서브에이전트의 두 파일 속성. 목록에서 받은 것이다. */
+    private static final class AgentFiles {
+        Optional<Path> meta = Optional.empty();
+        Optional<BasicFileAttributes> metaAttributes = Optional.empty();
+        Optional<Path> log = Optional.empty();
+        Optional<BasicFileAttributes> logAttributes = Optional.empty();
+    }
+
+    /**
+     * {@code folder}(서브에이전트 폴더)에서 지금 도는 것. 폴더가 없거나 읽을 수 없으면 비어 있다.
+     *
+     * @param ended 부모 기록의 알림 · 멈추기로 끝난 ID 인가
+     */
+    List<RunningTask> read(Path folder, Optional<Instant> since, Instant now, Predicate<String> ended) {
         List<RunningTask> running = new ArrayList<>();
         if (!Files.isDirectory(folder)) {
             return running;
         }
-        try (DirectoryStream<Path> files = Files.newDirectoryStream(
-                folder, p -> META.matcher(p.getFileName().toString()).matches())) {
+        Map<String, AgentFiles> agents = new LinkedHashMap<>();
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(folder)) {
             for (Path file : files) {
-                one(folder, file, since, now).ifPresent(running::add);
+                String name = file.getFileName().toString();
+                Matcher meta = META.matcher(name);
+                Matcher log = LOG.matcher(name);
+                if (!meta.matches() && !log.matches()) {
+                    continue;
+                }
+                BasicFileAttributes attributes;
+                try {
+                    attributes = Files.readAttributes(file, BasicFileAttributes.class);
+                } catch (IOException e) {
+                    // 목록 뒤에 지워진 파일 — 그 파일만 건너뛴다
+                    continue;
+                }
+                if (meta.matches()) {
+                    AgentFiles found = agents.computeIfAbsent(meta.group(1), id -> new AgentFiles());
+                    found.meta = Optional.of(file);
+                    found.metaAttributes = Optional.of(attributes);
+                } else {
+                    AgentFiles found = agents.computeIfAbsent(log.group(1), id -> new AgentFiles());
+                    found.log = Optional.of(file);
+                    found.logAttributes = Optional.of(attributes);
+                }
             }
         } catch (IOException | DirectoryIteratorException e) {
-            // 목록을 읽다 실패하면 그때까지 찾은 것만
+            // 목록을 읽다 실패하면 이번에는 없다 — 반쯤 읽은 목록으로 판정하지 않는다
+            return running;
+        }
+        for (Map.Entry<String, AgentFiles> agent : agents.entrySet()) {
+            if (!ended.test(agent.getKey())) {
+                one(agent.getKey(), agent.getValue(), since, now).ifPresent(running::add);
+            }
         }
         return running;
     }
 
-    private Optional<RunningTask> one(Path folder, Path metaFile, Optional<Instant> since, Instant now) {
-        Matcher name = META.matcher(metaFile.getFileName().toString());
-        if (!name.matches()) {
+    private Optional<RunningTask> one(String id, AgentFiles files, Optional<Instant> since, Instant now) {
+        if (files.meta.isEmpty() || files.metaAttributes.isEmpty()) {
             return Optional.empty();
         }
-        String id = name.group(1);
+        Instant lastWrite = latest(files.metaAttributes.get().lastModifiedTime(), files.logAttributes);
+        // 시각으로 먼저 거른다 — 끝난 지 오래된 메타는 열지 않는다
+        if ((since.isPresent() && lastWrite.isBefore(since.get()))
+                || Duration.between(lastWrite, now).compareTo(IDLE_LIMIT) > 0) {
+            return Optional.empty();
+        }
         try {
-            BasicFileAttributes attributes = Files.readAttributes(metaFile, BasicFileAttributes.class);
-            Optional<Meta> meta = meta(metaFile, attributes);
+            Optional<Meta> meta = meta(files.meta.get(), files.metaAttributes.get());
             if (meta.isEmpty() || meta.get().finished()) {
                 return Optional.empty();
             }
-            Path log = folder.resolve("agent-" + id + ".jsonl");
-            Optional<BasicFileAttributes> logAttributes = attributes(log);
-            Instant lastWrite = latest(attributes.lastModifiedTime(), logAttributes);
-            if ((since.isPresent() && lastWrite.isBefore(since.get()))
-                    || Duration.between(lastWrite, now).compareTo(IDLE_LIMIT) > 0) {
-                return Optional.empty();
-            }
-            Optional<Instant> started = logAttributes.flatMap(a -> start(log, a.size()));
+            Optional<Instant> started = files.log.flatMap(log -> start(
+                    log, files.logAttributes.map(BasicFileAttributes::size).orElse(-1L)));
             Optional<String> type = meta.get().type().flatMap(SubagentFiles::shown);
             Optional<String> label =
                     meta.get().about().flatMap(SubagentFiles::shown).or(() -> type);
@@ -120,14 +161,6 @@ final class SubagentFiles {
     // 비밀값을 가리고 한 줄로
     static Optional<String> shown(String raw) {
         return PastConversation.summarize(SecretMask.commandLine(raw, List.of()));
-    }
-
-    private static Optional<BasicFileAttributes> attributes(Path file) throws IOException {
-        try {
-            return Optional.of(Files.readAttributes(file, BasicFileAttributes.class));
-        } catch (NoSuchFileException e) {
-            return Optional.empty();
-        }
     }
 
     private static Instant latest(FileTime meta, Optional<BasicFileAttributes> log) {

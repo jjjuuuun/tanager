@@ -170,6 +170,10 @@ public final class RunningConversationWatcher {
             if (changed && !stopped()) {
                 state.submit(new RunningConversationsChecked(found.running, found.judged, found.seen));
             }
+            // 일은 점을 알린 뒤에 읽는다 — 일 읽기가 느려도 초록 점 · 창별 대화가 밀리지 않게
+            for (Ask ask : found.asks) {
+                tasks(ask, found);
+            }
             publishTasks(found.tasks);
         } catch (RuntimeException e) {
             // 공급자 · 플랫폼 구현의 버그 — 이번 확인만 버리고 다음 주기에 다시 해 본다
@@ -247,8 +251,13 @@ public final class RunningConversationWatcher {
         final Set<ConversationRef> running = new HashSet<>();
         final Set<PaneId> judged = new HashSet<>();
         final Map<PaneId, ConversationRef> seen = new HashMap<>();
+        final List<Ask> asks = new ArrayList<>();
         final Map<ConversationRef, List<RunningTask>> tasks = new HashMap<>();
     }
+
+    /** 실행 중이라고 본 프로세스 — 그 대화가 돌리는 일을 물을 것. */
+    private record Ask(
+            ConversationSource source, ConversationQuery query, ConversationProcess process, ConversationRef ref) {}
 
     // 그 환경에서 셸이 실행 중인 창 → 셸 pid
     private static Map<PaneId, Long> shells(LiveSessions sessions, ShellEnvironment env) {
@@ -279,24 +288,20 @@ public final class RunningConversationWatcher {
             if (pane.isPresent()) {
                 found.running.add(ref);
                 found.seen.put(pane.get(), ref);
-                tasks(source, query.get(), process, ref, found);
+                found.asks.add(new Ask(source, query.get(), process, ref));
             } else if (processes.runsInPane(env, process.pid(), process.started())) {
                 found.running.add(ref);
-                tasks(source, query.get(), process, ref, found);
+                found.asks.add(new Ask(source, query.get(), process, ref));
             }
         }
     }
 
     // 일을 읽다 난 공급자 버그는 일만 버린다 — 초록 점 판정까지 버리지 않게. 같은 원인이 주기마다 반복되므로 WARNING 은 한 번만
-    private void tasks(
-            ConversationSource source,
-            ConversationQuery query,
-            ConversationProcess process,
-            ConversationRef ref,
-            Found found) {
+    private void tasks(Ask ask, Found found) {
+        ConversationRef ref = ask.ref();
         List<RunningTask> running;
         try {
-            running = source.tasks(query, process);
+            running = ask.source().tasks(ask.query(), ask.process());
         } catch (RuntimeException e) {
             boolean first;
             synchronized (monitor) {

@@ -30,7 +30,9 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>시작: {@code Bash} 도구 호출({@code tool_use}, 설명 · 명령)의 결과 줄에 {@code toolUseResult.backgroundTaskId} 가 오면 그 작업이 돈다
  *       ({@code run_in_background} 로 띄웠거나 시간이 다 돼 · Ctrl+B 로 넘어간 것 모두).
  *   <li>끝: 대기열 줄({@code queue-operation})이나 사용자 줄의 글자가 {@code <task-notification>} 으로 시작하고 그 안에 {@code <task-id>} 와
- *       {@code <status>}(completed · failed · killed · stopped)가 있으면 끝났다. 도구 결과 안에 인용된 같은 글자는 보지 않는다.
+ *       {@code <status>}(completed · failed · killed · stopped)가 있으면 끝났다. 도구 결과 안에 인용된 같은 글자는 보지 않는다. {@code
+ *       TaskStop}(옛 이름 {@code KillShell}) 호출이 오류 없이 끝나도 그 작업은 끝났다 — 이때는 알림이 오지 않는다.
+ *   <li>알림 · 멈추기는 서브에이전트 ID 에도 온다 — {@link #ended} 로 {@link SubagentFiles} 의 판정을 거든다.
  * </ul>
  *
  * <p>기록은 뒤에 덧붙기만 하므로 지난 자리에서 이어 읽고, (크기, 수정 시각)이 같으면 열지 않는다. 처음 볼 때는 끝 {@link #INITIAL_WINDOW} 만 읽는다 —
@@ -47,7 +49,8 @@ final class BackgroundCommands {
     static final int MAX_LINE = 4 * 1024 * 1024;
 
     private static final int CHUNK = 128 * 1024;
-    // 결과를 기다리는 Bash 호출 · 도는 명령 · 끝난 작업 ID 를 이만큼까지만 기억한다(오래된 것부터 잊는다)
+    // 최근 Bash 호출(배경으로 넘어간 결과가 오면 꺼낸다 — 나머지는 오래된 것부터 밀려난다) · 도는 명령 · 끝난 작업 ID 를
+    // 이만큼까지만 기억한다
     private static final int MAX_PENDING = 256;
     private static final int MAX_RUNNING = 256;
     private static final int MAX_DONE = 1024;
@@ -56,12 +59,16 @@ final class BackgroundCommands {
     private static final byte[] BASH = ascii("\"Bash\"");
     private static final byte[] BACKGROUND_ID = ascii("\"backgroundTaskId\"");
     private static final byte[] NOTIFICATION = ascii("<task-notification>");
+    private static final byte[] TASK_STOP = ascii("\"TaskStop\"");
+    private static final byte[] KILL_SHELL = ascii("\"KillShell\"");
+    private static final byte[] TOOL_RESULT = ascii("\"tool_result\"");
     private static final String NOTIFICATION_START = "<task-notification>";
     private static final Pattern NOTICE =
             Pattern.compile("<task-notification>(.*?)</task-notification>", Pattern.DOTALL);
     private static final Pattern TASK_ID =
             Pattern.compile("<task-id>([A-Za-z0-9_-]{1," + RunningTask.MAX_ID + "})</task-id>");
-    private static final Pattern STATUS = Pattern.compile("<status>[a-z_]{1,32}</status>");
+    // 끝을 뜻하는 상태만 — 진행 상태 같은 알림이 생겨도 끝으로 보지 않는다
+    private static final Pattern STATUS = Pattern.compile("<status>(?:completed|failed|killed|stopped)</status>");
 
     /** 결과를 기다리는 Bash 호출 — 보일 이름(가린 것)과 호출 시각. */
     private record Call(String label, Optional<Instant> at) {}
@@ -75,6 +82,8 @@ final class BackgroundCommands {
     private final Map<String, Call> pending = bounded(MAX_PENDING);
     private final Map<String, Command> running = bounded(MAX_RUNNING);
     private final Map<String, Boolean> done = bounded(MAX_DONE);
+    // 결과를 기다리는 멈추기 호출(호출 ID → 작업 ID)
+    private final Map<String, String> stopping = bounded(MAX_PENDING);
 
     private static <V> Map<String, V> bounded(int max) {
         return new LinkedHashMap<>(16, 0.75f, false) {
@@ -112,6 +121,7 @@ final class BackgroundCommands {
         pending.clear();
         running.clear();
         done.clear();
+        stopping.clear();
     }
 
     private void follow(Path file, FileOpener opener, long length) throws IOException {
@@ -170,11 +180,20 @@ final class BackgroundCommands {
         return room;
     }
 
+    /** 알림 · 멈추기로 끝났다고 본 작업 · 서브에이전트 ID 인가(마지막으로 읽은 데까지). */
+    boolean ended(String id) {
+        return done.containsKey(id);
+    }
+
     private void line(byte[] line, int length) {
-        boolean call = contains(line, length, TOOL_USE) && contains(line, length, BASH);
+        boolean call = contains(line, length, TOOL_USE)
+                && (contains(line, length, BASH)
+                        || contains(line, length, TASK_STOP)
+                        || contains(line, length, KILL_SHELL));
+        boolean stopped = !stopping.isEmpty() && contains(line, length, TOOL_RESULT);
         boolean launched = contains(line, length, BACKGROUND_ID);
         boolean notice = contains(line, length, NOTIFICATION);
-        if (!call && !launched && !notice) {
+        if (!call && !launched && !notice && !stopped) {
             return;
         }
         try (JsonParser p = JSON.createParser(new ByteArrayInputStream(line, 0, length))) {
@@ -194,7 +213,9 @@ final class BackgroundCommands {
         Optional<String> taskId = Optional.empty();
         Optional<String> notice = Optional.empty();
         final Map<String, Call> calls = new LinkedHashMap<>();
+        final Map<String, String> stops = new LinkedHashMap<>();
         final List<String> answered = new ArrayList<>();
+        final List<String> failed = new ArrayList<>();
     }
 
     private void object(JsonParser p) {
@@ -216,14 +237,16 @@ final class BackgroundCommands {
                 for (Map.Entry<String, Call> call : found.calls.entrySet()) {
                     pending.put(call.getKey(), new Call(call.getValue().label(), found.at));
                 }
+                stopping.putAll(found.stops);
             }
             case "user" -> {
                 launched(found);
-                found.notice.ifPresent(this::ended);
+                stopped(found);
+                found.notice.ifPresent(this::noticed);
             }
             case "queue-operation" -> {
                 if (found.operation.equals("enqueue")) {
-                    found.notice.ifPresent(this::ended);
+                    found.notice.ifPresent(this::noticed);
                 }
             }
             default -> {}
@@ -245,14 +268,27 @@ final class BackgroundCommands {
         running.put(taskId, command);
     }
 
-    private void ended(String text) {
+    private void stopped(Found found) {
+        for (String answered : found.answered) {
+            String task = stopping.remove(answered);
+            if (task != null && !found.failed.contains(answered)) {
+                finish(task);
+            }
+        }
+    }
+
+    private void finish(String task) {
+        running.remove(task);
+        done.put(task, Boolean.TRUE);
+    }
+
+    private void noticed(String text) {
         Matcher notices = NOTICE.matcher(text);
         while (notices.find()) {
             String body = notices.group(1);
             Matcher id = TASK_ID.matcher(body);
             if (id.find() && STATUS.matcher(body).find()) {
-                running.remove(id.group(1));
-                done.put(id.group(1), Boolean.TRUE);
+                finish(id.group(1));
             }
         }
     }
@@ -314,7 +350,8 @@ final class BackgroundCommands {
         Optional<String> id = Optional.empty();
         Optional<String> name = Optional.empty();
         Optional<String> answered = Optional.empty();
-        Optional<String> label = Optional.empty();
+        Input input = Input.NONE;
+        boolean error = false;
         for (String key = p.nextName(); key != null; key = p.nextName()) {
             p.nextToken();
             switch (key) {
@@ -322,33 +359,54 @@ final class BackgroundCommands {
                 case "id" -> id = StreamingJson.string(p);
                 case "name" -> name = StreamingJson.string(p);
                 case "tool_use_id" -> answered = StreamingJson.string(p);
-                case "input" -> label = input(p);
+                case "input" -> input = input(p);
+                case "is_error" -> error = p.currentToken() == JsonToken.VALUE_TRUE;
                 default -> p.skipChildren();
             }
         }
-        if (type.equals("tool_use") && name.equals(Optional.of("Bash")) && id.isPresent() && label.isPresent()) {
-            found.calls.put(id.get(), new Call(label.get(), Optional.empty()));
-        } else if (type.equals("tool_result")) {
-            answered.ifPresent(found.answered::add);
+        if (type.equals("tool_use") && id.isPresent()) {
+            String use = id.get();
+            Input given = input;
+            switch (name.orElse("")) {
+                case "Bash" ->
+                    given.label().ifPresent(label -> found.calls.put(use, new Call(label, Optional.empty())));
+                case "TaskStop", "KillShell" -> given.task().ifPresent(task -> found.stops.put(use, task));
+                default -> {}
+            }
+        } else if (type.equals("tool_result") && answered.isPresent()) {
+            found.answered.add(answered.get());
+            if (error) {
+                found.failed.add(answered.get());
+            }
         }
     }
 
+    /** 도구 입력에서 쓰는 것: Bash 의 보일 이름, 멈추기의 작업 ID. */
+    private record Input(Optional<String> label, Optional<String> task) {
+        static final Input NONE = new Input(Optional.empty(), Optional.empty());
+    }
+
     // 보일 이름: 설명, 없으면 명령 첫 줄. 비밀값을 가리고 한 줄로 줄인다
-    private static Optional<String> input(JsonParser p) {
+    private static Input input(JsonParser p) {
         Optional<String> description = Optional.empty();
         Optional<String> command = Optional.empty();
+        Optional<String> task = Optional.empty();
         if (StreamingJson.enterObject(p)) {
             for (String key = p.nextName(); key != null; key = p.nextName()) {
                 p.nextToken();
                 switch (key) {
                     case "description" -> description = StreamingJson.string(p);
                     case "command" -> command = StreamingJson.string(p).map(BackgroundCommands::firstLine);
+                    case "task_id", "shell_id" ->
+                        task = StreamingJson.string(p)
+                                .filter(text -> text.matches("[A-Za-z0-9_-]{1," + RunningTask.MAX_ID + "}"));
                     default -> p.skipChildren();
                 }
             }
         }
         Optional<String> fallback = command;
-        return description.flatMap(SubagentFiles::shown).or(() -> fallback.flatMap(SubagentFiles::shown));
+        return new Input(
+                description.flatMap(SubagentFiles::shown).or(() -> fallback.flatMap(SubagentFiles::shown)), task);
     }
 
     private static String firstLine(String command) {

@@ -25,8 +25,8 @@ import tanager.domain.history.RunningTask;
  * <p>확인은 한 번에 하나라 잠금 하나로 지킨다. 파일을 쓰지 않는다.
  */
 final class RunningTaskFiles {
-    /** 대화 하나에서 돌려줄 가장 많은 일 — 화면은 더 적게 보인다. */
-    static final int MAX_TASKS = 50;
+    /** 대화 하나에서 돌려줄 가장 많은 일 — 화면은 앞의 몇 개와 나머지 수만 보인다. 넘치는 것은 수에서도 빠진다. */
+    static final int MAX_TASKS = 200;
 
     /** 기록을 찾지 못한 대화(첫 메시지 전)를 다시 찾기까지. */
     static final Duration RETRY = Duration.ofSeconds(30);
@@ -64,9 +64,15 @@ final class RunningTaskFiles {
         }
         Path file = transcript.get();
         Optional<Instant> since = process.since();
-        List<RunningTask> tasks = new ArrayList<>(
-                subagents.read(file.resolveSibling(process.id().value()).resolve("subagents"), since, clock.instant()));
-        for (RunningTask command : commands(file)) {
+        // 명령을 먼저 읽는다 — 그 기록의 알림 · 멈추기가 서브에이전트의 끝도 알려 준다
+        BackgroundCommands known = commands.computeIfAbsent(file, f -> new BackgroundCommands());
+        Optional<List<RunningTask>> reading = commands(file, known);
+        if (reading.isEmpty()) {
+            return List.of();
+        }
+        List<RunningTask> tasks = new ArrayList<>(subagents.read(
+                file.resolveSibling(process.id().value()).resolve("subagents"), since, clock.instant(), known::ended));
+        for (RunningTask command : reading.get()) {
             boolean earlier = since.isPresent()
                     && command.started().isPresent()
                     && command.started().get().isBefore(since.get());
@@ -78,14 +84,13 @@ final class RunningTaskFiles {
         return List.copyOf(tasks.size() > MAX_TASKS ? tasks.subList(0, MAX_TASKS) : tasks);
     }
 
-    private List<RunningTask> commands(Path file) {
-        BackgroundCommands known = commands.computeIfAbsent(file, f -> new BackgroundCommands());
+    private Optional<List<RunningTask>> commands(Path file, BackgroundCommands known) {
         try {
-            return known.read(file, opener);
+            return Optional.of(known.read(file, opener));
         } catch (IOException | RuntimeException e) {
             // 읽다 끊겼으면 다음에 처음부터 — 반쯤 읽은 상태를 믿지 않는다
             commands.remove(file);
-            return List.of();
+            return Optional.empty();
         }
     }
 
