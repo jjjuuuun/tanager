@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -87,6 +88,23 @@ class FileChangeTest {
         assertThat(new FileChange.Binary().summary()).isEqualTo(ChangeSummary.of(ChangeSummary.Kind.BINARY));
         assertThat(new FileChange.TooLarge().summary()).isEqualTo(ChangeSummary.of(ChangeSummary.Kind.TOO_LARGE));
         assertThat(new FileChange.NoSnapshot().summary()).isEqualTo(ChangeSummary.of(ChangeSummary.Kind.NO_SNAPSHOT));
+    }
+
+    @Test
+    @DisplayName("근사 비교의 요약은 근사라고 남는다")
+    void approximateSummary() {
+        // given
+        LineDiff diff = new LineDiff(List.of(new LineDiff.Line.Added(1, "x")), true);
+
+        // when
+        ChangeSummary summary = new FileChange.Compared(diff, false, false, LineEnding.LF, LineEnding.LF).summary();
+
+        // then
+        assertThat(summary).isEqualTo(ChangeSummary.approximate(1, 0));
+        assertThat(summary.approximate()).isTrue();
+        assertThat(ChangeSummary.counted(1, 0).approximate()).isFalse();
+        assertThatThrownBy(() -> new ChangeSummary(ChangeSummary.Kind.BINARY, 0, 0, true))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

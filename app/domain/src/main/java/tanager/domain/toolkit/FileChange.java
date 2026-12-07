@@ -73,7 +73,11 @@ public sealed interface FileChange {
             case Binary binary -> ChangeSummary.of(ChangeSummary.Kind.BINARY);
             case TooLarge large -> ChangeSummary.of(ChangeSummary.Kind.TOO_LARGE);
             case Compared compared ->
-                ChangeSummary.counted(compared.diff().added(), compared.diff().removed());
+                new ChangeSummary(
+                        ChangeSummary.Kind.COUNTED,
+                        compared.diff().added(),
+                        compared.diff().removed(),
+                        compared.diff().approximate());
         };
     }
 }

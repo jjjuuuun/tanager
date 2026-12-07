@@ -84,30 +84,53 @@ class LineDiffTest {
     }
 
     @Test
-    @DisplayName("바뀐 곳이 상한보다 많아도 결과는 맞다 — 가운데를 통째로 바꾼 것으로 보인다")
-    void manyEditsFallBack() {
+    @DisplayName("흩어진 편집이 1000 개를 넘어도 최소로 센다 — 501 줄을 고치면 +501 −501 이다")
+    void scatteredEditsStayMinimal() {
         // given
         List<String> before = new ArrayList<>();
         List<String> after = new ArrayList<>();
-        before.add("head");
-        after.add("head");
-        for (int i = 0; i < LineDiff.MAX_EDITS + 10; i++) {
-            before.add("old " + i);
-            after.add("new " + i);
+        for (int i = 0; i < 2004; i++) {
+            before.add("line " + i);
+            after.add(i % 4 == 0 ? "changed " + i : "line " + i);
         }
-        before.add("tail");
-        after.add("tail");
 
         // when
         LineDiff diff = LineDiff.of(before, after);
 
         // then
-        assertThat(diff.added()).isEqualTo(LineDiff.MAX_EDITS + 10);
-        assertThat(diff.removed()).isEqualTo(LineDiff.MAX_EDITS + 10);
+        assertThat(diff.added()).isEqualTo(501);
+        assertThat(diff.removed()).isEqualTo(501);
+        assertThat(diff.approximate()).isFalse();
+        assertThat(LineDiffProperties.rebuildBefore(diff)).isEqualTo(before);
+        assertThat(LineDiffProperties.rebuildAfter(diff)).isEqualTo(after);
+    }
+
+    @Test
+    @DisplayName("계산 예산을 다 쓰면 남은 곳을 통째로 바꾼 것으로 보고 근사라고 밝힌다 — 결과로 양쪽은 그대로 다시 만들어진다")
+    void budgetExhaustedIsApproximate() {
+        // given
+        List<String> before = new ArrayList<>();
+        List<String> after = new ArrayList<>();
+        before.add("head");
+        after.add("head");
+        for (int i = 0; i < 200; i++) {
+            before.add("line " + i);
+            after.add(i % 3 == 0 ? "changed " + i : "line " + i);
+        }
+        before.add("tail");
+        after.add("tail");
+
+        // when
+        LineDiff diff = LineDiff.of(before, after, 10);
+
+        // then
+        assertThat(diff.approximate()).isTrue();
+        assertThat(diff.added()).isGreaterThan(67);
         assertThat(LineDiffProperties.rebuildBefore(diff)).isEqualTo(before);
         assertThat(LineDiffProperties.rebuildAfter(diff)).isEqualTo(after);
         assertThat(diff.lines().getFirst()).isEqualTo(new Line.Same(1, 1, "head"));
         assertThat(diff.lines().getLast()).isEqualTo(new Line.Same(before.size(), after.size(), "tail"));
+        assertThat(LineDiff.of(before, after).approximate()).isFalse();
     }
 
     @Test
@@ -122,5 +145,6 @@ class LineDiffTest {
 
         // then
         assertThat(diff.lines()).hasSize(1);
+        assertThat(diff.approximate()).isFalse();
     }
 }
