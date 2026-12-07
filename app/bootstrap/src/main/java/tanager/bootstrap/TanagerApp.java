@@ -97,6 +97,7 @@ public final class TanagerApp {
                         assembly.conversations(),
                         assembly.resumeConversation(),
                         assembly.toolkit(),
+                        assembly.toolVersions(),
                         assembly.usage(),
                         assembly.contexts(),
                         assembly.artifacts(),

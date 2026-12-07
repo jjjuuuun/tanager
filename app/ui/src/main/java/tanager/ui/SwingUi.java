@@ -21,6 +21,7 @@ import tanager.application.port.in.AppEvent;
 import tanager.application.port.in.AppEvents;
 import tanager.application.port.in.ApplyThemeUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.CheckToolVersionsUseCase;
 import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -100,6 +101,7 @@ public final class SwingUi {
      * @param conversations 창이 활성화되면 오래된 이전 대화 기록을 다시 읽는다(FR-TK-09, #215)
      * @param resume 사이드바 대화의 이어서 하기 · 폴더의 {@code claude --continue}(FR-TK-09, #219)
      * @param toolkit 도구함 패널의 조회(#217). 사이드바 선택 · 창 포커스 · cd 를 따라 묻는다
+     * @param toolVersions 도구함 위 AI 도구 최소 버전 안내(#392)
      * @param usage 레일 아이콘의 Claude Code 사용률(FR-TK-11, #326). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param contexts 창 머리줄의 Claude Code 컨텍스트 사용률(#376). 창을 띄울 때 구독하고 끝낼 때 해제한다
      * @param artifacts 산출물 화면의 조회(FR-TK-12, #330). 화면이 보이는 동안에만 묻는다
@@ -132,6 +134,7 @@ public final class SwingUi {
             ImportConversationsUseCase conversations,
             ResumeConversationUseCase resume,
             QueryToolkitUseCase toolkit,
+            CheckToolVersionsUseCase toolVersions,
             WatchUsageUseCase usage,
             WatchContextUseCase contexts,
             QueryArtifactsUseCase artifacts,
@@ -247,6 +250,7 @@ public final class SwingUi {
                     conversations,
                     resume,
                     toolkit,
+                    toolVersions,
                     usage,
                     contexts,
                     artifacts,

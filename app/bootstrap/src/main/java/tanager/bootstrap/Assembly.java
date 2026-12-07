@@ -24,6 +24,7 @@ import tanager.adapter.persistence.WatchServiceConfigWatch;
 import tanager.application.port.in.ApplyThemeUseCase;
 import tanager.application.port.in.AwaitingInputUseCase;
 import tanager.application.port.in.CheckMissingPathsUseCase;
+import tanager.application.port.in.CheckToolVersionsUseCase;
 import tanager.application.port.in.ColorSchemesUseCase;
 import tanager.application.port.in.ImportConversationsUseCase;
 import tanager.application.port.in.ListProfilesUseCase;
@@ -58,6 +59,7 @@ import tanager.application.port.out.SettingsContributor;
 import tanager.application.port.out.ShellTool;
 import tanager.application.port.out.Subscription;
 import tanager.application.port.out.ToolDataSource;
+import tanager.application.port.out.ToolVersionSource;
 import tanager.application.port.out.ToolkitConfig;
 import tanager.application.port.out.ToolkitProvider;
 import tanager.application.port.out.UiDispatcher;
@@ -89,6 +91,7 @@ import tanager.application.service.SettingsReloader;
 import tanager.application.service.ShellExecutableService;
 import tanager.application.service.StartupCommands;
 import tanager.application.service.ToolDataQueryService;
+import tanager.application.service.ToolVersionChecker;
 import tanager.application.service.ToolkitQueryService;
 import tanager.application.service.UsageWatcher;
 import tanager.application.service.VisitRecorder;
@@ -139,6 +142,7 @@ final class Assembly {
     private final AppearanceWatcher appearance;
     private final MissingPathScanner missingPaths;
     private final ToolkitQueryService toolkit;
+    private final ToolVersionChecker toolVersions;
     private final UsageWatcher usage;
     private final ContextUsageWatcher contexts;
     private final ArtifactQueryService artifacts;
@@ -169,6 +173,7 @@ final class Assembly {
             AppearanceWatcher appearance,
             MissingPathScanner missingPaths,
             ToolkitQueryService toolkit,
+            ToolVersionChecker toolVersions,
             UsageWatcher usage,
             ContextUsageWatcher contexts,
             ArtifactQueryService artifacts,
@@ -196,6 +201,7 @@ final class Assembly {
         this.appearance = appearance;
         this.missingPaths = missingPaths;
         this.toolkit = toolkit;
+        this.toolVersions = toolVersions;
         this.usage = usage;
         this.contexts = contexts;
         this.artifacts = artifacts;
@@ -359,6 +365,13 @@ final class Assembly {
                 () -> settings.current().toolkit(),
                 task -> Thread.ofVirtual().name("tanager-toolkit").start(task),
                 scheduler);
+        // AI 도구 최소 버전 확인(#392): 창이 열린 환경만 한 번 — 프로그램을 띄우므로 가상 스레드에서
+        ToolVersionChecker toolVersions = new ToolVersionChecker(
+                state,
+                loadAll(ToolVersionSource.class, "버전 공급자"),
+                platform.hostFiles(),
+                platform.programs(),
+                task -> Thread.ofVirtual().name("tanager-tool-version").start(task));
         // 사용률 읽기 예약은 리소스 타이머를 같이 쓴다 — 종료 때 같이 버린다(#326)
         UsageWatcher usage = new UsageWatcher(
                 state,
@@ -408,6 +421,7 @@ final class Assembly {
                 appearance,
                 missingPaths,
                 toolkit,
+                toolVersions,
                 usage,
                 contexts,
                 artifacts,
@@ -571,6 +585,11 @@ final class Assembly {
     /** 창 머리줄의 컨텍스트 사용률(#376). */
     WatchContextUseCase contexts() {
         return contexts;
+    }
+
+    /** 도구함 위의 AI 도구 최소 버전 안내(#392). */
+    CheckToolVersionsUseCase toolVersions() {
+        return toolVersions;
     }
 
     /** 레일 아이콘의 AI 도구 사용률(FR-TK-11, #326). */
