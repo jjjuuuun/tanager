@@ -37,6 +37,11 @@ public final class FileTreeController<R> {
 
         Progress progress(R report);
 
+        /** 다 읽었어도 덧붙일 보고가 더 온다(바뀐 줄 세기, #374) — 조용히 기다리되 대상이 바뀌면 멈춘다. */
+        default boolean more(R report) {
+            return false;
+        }
+
         List<FileNode> nodes(R report, ConversationTitles titles, Instant now, ZoneId zone);
 
         Msg title();
@@ -62,6 +67,8 @@ public final class FileTreeController<R> {
     private Optional<ConversationScope> target = Optional.empty();
     private Optional<ConversationScope> read = Optional.empty();
     private Optional<Subscription> running = Optional.empty();
+    // 목록은 다 읽었고 덧붙일 보고만 기다린다(#374)
+    private boolean more;
     private boolean visible;
     private boolean asleep;
     private ConversationTitles titles = ConversationTitles.NONE;
@@ -134,15 +141,23 @@ public final class FileTreeController<R> {
         }
     }
 
-    // ↻. 이미 읽는 중이면 아무 일도 없다
+    // ↻. 이미 읽는 중이면 아무 일도 없다. 목록을 다 읽고 덧붙일 것만 기다리는 중(바뀐 줄 세기)이면 그 조회를 끊고 다시 묻는다 — 지난 줄은 둔다
     private void refresh() {
-        if (visible && running.isEmpty()) {
+        if (!visible) {
+            return;
+        }
+        if (running.isPresent() && more) {
+            running.get().cancel();
+            running = Optional.empty();
+        }
+        if (running.isEmpty()) {
             target.ifPresent(this::ask);
         }
     }
 
     private void ask(ConversationScope scope) {
         stop();
+        more = false;
         asleep = false;
         long asked = ++generation;
         slow = false;
@@ -161,7 +176,7 @@ public final class FileTreeController<R> {
         // 다 읽은 보고가 query 안에서 바로 올 수 있다 — running 을 먼저 정하지 않으면 끝난 조회가 도는 것으로 남는다
         boolean[] done = {false};
         Subscription subscription = screen.query(scope, report -> {
-            done[0] |= screen.progress(report) != Progress.READING;
+            done[0] |= screen.progress(report) != Progress.READING && !screen.more(report);
             received(scope, report);
         });
         running = done[0] ? Optional.empty() : Optional.of(subscription);
@@ -180,10 +195,13 @@ public final class FileTreeController<R> {
         last = Optional.of(report);
         render(scope, report);
         Progress progress = screen.progress(report);
+        more = progress != Progress.READING && screen.more(report);
         if (progress != Progress.READING) {
             read = Optional.of(scope);
-            running = Optional.empty();
             asleep = progress == Progress.ASLEEP;
+            if (!more) {
+                running = Optional.empty();
+            }
         }
     }
 
@@ -252,6 +270,11 @@ public final class FileTreeController<R> {
         @Override
         public Progress progress(ArtifactReport report) {
             return report.complete() ? Progress.COMPLETE : Progress.READING;
+        }
+
+        @Override
+        public boolean more(ArtifactReport report) {
+            return report.counting();
         }
 
         @Override

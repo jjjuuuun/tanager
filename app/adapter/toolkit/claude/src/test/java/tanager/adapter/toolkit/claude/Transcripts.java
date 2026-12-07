@@ -1,5 +1,6 @@
 package tanager.adapter.toolkit.claude;
 
+import java.util.Map;
 import java.util.Optional;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -52,6 +53,30 @@ final class Transcripts {
                 .put("type", "tool_result")
                 .put("is_error", true)
                 .put("content", "<tool_use_error>synthetic</tool_use_error>");
+        return line.toString();
+    }
+
+    /**
+     * 되감기 스냅샷 줄({@code file-history-snapshot}, #374). {@code backups} 는 경로 → 백업 파일 이름이고 null 이면 그때 파일이 없었다. 판은 모두
+     * {@code version} 이다.
+     */
+    static String snapshot(int version, Map<String, String> backups) {
+        ObjectNode line = JSON.createObjectNode()
+                .put("type", "file-history-snapshot")
+                .put("messageId", "m-synthetic")
+                .put("isSnapshotUpdate", true);
+        ObjectNode snapshot =
+                line.putObject("snapshot").put("messageId", "m-synthetic").put("timestamp", "2026-12-01T00:00:00Z");
+        ObjectNode tracked = snapshot.putObject("trackedFileBackups");
+        backups.forEach((path, name) -> {
+            ObjectNode backup = tracked.putObject(path);
+            if (name == null) {
+                backup.putNull("backupFileName");
+            } else {
+                backup.put("backupFileName", name);
+            }
+            backup.put("version", version).put("backupTime", "2026-12-01T00:00:00Z");
+        });
         return line.toString();
     }
 

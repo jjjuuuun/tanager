@@ -111,6 +111,7 @@ import tanager.ui.chrome.MenuKeys;
 import tanager.ui.chrome.ShellChooser;
 import tanager.ui.chrome.ShellTips;
 import tanager.ui.chrome.SidebarView;
+import tanager.ui.files.ChangeWindow;
 import tanager.ui.files.ConversationTitles;
 import tanager.ui.files.FileNode;
 import tanager.ui.files.FileOpening;
@@ -400,14 +401,20 @@ final class MainWindow {
         sidebar.onSelect(scope -> target(new ToolkitTarget.Signal.Selected(scope)));
         // 산출물 · Claude 데이터(FR-TK-12 · 13, #330 · #353): 도구함과 같은 폴더(고른 대화가 있으면 그 대화)를 따라가고, 보이는 동안에만 읽는다
         Objects.requireNonNull(artifacts, "artifacts");
-        FileTreePanel artifactPanel =
-                new FileTreePanel(Msg.ARTIFACTS_TITLE.text(), true, motion, new FileActions(artifacts::hostPath));
+        FileTreePanel artifactPanel = new FileTreePanel(
+                Msg.ARTIFACTS_TITLE.text(),
+                true,
+                motion,
+                new FileActions(
+                        artifacts::hostPath,
+                        target ->
+                                target.change().ifPresent(file -> ChangeWindow.open(frame, file, artifacts::change))));
         artifactPanel.onCollapse(this::collapseSidebar);
         this.artifacts = FileTreeController.artifacts(
                 artifacts, artifactPanel, InstantSource.system(), ZoneId.systemDefault(), timer::after);
         Objects.requireNonNull(toolData, "toolData");
-        FileTreePanel dataPanel =
-                new FileTreePanel(Msg.DATA_TITLE.text(), true, motion, new FileActions(toolData::hostPath));
+        FileTreePanel dataPanel = new FileTreePanel(
+                Msg.DATA_TITLE.text(), true, motion, new FileActions(toolData::hostPath, target -> {}));
         dataPanel.onCollapse(this::collapseSidebar);
         this.toolData = FileTreeController.data(
                 toolData, dataPanel, InstantSource.system(), ZoneId.systemDefault(), timer::after);
@@ -1533,12 +1540,19 @@ final class MainWindow {
         }
     }
 
-    /** 산출물 · Claude 데이터 줄의 열기 · 경로 복사(#330). 열기는 {@link FileOpening} 판정대로 OS 에 넘긴다. */
+    /** 산출물 · Claude 데이터 줄의 열기 · 경로 복사(#330) · 바뀐 내용 보기(#374). 열기는 {@link FileOpening} 판정대로 OS 에 넘긴다. */
     private final class FileActions implements FileTreePanel.Actions {
         private final Function<WorkspacePath, Optional<Path>> hostPath;
+        private final Consumer<FileNode.Target> compare;
 
-        FileActions(Function<WorkspacePath, Optional<Path>> hostPath) {
+        FileActions(Function<WorkspacePath, Optional<Path>> hostPath, Consumer<FileNode.Target> compare) {
             this.hostPath = hostPath;
+            this.compare = compare;
+        }
+
+        @Override
+        public void compare(FileNode.Target target) {
+            compare.accept(target);
         }
 
         @Override

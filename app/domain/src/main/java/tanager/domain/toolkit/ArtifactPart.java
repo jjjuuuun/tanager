@@ -1,7 +1,9 @@
 package tanager.domain.toolkit;
 
+import java.util.Map;
 import java.util.Objects;
 import tanager.domain.history.ConversationId;
+import tanager.domain.history.WorkspacePath;
 
 /** 한 폴더의 산출물 조각(FR-TK-12, #330) — 도구가 만들었다고 확신할 수 있는 것만. 읽는 대로 하나씩 나온다. */
 public sealed interface ArtifactPart {
@@ -10,6 +12,14 @@ public sealed interface ArtifactPart {
     record Files(ConversationFiles files) implements ArtifactPart {
         public Files {
             Objects.requireNonNull(files, "files");
+        }
+    }
+
+    /** 대화 하나가 만들고 고친 파일마다 바뀐 줄 요약(#374) — 그 대화의 {@link Files} 뒤에 온다. */
+    record Changes(ConversationId conversation, Map<WorkspacePath, ChangeSummary> files) implements ArtifactPart {
+        public Changes {
+            Objects.requireNonNull(conversation, "conversation");
+            files = Map.copyOf(files);
         }
     }
 

@@ -31,8 +31,10 @@ import tanager.domain.history.ConversationId;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
 import tanager.domain.toolkit.ArtifactPart;
+import tanager.domain.toolkit.ChangedFile;
 import tanager.domain.toolkit.ConversationFiles;
 import tanager.domain.toolkit.ConversationScope;
+import tanager.domain.toolkit.FileChange;
 import tanager.domain.toolkit.ProviderId;
 import tanager.domain.toolkit.StoredItem;
 import tanager.domain.toolkit.ToolDataPart;
@@ -76,6 +78,11 @@ class FileTreeControllerTest {
             public void copy(FileNode.Target target) {
                 calls.add("copy " + target.path().path());
             }
+
+            @Override
+            public void compare(FileNode.Target target) {
+                calls.add("compare " + target.path().path());
+            }
         });
         controller = FileTreeController.artifacts(query, panel, () -> Instant.EPOCH, ZoneId.of("UTC"), delay);
     }
@@ -95,6 +102,11 @@ class FileTreeControllerTest {
             asked.add(scope);
             listener = next;
             return () -> cancelled.add(scope);
+        }
+
+        @Override
+        public Subscription change(ChangedFile file, Consumer<FileChange> next) {
+            return () -> {};
         }
 
         @Override
@@ -224,6 +236,55 @@ class FileTreeControllerTest {
         assertThat(query.asked).containsExactly(A, B, B);
         assertThat(query.cancelled).containsExactly(A, B);
         assertThat(panel.reading()).isTrue();
+    }
+
+    @Test
+    @DisplayName("목록을 다 읽고 바뀐 줄을 세는 동안에는 준비 중 글자가 없지만, 대상을 바꾸면 세던 것을 멈춘다(#374)")
+    void countingIsQuietButCancellable() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+
+        // when
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        delay.advance(Duration.ofSeconds(30));
+
+        // then — 준비 중 · 아직 읽는 중 글자가 없다
+        assertThat(panel.statusText()).isEmpty();
+        assertThat(panel.placeholderText()).isEmpty();
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when
+        controller.signal(new Signal.Selected(B));
+
+        // then
+        assertThat(query.cancelled).containsExactly(A);
+    }
+
+    @Test
+    @DisplayName("세는 중에 ↻ 를 누르면 그 조회를 끊고 지난 줄을 둔 채 다시 묻는다. 가렸다 보이면 처음부터 다시 읽는다(#374)")
+    void refreshWhileCounting() {
+        // given
+        controller.shown(true);
+        controller.signal(new Signal.Selected(A));
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+
+        // when
+        panel.refreshButton().doClick();
+
+        // then
+        assertThat(query.asked).containsExactly(A, A);
+        assertThat(query.cancelled).containsExactly(A);
+        assertThat(panel.visibleRows()).containsExactly("서브에이전트 작업 폴더", "agent-1");
+
+        // when — 다시 세는 중에 가렸다 보인다
+        query.listener.accept(new ArtifactReport(A, List.of(worktree("agent-1")), true, true));
+        controller.shown(false);
+        controller.shown(true);
+
+        // then
+        assertThat(query.cancelled).containsExactly(A, A);
+        assertThat(query.asked).containsExactly(A, A, A);
     }
 
     @Test
@@ -553,5 +614,29 @@ class FileTreeControllerTest {
         assertThat(menu.getComponentCount()).isEqualTo(2);
         assertThat(gone.getComponent(0).isEnabled()).isFalse();
         assertThat(calls).containsExactly("open /w/a", "copy /w/b");
+    }
+
+    @Test
+    @DisplayName("바뀐 내용을 볼 수 있는 파일의 메뉴에만 바뀐 내용 보기가 있고, 누르면 그 파일을 비교한다(#374)")
+    void viewChangesMenu() {
+        // given
+        TouchedFile touched = new TouchedFile(path("/w/a/x.txt"), TouchedFile.Change.EDITED, true);
+        FileNode.Target comparable = new FileNode.Target(
+                touched.file(),
+                FileNode.Opens.FILE,
+                true,
+                Optional.of(new ChangedFile(new ProviderId("claude-code"), ID, touched)));
+        FileNode.Target plain = new FileNode.Target(touched.file(), FileNode.Opens.FILE, true);
+
+        // when
+        javax.swing.JPopupMenu menu = panel.menu(comparable);
+        javax.swing.JPopupMenu plainMenu = panel.menu(plain);
+
+        // then
+        assertThat(plainMenu.getComponentCount()).isEqualTo(2);
+        javax.swing.JMenuItem compare = (javax.swing.JMenuItem) menu.getComponent(0);
+        assertThat(compare.getText()).isEqualTo("바뀐 내용 보기");
+        compare.doClick();
+        assertThat(calls).containsExactly("compare /w/a/x.txt");
     }
 }

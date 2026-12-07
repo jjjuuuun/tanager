@@ -51,8 +51,8 @@ import tanager.ui.toolkit.ToolkitIcon;
 
 /**
  * 사이드바의 파일 화면(산출물 · Claude 데이터, #330): 머리(제목 · ↻ · «) / 트리 / 아래 상태 한 줄. 줄마다 경로 · 크기 · 시각만 보이고 내용은 보이지 않는다.
- * 두 번 누르기 · Enter = 열기, 우클릭 = 열기 · 경로 복사. 다시 읽는 동안 펼침 · 선택을 지킨다. 아직 줄이 없는데 읽는 중이면 그 글자를 아래 한 줄
- * 대신 목록 자리에 둔다 — 빈 목록처럼 보이지 않게(#387). EDT 에서만 만진다.
+ * 두 번 누르기 · Enter = 열기, 우클릭 = (바뀐 내용 보기 · #374) 열기 · 경로 복사. 다시 읽는 동안 펼침 · 선택을 지킨다. 아직 줄이 없는데 읽는
+ * 중이면 그 글자를 아래 한 줄 대신 목록 자리에 둔다 — 빈 목록처럼 보이지 않게(#387). EDT 에서만 만진다.
  */
 public final class FileTreePanel {
     private static final int HEADER_HEIGHT = 32;
@@ -67,6 +67,9 @@ public final class FileTreePanel {
 
         /** 그 환경의 경로를 클립보드에 넣는다. */
         void copy(FileNode.Target target);
+
+        /** 바뀐 내용을 보인다(#374). {@link FileNode.Target#change()} 가 있는 줄에서만 부른다. */
+        void compare(FileNode.Target target);
     }
 
     private final JPanel panel = new JPanel(new BorderLayout());
@@ -357,6 +360,11 @@ public final class FileTreePanel {
 
     JPopupMenu menu(FileNode.Target target) {
         JPopupMenu menu = new JPopupMenu();
+        if (target.change().isPresent()) {
+            JMenuItem compare = new JMenuItem(Msg.ARTIFACTS_VIEW_CHANGES.text());
+            compare.addActionListener(e -> actions.compare(target));
+            menu.add(compare);
+        }
         JMenuItem open = new JMenuItem(
                 (target.opens() == FileNode.Opens.FILE ? Msg.TOOLKIT_ACTION_OPEN : Msg.FILES_OPEN_FOLDER).text());
         open.setEnabled(target.exists());

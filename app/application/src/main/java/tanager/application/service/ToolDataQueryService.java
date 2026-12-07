@@ -65,8 +65,8 @@ public final class ToolDataQueryService implements QueryToolDataUseCase {
                 clock,
                 REPORT_GAP,
                 ui,
-                (parts, complete) ->
-                        listener.accept(new ToolDataReport(scope, parts, complete ? last : Progress.READING)));
+                (parts, stage) -> listener.accept(
+                        new ToolDataReport(scope, parts, stage == ScanRun.Stage.DONE ? last : Progress.READING)));
         if (!readable) {
             run.complete();
             return run;
