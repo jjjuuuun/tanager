@@ -364,7 +364,7 @@ final class MainWindow {
         sidebar.opener(opener);
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 알림 아이콘으로(#391)
         sidebar.conversations(
-                new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notify));
+                new ConversationOpener(Objects.requireNonNull(resume, "resume"), background, ui, this::notice));
         // 도구함(#217): 사이드바에서 고르거나 포커스 · cwd 가 바뀌면 컨트롤러가 묻고 패널이 그린다. 저장된 접기로 띄우기 전에 놓는다
         Objects.requireNonNull(toolkitQuery, "toolkitQuery");
         this.toolkitPanel = new ToolkitPanel(
@@ -389,7 +389,7 @@ final class MainWindow {
                 MainWindow::copy,
                 background,
                 ui,
-                this::notify));
+                this::notice));
         sidebar.onSelect(scope -> target(new ToolkitTarget.Signal.Selected(scope)));
         // 산출물 · Claude 데이터(FR-TK-12 · 13, #330 · #353): 도구함과 같은 폴더(고른 대화가 있으면 그 대화)를 따라가고, 보이는 동안에만 읽는다
         Objects.requireNonNull(artifacts, "artifacts");
