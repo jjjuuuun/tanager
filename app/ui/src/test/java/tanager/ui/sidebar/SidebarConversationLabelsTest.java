@@ -347,6 +347,31 @@ class SidebarConversationLabelsTest {
         assertThat(after).doesNotContain("첫 메시지");
     }
 
+    @Test
+    @DisplayName("70자 /rename 이름을 입력칸 그대로 확인하면 거절 없이 Tanager 이름을 두지 않는다")
+    void longRenameTitleUnchanged() {
+        // given
+        String longName = "가".repeat(70);
+        PastConversation c3 = new PastConversation(
+                VisitSource.CLAUDE_CODE, new ConversationId("c3"), A, Optional.of("셋째"), T0, Optional.of(longName));
+        state = new StateActor(
+                state.snapshot().withConversations(Map.of(ORIGIN, List.of(FIRST, RENAMED, c3))), Runnable::run);
+        SidebarPanel panel = panel();
+        interactions.nameAnswer = Optional.of(Optional.of(longName));
+
+        // when
+        List<String> rows = onEdt(() -> {
+            panel.perform(MenuAction.RENAME_CONVERSATION, item(panel.tree(), longName));
+            panel.refresh();
+            return visibleRows(panel.tree());
+        });
+
+        // then
+        assertThat(interactions.offered).containsExactly(Optional.of(longName));
+        assertThat(labelOf(c3)).isEqualTo(ConversationLabel.NONE);
+        assertThat(rows).contains(longName);
+    }
+
     /** 이름 입력 대답을 정해 두고, 입력칸에 처음 보인 값을 적는다. */
     private static final class Answers implements SidebarInteractions {
         Optional<Optional<String>> nameAnswer = Optional.empty();

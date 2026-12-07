@@ -23,15 +23,29 @@ final class AliasForm extends JPanel {
     private final JTextField field = new JTextField(24);
     private final JLabel error = new JLabel();
     private final Function<AliasProblem, String> problemText;
+    // 이 값을 고치지 않고 확인하면 검사 없이 돌려준다(대화 이름, #377)
+    private final Optional<String> unchecked;
 
     AliasForm(Optional<String> current) {
-        this(current, Msg.ALIAS_HINT.text(), NoticeText.DEFAULT::of);
+        this(current, Msg.ALIAS_HINT.text(), NoticeText.DEFAULT::of, Optional.empty());
     }
 
-    /** 안내 글자와 오류 글자를 바꾼 입력칸(대화 이름). */
-    AliasForm(Optional<String> current, String hintText, Function<AliasProblem, String> problemText) {
+    /**
+     * 대화 이름 입력칸(#377). 미리 채운 값(Claude Code {@code /rename} 이름은 80자까지 올 수 있다)을 고치지 않고 확인하면 64자 검사 없이 그 값을 돌려준다 —
+     * 받는 쪽이 그 값을 "Tanager 이름 없음"으로 다룬다.
+     */
+    static AliasForm conversationName(Optional<String> current) {
+        return new AliasForm(current, Msg.CONVERSATION_NAME_HINT.text(), NoticeText.DEFAULT::conversationName, current);
+    }
+
+    private AliasForm(
+            Optional<String> current,
+            String hintText,
+            Function<AliasProblem, String> problemText,
+            Optional<String> unchecked) {
         super(new BorderLayout(0, 6));
         this.problemText = problemText;
+        this.unchecked = unchecked;
         setOpaque(false);
         field.setText(current.orElse(""));
         Themed.foreground(error, ColorToken.BAD);
@@ -50,6 +64,10 @@ final class AliasForm extends JPanel {
         if (raw.isBlank()) {
             error.setVisible(false);
             return Optional.of(Optional.empty());
+        }
+        if (unchecked.filter(raw::equals).isPresent()) {
+            error.setVisible(false);
+            return Optional.of(Optional.of(raw));
         }
         return Alias.of(raw)
                 .fold(

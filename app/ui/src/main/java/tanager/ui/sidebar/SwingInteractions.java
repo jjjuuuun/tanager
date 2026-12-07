@@ -10,7 +10,6 @@ import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import tanager.ui.chrome.ConfirmDialog;
 import tanager.ui.i18n.Msg;
-import tanager.ui.i18n.NoticeText;
 
 /** 실제 클립보드 · 확인 대화 · 별칭 · 대화 이름 입력 대화. EDT 에서 부른다. */
 final class SwingInteractions implements SidebarInteractions {
@@ -39,9 +38,7 @@ final class SwingInteractions implements SidebarInteractions {
 
     @Override
     public Optional<Optional<String>> editConversationName(Optional<String> current) {
-        return edit(
-                new AliasForm(current, Msg.CONVERSATION_NAME_HINT.text(), NoticeText.DEFAULT::conversationName),
-                Msg.CONVERSATION_NAME_TITLE.text());
+        return edit(AliasForm.conversationName(current), Msg.CONVERSATION_NAME_TITLE.text());
     }
 
     // 틀린 값이면 대화 상자를 닫지 않고 칸 아래에 이유를 보인다
