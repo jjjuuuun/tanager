@@ -349,7 +349,8 @@ final class MainWindow {
                 Locale.getDefault(Locale.Category.DISPLAY),
                 ZoneId.systemDefault(),
                 ui,
-                MainWindow::copy);
+                MainWindow::copy,
+                this::notify);
         sidebar.opener(opener);
         // 대화 더블클릭 · 메뉴의 이어서 하기(#219). 블로킹 호출은 백그라운드, 실패는 상태줄로
         sidebar.conversations(

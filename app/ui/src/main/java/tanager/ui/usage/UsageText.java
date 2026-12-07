@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import tanager.application.port.in.UsageReport;
+import tanager.application.port.out.UsageLink;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.monitor.UsageLevel;
 import tanager.domain.toolkit.ToolUsage;
@@ -75,6 +76,40 @@ final class UsageText {
     private String reset(Instant at) {
         ZonedDateTime local = at.atZone(zone);
         return messages.text(Msg.USAGE_RESET_AT, messages.weekday(local.getDayOfWeek()), local.format(TIME));
+    }
+
+    /** 자동 연결 결과 중 상태줄에 알릴 문장들(#390) — 방금 연결함 · 깨진 설정 · 쓰기 실패. 나머지는 연결 방법 창이 보인다. */
+    List<String> notices(UsageReport report) {
+        List<String> notices = new ArrayList<>();
+        for (UsageLink link : report.linked()) {
+            String where = environment(link.env());
+            if (link.changed()) {
+                notices.add(messages.text(Msg.USAGE_LINK_CONNECTED_NOW, where));
+                continue;
+            }
+            // 식으로 써서 상태가 늘면 컴파일러가 여기를 묻게 한다
+            Optional<Msg> notice = switch (link.state()) {
+                case BROKEN_SETTINGS -> Optional.of(Msg.USAGE_LINK_BROKEN_NOTICE);
+                case FAILED -> Optional.of(Msg.USAGE_LINK_FAILED_NOTICE);
+                case CONNECTED,
+                        NOT_CONNECTED,
+                        OFF,
+                        NO_USER_DIR,
+                        INLINE_COMMAND,
+                        UNKNOWN_SCRIPT,
+                        SCRIPT_MISSING,
+                        LINKED_FILE,
+                        EXECUTABLE_SCRIPT,
+                        SCRIPT_OUTSIDE,
+                        SCRIPT_ENCODING,
+                        UNQUOTABLE_PATH,
+                        REPLACE_UNSUPPORTED,
+                        BUSY,
+                        MANUAL -> Optional.empty(); // 연결 방법 창이 보인다
+            };
+            notice.ifPresent(msg -> notices.add(messages.text(msg, where)));
+        }
+        return notices;
     }
 
     /** "3분 전 기준". 미래 시각(시계 차이)은 방금으로 본다. */

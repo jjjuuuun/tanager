@@ -21,6 +21,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import tanager.application.port.out.HomeError;
 import tanager.application.port.out.HostFiles;
+import tanager.application.port.out.ModeKeepingReplace;
 import tanager.application.port.out.ShellHome;
 import tanager.domain.history.ShellEnvironment;
 import tanager.domain.history.WorkspacePath;
@@ -214,6 +215,12 @@ final class WindowsHostFiles implements HostFiles {
         };
         answer.value().ifPresent(found -> wslHomes.put(distro, found));
         return answer;
+    }
+
+    /** WSL 파일은 그 배포판 안에서 권한을 지키며 바꾼다(#390). Windows 파일은 다루지 않는다 — 앱이 바로 바꾼다. */
+    @Override
+    public ModeKeepingReplace modeKeepingReplace() {
+        return new WslModeKeepingReplace(runner);
     }
 
     /**

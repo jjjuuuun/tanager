@@ -206,7 +206,7 @@ class ClaudeUsageSourceTest {
                 .containsExactly(UsageSetup.Shell.POWERSHELL, UsageSetup.Shell.BASH);
         assertThat(win.getFirst().line()).contains("C:/Users/user/.claude/tanager-usage.json");
         assertThat(win.getFirst().settings())
-                .contains("-File \\\"C:/Users/user/.claude/tanager-statusline.ps1\\\"")
+                .contains("-File 'C:/Users/user/.claude/tanager-statusline.ps1'")
                 .doesNotContain("C:\\\\Users");
     }
 
