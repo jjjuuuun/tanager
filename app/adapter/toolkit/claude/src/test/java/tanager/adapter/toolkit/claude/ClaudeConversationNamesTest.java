@@ -176,7 +176,8 @@ class ClaudeConversationNamesTest {
         assertThat(scan.conversations().getFirst().customTitle()).contains("끝 이름");
         assertThat(counts).hasSize(2);
         assertThat(counts.get(0).get()).isLessThanOrEqualTo(TranscriptHead.MAX_BYTES);
-        assertThat(counts.get(1).get()).isLessThanOrEqualTo(TranscriptTail.MAX_BYTES);
+        // 창 바로 앞 1바이트로 창이 줄 시작인지 본다
+        assertThat(counts.get(1).get()).isLessThanOrEqualTo(TranscriptTail.MAX_BYTES + 1L);
     }
 
     private static int bytes(String line) {

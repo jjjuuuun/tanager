@@ -30,26 +30,34 @@ final class TranscriptTail {
      * 닫는다.
      */
     static Optional<String> customTitle(InputStream raw, long size) throws IOException {
-        long skip = Math.max(0, size - MAX_BYTES);
+        // 창 바로 앞 1바이트도 읽어 창이 줄 시작에 딱 맞는지 본다
+        long skip = Math.max(0, size - MAX_BYTES - 1);
         try (InputStream in = raw) {
             skipFully(in, skip);
-            BufferedReader reader = new BufferedReader(
-                    new InputStreamReader(new BoundedInputStream(in, MAX_BYTES), StandardCharsets.UTF_8));
-            if (skip > 0) {
+            InputStream window = new BoundedInputStream(in, MAX_BYTES + 1L);
+            boolean cut = size > MAX_BYTES;
+            if (cut && window.read() == '\n') {
+                cut = false;
+            }
+            BufferedReader reader = new BufferedReader(new InputStreamReader(window, StandardCharsets.UTF_8));
+            if (cut) {
                 // 창이 줄 가운데에서 시작한다 — 잘린 조각을 해석하지 않는다
                 reader.readLine();
             }
             Optional<String> last = Optional.empty();
             for (String line = reader.readLine(); line != null; line = reader.readLine()) {
-                if (line.contains(MARK)) {
-                    Optional<String> title = title(line);
-                    if (title.isPresent()) {
-                        last = title;
-                    }
+                Optional<String> title = customTitleOf(line);
+                if (title.isPresent()) {
+                    last = title;
                 }
             }
             return last;
         }
+    }
+
+    /** 한 줄이 {@code custom-title} 줄이면 그 원문 이름(빈 글자일 수 있다). 다른 줄은 해석하지 않는다. */
+    static Optional<String> customTitleOf(String line) {
+        return line.contains(MARK) ? title(line) : Optional.empty();
     }
 
     // 파일 스트림의 skip 은 자리만 옮긴다. 덜 건너뛰면(파일이 줄었다) 남은 것을 읽는다
