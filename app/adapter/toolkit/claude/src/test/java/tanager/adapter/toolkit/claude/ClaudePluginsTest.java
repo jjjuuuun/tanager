@@ -598,4 +598,30 @@ class ClaudePluginsTest {
         assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Account);
         assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
     }
+
+    @Test
+    @DisplayName("이름 · 마켓 · 버전에 Windows 예약 문자(* ? < > | 등)가 있는 플러그인은 건너뛰고 나머지 Claude 항목은 그대로 보인다")
+    void windowsReservedCharactersAreSkipped() throws IOException {
+        // given — Linux 에서는 만들 수 있는 폴더 이름이지만 Windows 에서는 경로가 되지 못한다
+        fullPlugin(cache("acme", "fmt", "1.0*"), "fmt");
+        fullPlugin(cache("acme", "f?x", "1"), "f?x");
+        fullPlugin(cache("ac<me", "lint", "1"), "lint");
+        write(plugins().resolve("installed_plugins.json"), """
+                {"version": 2, "plugins": {
+                  "fmt@acme": [{"scope": "user", "version": "1.0*"}],
+                  "f?x@acme": [{"scope": "user", "version": "1"}],
+                  "lint@ac<me": [{"scope": "user", "version": "1"}]
+                }}
+                """);
+        userSettings("{\"enabledPlugins\": {\"fmt@acme\": true, \"f?x@acme\": true, \"lint@ac<me\": true}}");
+        fullPlugin(claude().resolve("skills/pipe"), "pi|pe");
+        write(claude().resolve("skills/tdd/SKILL.md"), "---\nname: tdd\n---\n");
+
+        // when
+        ToolkitScan scan = scan();
+
+        // then
+        assertThat(scan.items()).noneMatch(i -> i.origin() instanceof ToolkitOrigin.Plugin);
+        assertThat(names(scan, ToolkitKind.SKILL, ToolkitScope.USER)).contains("tdd");
+    }
 }

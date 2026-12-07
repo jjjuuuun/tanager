@@ -55,6 +55,9 @@ final class PluginReader implements ClaudeReader {
     /** 이름의 최대 길이(코드 포인트). 식별자 {@code 이름@마켓} 이 항목 이름 상한 안에 들게. */
     static final int MAX_NAME = 64;
 
+    /** Windows 가 경로 이름에 쓰지 못하는 글자. 이름 · 마켓 · 버전이 그 아래 폴더 이름이 되므로 어느 OS 에서든 막는다. */
+    private static final String RESERVED = "<>:\"|?*";
+
     private static final List<String> APPLY_EVERYWHERE = List.of("user", "managed");
     private static final List<String> APPLY_HERE = List.of("project", "local");
 
@@ -183,7 +186,7 @@ final class PluginReader implements ClaudeReader {
                 .flatMap(path -> inside(root, path))
                 .ifPresent(candidates::add);
         install.version()
-                .filter(ClaudeLocations::isName)
+                .filter(PluginReader::isSegment)
                 .flatMap(version -> root.child(CACHE)
                         .flatMap(cache -> cache.child(marketplace))
                         .flatMap(dir -> dir.child(name))
@@ -378,11 +381,19 @@ final class PluginReader implements ClaudeReader {
     }
 
     /**
+     * 폴더 이름 한 칸으로 쓸 수 있는 이름 — {@link ClaudeLocations#isName}({@code .} · {@code ..} · 경로 구분자 · 제어 문자 아님)이고 Windows 예약
+     * 문자({@code < > : " | ? *})가 없다. 앱이 Windows 에서 돌 때 경로를 만들다 공급자 전체가 실패하지 않게.
+     */
+    static boolean isSegment(String name) {
+        return ClaudeLocations.isName(name) && name.chars().noneMatch(c -> RESERVED.indexOf(c) >= 0);
+    }
+
+    /**
      * 플러그인 · 마켓 이름 — 비지 않고, 공백 · {@code @} · {@code :} · 경로 구분자 · 제어 · 서식 문자가 없고 {@link #MAX_NAME} 코드 포인트
-     * 이하(문서 plugins-reference "name"). 폴더 이름으로도 쓸 수 있다({@code .} · {@code ..} 아님).
+     * 이하(문서 plugins-reference "name"). 폴더 이름으로도 쓸 수 있다({@link #isSegment}).
      */
     static boolean isName(String name) {
-        if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || !ClaudeLocations.isName(name)) {
+        if (name.isEmpty() || name.codePointCount(0, name.length()) > MAX_NAME || !isSegment(name)) {
             return false;
         }
         return name.codePoints()
