@@ -50,7 +50,7 @@ final class ArtifactNodes {
                     conversations.add(conversation(
                             report.scope().folder(),
                             found,
-                            changes.getOrDefault(found.id(), Map.of()),
+                            Optional.ofNullable(changes.get(found.id())),
                             titles,
                             now,
                             zone));
@@ -100,7 +100,7 @@ final class ArtifactNodes {
     private static FileNode conversation(
             WorkspacePath folder,
             ConversationFiles conversation,
-            Map<WorkspacePath, ChangeSummary> changes,
+            Optional<Map<WorkspacePath, ChangeSummary>> reported,
             ConversationTitles titles,
             Instant now,
             ZoneId zone) {
@@ -111,6 +111,7 @@ final class ArtifactNodes {
         int uncounted = 0;
         boolean counted = false;
         boolean approximate = false;
+        Map<WorkspacePath, ChangeSummary> changes = reported.orElse(Map.of());
         for (TouchedFile file : conversation.files()) {
             Optional<ChangeSummary> summary = Optional.ofNullable(changes.get(file.file()));
             FileNode node = file(folder, conversation, file, summary);
@@ -147,12 +148,12 @@ final class ArtifactNodes {
                 .orElse(about);
         List<String> detail = new ArrayList<>();
         if (counted) {
-            // 합계에 들지 않은 파일(이진 · 큰 파일 · 이전 내용 없음 · 세는 상한을 넘음)이 있으면 그 수를 같이 보인다
             detail.add(lines(added, removed, approximate));
-            if (uncounted > 0) {
-                detail.add(Msg.ARTIFACTS_NOT_COUNTED.text(uncounted));
-            }
             tip = tip + " · " + Msg.ARTIFACTS_LINES_BASIS.text();
+        }
+        // 세기를 마친 대화에서 합계에 들지 않은 파일(이진 · 큰 파일 · 이전 내용 없음 · 세는 시간을 넘음) 수 — 아직 세는 중이면 없다
+        if (reported.isPresent() && uncounted > 0) {
+            detail.add(Msg.ARTIFACTS_NOT_COUNTED.text(uncounted));
         }
         detail.add(when);
         return FileNode.group(

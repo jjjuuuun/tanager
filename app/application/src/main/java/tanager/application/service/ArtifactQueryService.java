@@ -40,15 +40,12 @@ import tanager.domain.toolkit.TouchedFile;
  *
  * <p>만든 · 고친 파일을 다 찾은 뒤(임시 파일 · 작업 폴더까지) 찾은 대화 순서대로 파일마다 바뀐 줄을 세어 대화별로 {@link ArtifactPart.Changes} 를
  * 알린다(#374). 파일 내용을 읽는 일이라 목록을 먼저 다 읽었다고({@link ArtifactReport#counting} 세는 중) 보이고 뒤에 센다. 세는 것도 화면이
- * 보이는 동안의 같은 조회라 대상이 바뀌면 멈춘다. 한 조회에서 {@link #MAX_COUNTED} 개 · {@link #COUNT_BUDGET} 까지만 센다 — 못 센 파일은 수
- * 없이 남는다.
+ * 보이는 동안의 같은 조회라 대상이 바뀌면 멈춘다. 한 조회에서 {@link #COUNT_BUDGET} 까지만 센다 — 시간이 다 되면 남은 대화는 빈 요약을 알려 "못 셈"
+ * 으로 보이게 한다. 파일 수 상한은 두지 않는다: 센 파일은 공급자 캐시로 빨리 지나가므로 ↻ 를 누르면 이어서 더 센다.
  */
 public final class ArtifactQueryService implements QueryArtifactsUseCase {
     /** 부분 보고 사이의 최소 간격. */
     static final Duration REPORT_GAP = Duration.ofMillis(250);
-
-    /** 한 조회에서 바뀐 줄을 셀 파일 수의 상한. */
-    static final int MAX_COUNTED = 500;
 
     /** 한 조회에서 바뀐 줄을 세는 시간의 상한. */
     static final Duration COUNT_BUDGET = Duration.ofSeconds(30);
@@ -182,36 +179,18 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
             // 간격 때문에 아직 보내지 않은 대화도 세기 전에 보이고, 준비 중 글자를 내린다
             run.listed();
         }
-        Budget budget = new Budget(MAX_COUNTED, clock.instant().plus(COUNT_BUDGET));
+        Instant until = clock.instant().plus(COUNT_BUDGET);
         for (Found conversation : found) {
             if (run.cancelled()) {
                 return;
             }
-            count(conversation, run, budget);
+            count(conversation, run, until);
         }
         run.complete();
     }
 
-    /** 한 조회에서 남은 셀 파일 수와 그칠 시각. 읽는 스레드 하나만 쓴다. */
-    private static final class Budget {
-        private int files;
-        private final Instant until;
-
-        Budget(int files, Instant until) {
-            this.files = files;
-            this.until = until;
-        }
-
-        boolean take(InstantSource clock) {
-            if (files <= 0 || !clock.instant().isBefore(until)) {
-                return false;
-            }
-            files--;
-            return true;
-        }
-    }
-
-    private void count(Found conversation, ScanRun<ArtifactPart> run, Budget budget) {
+    // 시간이 다 됐으면 센 데까지(아무것도 못 셌으면 빈 요약)를 알린다 — 화면은 남은 파일을 "못 셈" 으로 보인다
+    private void count(Found conversation, ScanRun<ArtifactPart> run, Instant until) {
         ConversationFiles files = conversation.files();
         Map<WorkspacePath, ChangeSummary> summaries = new LinkedHashMap<>();
         try {
@@ -219,7 +198,7 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
                 if (run.cancelled()) {
                     return;
                 }
-                if (!budget.take(clock)) {
+                if (!clock.instant().isBefore(until)) {
                     break;
                 }
                 summaries.put(
@@ -232,9 +211,7 @@ public final class ArtifactQueryService implements QueryArtifactsUseCase {
             failed(conversation.source(), e);
             return;
         }
-        if (!summaries.isEmpty()) {
-            run.found(new ArtifactPart.Changes(files.id(), summaries));
-        }
+        run.found(new ArtifactPart.Changes(files.id(), summaries));
     }
 
     private static void failed(ArtifactSource source, RuntimeException e) {

@@ -195,8 +195,23 @@ class ArtifactNodesTest {
         FileNode a = file(conversation, "a.txt");
         assertThat(a.detail()).isEqualTo("비교할 이전 내용 없음");
         assertThat(a.target().orElseThrow().change()).isEmpty();
-        assertThat(conversation.detail()).isEqualTo("오늘 03:00");
+        assertThat(conversation.detail()).isEqualTo("1개 못 셈 · 오늘 03:00");
         assertThat(conversation.tooltip()).doesNotContain(Msg.ARTIFACTS_LINES_BASIS.text());
+    }
+
+    @Test
+    @DisplayName("세는 시간을 넘어 한 파일도 못 센 대화도 못 셈을 보인다 — 아직 세지 않은 대화에는 없다(#374)")
+    void notCountedConversation() {
+        // when
+        List<FileNode> counted = nodes(
+                new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A, C), 0)),
+                new ArtifactPart.Changes(ID, Map.of()));
+        List<FileNode> waiting =
+                nodes(new ArtifactPart.Files(new ConversationFiles(CLAUDE, ID, NOW, List.of(A, C), 0)));
+
+        // then
+        assertThat(counted.getFirst().children().getFirst().detail()).isEqualTo("2개 못 셈 · 오늘 03:00");
+        assertThat(waiting.getFirst().children().getFirst().detail()).isEqualTo("오늘 03:00");
     }
 
     @Test

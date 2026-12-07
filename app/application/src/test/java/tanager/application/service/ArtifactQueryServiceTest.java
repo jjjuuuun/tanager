@@ -207,11 +207,11 @@ class ArtifactQueryServiceTest {
     }
 
     @Test
-    @DisplayName("한 조회에서 세는 파일 수에 상한이 있다 — 넘는 파일은 세지 않고 끝낸다")
-    void countsAtMostLimit() {
+    @DisplayName("세는 파일 수에는 상한이 없다 — 센 파일은 공급자 캐시로 빨리 지나가 ↻ 로 이어 센다")
+    void noFileCountLimit() {
         // given
         List<TouchedFile> many = new ArrayList<>();
-        for (int i = 0; i <= ArtifactQueryService.MAX_COUNTED; i++) {
+        for (int i = 0; i < 1000; i++) {
             many.add(new TouchedFile(path("/home/user/work/f" + i), TouchedFile.Change.EDITED, true));
         }
         claude.onScan((scope, sink) ->
@@ -223,20 +223,20 @@ class ArtifactQueryServiceTest {
         settle();
 
         // then
-        assertThat(claude.asked()).hasSize(ArtifactQueryService.MAX_COUNTED);
-        assertThat(reports.getLast().complete()).isTrue();
+        assertThat(claude.asked()).hasSize(1000);
         assertThat(reports.getLast().counting()).isFalse();
-        assertThat(reports.getLast().parts().getLast())
-                .isInstanceOfSatisfying(
-                        ArtifactPart.Changes.class,
-                        changes -> assertThat(changes.files()).hasSize(ArtifactQueryService.MAX_COUNTED));
     }
 
     @Test
-    @DisplayName("세는 시간에도 상한이 있다 — 넘으면 센 데까지 알리고 끝낸다")
+    @DisplayName("세는 시간에는 상한이 있다 — 넘으면 센 데까지 알리고, 남은 대화는 빈 요약을 알려 못 셈으로 보이게 한다")
     void countingTimeBudget() {
         // given
-        claude.onScan((scope, sink) -> sink.found(FILES));
+        ArtifactPart.Files second = new ArtifactPart.Files(
+                new ConversationFiles(CLAUDE, new ConversationId("c2"), Instant.EPOCH, List.of(A), 0));
+        claude.onScan((scope, sink) -> {
+            sink.found(FILES);
+            sink.found(second);
+        });
         claude.onChange(file -> {
             clock.advance(ArtifactQueryService.COUNT_BUDGET);
             return new FileChange.Binary();
@@ -253,8 +253,10 @@ class ArtifactQueryServiceTest {
                         WORK,
                         List.of(
                                 FILES,
+                                second,
                                 new ArtifactPart.Changes(
-                                        C1, Map.of(A.file(), ChangeSummary.of(ChangeSummary.Kind.BINARY)))),
+                                        C1, Map.of(A.file(), ChangeSummary.of(ChangeSummary.Kind.BINARY))),
+                                new ArtifactPart.Changes(new ConversationId("c2"), Map.of())),
                         true));
     }
 
