@@ -11,7 +11,7 @@
 A desktop terminal manager for Windows. Split **WSL**, **Windows PowerShell 5.1**, **cmd** and **Git Bash** terminals in one window like tmux, and keep every directory you have worked in as a **folder tree** — so after a reboot you know exactly where you left off.
 
 > [!NOTE]
-> **Latest release: v1.3.0**: see Claude Code at work. Panes mark when Claude Code waits for you and show how full its context is, conversations that were running reopen after a restart, and running subagents appear under their conversation. Rename and archive conversations, see the lines each conversation changed, and find auto memory, account skills and plugins in the toolkit. Copy on select, paste files from File Explorer as paths, and notifications on the rail. **Needs Claude Code 2.1.275 or later** ([Claude Code version](#claude-code-version)), saves `state.json` in a format older versions open read-only, and connects Claude Code usage by adding a line to your status line script (you can turn this off). See the [roadmap](#roadmap).
+> **Latest release: v1.3.0**: see Claude Code at work. Panes mark when Claude Code waits for you and show how full its context is, conversations that were running reopen after a restart, and running subagents appear under their conversation. Rename and archive conversations, see the lines each conversation changed, and find auto memory, account skills and plugins in the toolkit. Copy on select, paste files from File Explorer as paths, and notifications on the rail. **Needs Claude Code 2.1.275 or later** ([Claude Code version](#claude-code-version)), saves `state.json` in a format older versions open read-only, and connects Claude Code usage by adding lines to your status line script (you can turn this off). See the [roadmap](#roadmap).
 
 ## Why Tanager?
 
@@ -114,7 +114,7 @@ All of these only read files and never change your Claude Code settings, except 
 
 ### Claude Code version
 
-Tanager reads files and settings that Claude Code writes. **Claude Code 2.1.275 or later** is required for every feature; with an older version the toolkit shows "Claude Code 2.1.275 or later is required — this environment has X.Y.Z" above the list. Tanager checks `claude --version` once per environment while a window of that environment is open (it never wakes a WSL distro without a window). Update with `claude update`.
+Tanager reads files and settings that Claude Code writes. **Claude Code 2.1.275 or later** is required for every feature; with an older version the toolkit shows "Claude Code 2.1.275 or later is required — this environment has X.Y.Z" above the list. Tanager checks `claude --version` once per environment while a pane of that environment is open (it never wakes a WSL distro without a pane). Update with `claude update`.
 
 | Feature | Claude Code |
 |---|---|
