@@ -283,7 +283,7 @@ class ClaudeProjectsImporterTest {
     }
 
     @Test
-    @DisplayName("10MB 대화 파일에서도 앞 1MB 넘게 읽지 않는다")
+    @DisplayName("10MB 대화 파일에서도 앞 1MB · 끝부분(/rename 이름, #377) 넘게 읽지 않는다")
     void readsAtMost1MiB() {
         // given 디스크에는 자리만 두고, 열면 10MB 를 내는 가짜 스트림이 읽힌 바이트를 센다
         Path file = home.conversation("-home-dev-alpha", ID_1 + ".jsonl", T1, "");
@@ -301,9 +301,10 @@ class ClaudeProjectsImporterTest {
         ConversationScan scan = ok(new ClaudeProjectsImporter(opener).scan(WSL, home.home()));
 
         // then
-        assertThat(opened).hasSize(1);
+        assertThat(opened).hasSize(2);
         assertThat(opened.getFirst().read).isPositive().isLessThanOrEqualTo(1024 * 1024);
-        assertThat(opened.getFirst().closed).isTrue();
+        assertThat(opened.get(1).read).isLessThanOrEqualTo(TranscriptTail.MAX_BYTES);
+        assertThat(opened).allSatisfy(stream -> assertThat(stream.closed).isTrue());
         assertThat(only(scan).title()).isEmpty();
     }
 

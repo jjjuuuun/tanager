@@ -5,6 +5,7 @@ import java.lang.System.Logger.Level;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -31,7 +32,7 @@ import tanager.domain.shared.Result;
  * 같은 {@link ClaudeLocations} 로 정한다 — {@code CLAUDE_CONFIG_DIR} · 설정 {@code userDir} · {@code projectsDir} 로 옮길 수 있다(#251).
  * 폴더 이름의 인코딩은
  * 되돌릴 수 없으므로 파일 안의 {@code cwd} 를 쓴다. 파일마다 앞부분({@link TranscriptHead#MAX_LINES} 줄 · {@link
- * TranscriptHead#MAX_BYTES} 바이트)만 읽고, 파일을 쓰지 않는다. 읽은 내용(요약 포함)은 로그에 남기지 않는다 — 로그는 파일 수 · 건너뛴 수 · 걸린
+ * TranscriptHead#MAX_BYTES} 바이트)과 {@code /rename} 이름을 찾을 끝부분({@link TranscriptTail#MAX_BYTES} 바이트, #377)만 읽고, 파일을 쓰지 않는다. 읽은 내용(요약 포함)은 로그에 남기지 않는다 — 로그는 파일 수 · 건너뛴 수 · 걸린
  * 시간뿐이다.
  */
 public final class ClaudeProjectsImporter implements ConversationSource {
@@ -223,10 +224,10 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             return Optional.empty();
         }
         TranscriptHead head;
-        Instant modified;
+        BasicFileAttributes attributes;
         try {
             head = TranscriptHead.read(opener.open(file));
-            modified = Files.getLastModifiedTime(file).toInstant();
+            attributes = Files.readAttributes(file, BasicFileAttributes.class);
         } catch (IOException e) {
             tally.unreadable++;
             tally.skipped++;
@@ -243,7 +244,19 @@ public final class ClaudeProjectsImporter implements ConversationSource {
             tally.skipped++;
             return Optional.empty();
         }
-        return Optional.of(new PastConversation(VisitSource.CLAUDE_CODE, id.get(), cwd.get(), head.title(), modified));
+        Instant modified = attributes.lastModifiedTime().toInstant();
+        Optional<String> renamed = customTitle(file, attributes.size()).flatMap(PastConversation::summarize);
+        return Optional.of(
+                new PastConversation(VisitSource.CLAUDE_CODE, id.get(), cwd.get(), head.title(), modified, renamed));
+    }
+
+    // /rename 이름(#377). 끝부분을 못 읽으면 이름 없이 보인다 — 대화 목록은 앞부분만으로 충분하다
+    private Optional<String> customTitle(Path file, long size) {
+        try {
+            return TranscriptTail.customTitle(opener.open(file), size);
+        } catch (IOException e) {
+            return Optional.empty();
+        }
     }
 
     /** 한 번의 scan 안에서만 쓰는 셈. */
