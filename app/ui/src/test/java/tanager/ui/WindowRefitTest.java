@@ -3,8 +3,10 @@ package tanager.ui;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.awt.Frame;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.layout.Rect;
@@ -19,7 +21,8 @@ class WindowRefitTest {
     private static final Bounds BIG = new Bounds(100, 50, 2000, 1200);
     private static final Bounds FITTED = new Bounds(0, 0, 1280, 680);
 
-    private final WindowRefit refit = new WindowRefit(BOTH);
+    private final AtomicLong nanos = new AtomicLong();
+    private final WindowRefit refit = new WindowRefit(BOTH, nanos::get);
 
     @Test
     @DisplayName("모니터를 빼 창이 남은 화면보다 크면 그 화면의 작업 영역으로 줄인다")
@@ -57,12 +60,56 @@ class WindowRefitTest {
     }
 
     @Test
-    @DisplayName("한 번 맞춘 뒤에는 다음 구성 변경까지 다시 맞추지 않는다")
-    void refitsOncePerChange() {
+    @DisplayName("맞춘 직후 OS 가 창을 다시 키우면 다시 맞춘다 — Windows 가 창을 늦게 옮긴다")
+    void refitsAgainWhileSettling() {
         // given
+        refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG));
+        after(Duration.ofSeconds(1));
+
+        // when · then
+        assertThat(refit.settling()).isTrue();
+        assertThat(refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG))).contains(new WindowRefit.Move(FITTED, false));
+    }
+
+    @Test
+    @DisplayName("자리가 잡힌 뒤에는 사용자가 화면 밖으로 걸쳐도 다음 구성 변경까지 건드리지 않는다")
+    void leavesWindowAloneAfterSettling() {
+        // given
+        refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG));
+        after(WindowRefit.SETTLE);
+        assertThat(refit.next(LEFT, FITTED, Frame.NORMAL, Optional.of(FITTED))).isEmpty();
+
+        // when · then
+        assertThat(refit.settling()).isFalse();
+        assertThat(refit.next(LEFT, new Bounds(1000, 300, 800, 600), Frame.NORMAL, Optional.empty()))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("다시 최대화해도 맞지 않으면 두 번까지만 한다 — 깜빡임이 이어지지 않게")
+    void limitsMaximizing() {
+        // given
+        Bounds stale = new Bounds(-8, -8, 2576, 1416);
+        refit.next(LEFT, stale, Frame.MAXIMIZED_BOTH, Optional.of(BIG));
+        refit.next(LEFT, stale, Frame.MAXIMIZED_BOTH, Optional.of(BIG));
+
+        // when · then
+        assertThat(refit.next(LEFT, stale, Frame.MAXIMIZED_BOTH, Optional.of(BIG)))
+                .isEmpty();
+    }
+
+    @Test
+    @DisplayName("최대화를 풀 때 줄인 크기를 OS 가 되돌리면 화면에 들어올 때까지 다시 줄인다")
+    void shrinksUntilItFits() {
+        // given
+        refit.next(LEFT, new Bounds(-8, -8, 1296, 696), Frame.MAXIMIZED_BOTH, Optional.of(BIG));
+        after(WindowRefit.SETTLE);
+        refit.next(LEFT, new Bounds(-8, -8, 1296, 696), Frame.MAXIMIZED_BOTH, Optional.of(BIG));
         refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG));
 
         // when · then
+        assertThat(refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG))).contains(new WindowRefit.Move(FITTED, false));
+        assertThat(refit.next(LEFT, FITTED, Frame.NORMAL, Optional.of(FITTED))).isEmpty();
         assertThat(refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG))).isEmpty();
     }
 
@@ -106,5 +153,9 @@ class WindowRefitTest {
     void waitsForScreens() {
         assertThat(refit.next(List.of(), BIG, Frame.NORMAL, Optional.of(BIG))).isEmpty();
         assertThat(refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG))).contains(new WindowRefit.Move(FITTED, false));
+    }
+
+    private void after(Duration elapsed) {
+        nanos.addAndGet(elapsed.toNanos());
     }
 }

@@ -74,6 +74,18 @@ final class WindowPlacement {
                 height);
     }
 
+    /** 첫 모니터의 작업 영역 가운데. 그 영역보다 크면 줄인다(#421). {@code areas} 는 비어 있지 않다. */
+    static Bounds centered(int width, int height, List<Rect> areas) {
+        Rect area = areas.getFirst();
+        int fittedWidth = Math.min(width, area.width());
+        int fittedHeight = Math.min(height, area.height());
+        return new Bounds(
+                area.x() + (area.width() - fittedWidth) / 2,
+                area.y() + (area.height() - fittedHeight) / 2,
+                fittedWidth,
+                fittedHeight);
+    }
+
     private static Rect closest(Bounds window, List<Rect> areas) {
         Rect best = areas.getFirst();
         for (Rect area : areas) {

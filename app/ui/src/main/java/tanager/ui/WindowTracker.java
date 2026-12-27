@@ -38,13 +38,15 @@ import tanager.domain.workspace.WindowState;
 final class WindowTracker {
     private static final System.Logger LOG = System.getLogger(WindowTracker.class.getName());
     private static final long QUIET_MILLIS = 250;
+    private static final Duration RECHECK = Duration.ofSeconds(1);
 
     private final JFrame frame;
     private final SidebarSlot sidebar;
     private final Supplier<List<String>> collapsed;
     private final RecordWindowStateUseCase recorder;
     private final Coalescer coalescer;
-    private final WindowRefit refit = new WindowRefit(workAreas());
+    private final WindowRefit refit = new WindowRefit(workAreas(), System::nanoTime);
+    private boolean recheckArmed;
     private WindowState current;
 
     private WindowTracker(
@@ -85,8 +87,8 @@ final class WindowTracker {
             Bounds bounds = fitted.get();
             frame.setBounds(bounds.x(), bounds.y(), bounds.width(), bounds.height());
         } else {
-            frame.setSize(fallback);
-            frame.setLocationRelativeTo(null);
+            Bounds bounds = WindowPlacement.centered(fallback.width, fallback.height, workAreas());
+            frame.setBounds(bounds.x(), bounds.y(), bounds.width(), bounds.height());
         }
         // 최대화하기 전의 자리가 보통 크기다 — 최대화를 풀면 돌아올 자리
         Rectangle normal = frame.getBounds();
@@ -163,8 +165,24 @@ final class WindowTracker {
                     frame.setBounds(to.x(), to.y(), to.width(), to.height());
                     if (move.maximize()) {
                         frame.setExtendedState(state);
+                        // 최대화 중에는 프레임에서 보통 자리를 읽을 수 없다 — 방금 놓은 자리를 기록한다
+                        current = new WindowState(
+                                Optional.of(to),
+                                true,
+                                current.sidebar(),
+                                current.toolkit(),
+                                current.toolkitCollapsed(),
+                                current.sidebarView());
                     }
                 });
+        // OS 가 창 · 작업 표시줄을 늦게 옮기면 이벤트가 오지 않을 수 있다 — 자리 잡을 때까지 다시 본다
+        if (refit.settling() && !recheckArmed && (state & Frame.ICONIFIED) == 0) {
+            recheckArmed = true;
+            Coalescer.Timer.swing().after(RECHECK, () -> {
+                recheckArmed = false;
+                coalescer.poke();
+            });
+        }
     }
 
     private void record() {

@@ -1,19 +1,25 @@
 package tanager.ui;
 
 import java.awt.Frame;
+import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.LongSupplier;
 import tanager.domain.layout.Rect;
 import tanager.domain.workspace.Bounds;
 
 /**
- * 모니터를 빼거나 해상도가 바뀌면 창을 남은 화면에 맞춘다(FR-RES-03, #421). 구성이 바뀐 때만 한 번 맞춘다 — 사용자가 화면 밖으로 걸쳐 둔 창을
- * 평소에 끌어들이지 않게. 프레임을 읽고 옮기는 일은 {@link WindowTracker} 가 한다. EDT 에서만 쓴다.
+ * 모니터를 빼거나 해상도가 바뀌면 창을 남은 화면에 맞춘다(FR-RES-03, #421). 구성이 바뀐 뒤 {@link #SETTLE} 동안만 맞춘다 — Windows 가
+ * 창을 늦게 옮겨도 놓치지 않고, 사용자가 화면 밖으로 걸쳐 둔 창을 평소에 끌어들이지 않게. 프레임을 읽고 옮기는 일은 {@link WindowTracker} 가 한다. EDT 에서만 쓴다.
  */
 final class WindowRefit {
     /** 최대화한 창은 보이지 않는 테두리만큼 작업 영역과 다르다. 이보다 더 다르면 옛 화면 크기로 남은 것이다. */
     private static final int MAXIMIZED_TOLERANCE = 40;
+    /** 구성이 바뀐 뒤 OS 가 창 · 작업 표시줄을 다 옮길 때까지 지켜보는 시간. */
+    static final Duration SETTLE = Duration.ofSeconds(3);
+    /** 한 번의 구성 변경에 다시 최대화하는 횟수의 상한 — 맞지 않는 화면에서 깜빡임이 이어지지 않게. */
+    private static final int MAX_MAXIMIZE = 2;
 
     /**
      * 창을 옮길 자리.
@@ -35,11 +41,15 @@ final class WindowRefit {
         SHRINK
     }
 
+    private final LongSupplier nanoTime;
     private List<Rect> known;
     private Pending pending = Pending.NONE;
+    private long changedAt;
+    private int maximized;
 
     /** @param screens 지금 모니터들의 작업 영역(작업 표시줄 제외), 주 모니터가 먼저 */
-    WindowRefit(List<Rect> screens) {
+    WindowRefit(List<Rect> screens, LongSupplier nanoTime) {
+        this.nanoTime = Objects.requireNonNull(nanoTime, "nanoTime");
         this.known = List.copyOf(screens);
     }
 
@@ -58,23 +68,42 @@ final class WindowRefit {
         if (!known.equals(screens)) {
             known = List.copyOf(screens);
             pending = Pending.FIT;
+            changedAt = nanoTime.getAsLong();
+            maximized = 0;
         }
         if (pending == Pending.NONE || (extendedState & Frame.ICONIFIED) != 0) {
             return Optional.empty();
         }
+        boolean settled = nanoTime.getAsLong() - changedAt >= SETTLE.toNanos();
         if ((extendedState & Frame.MAXIMIZED_BOTH) != 0) {
             boolean stale = pending == Pending.FIT
+                    && maximized < MAX_MAXIMIZE
                     && (extendedState & Frame.MAXIMIZED_BOTH) == Frame.MAXIMIZED_BOTH
                     && known.stream().noneMatch(screen -> fills(frame, screen));
-            pending = Pending.SHRINK;
-            return stale
-                    ? Optional.of(new Move(WindowPlacement.within(normal.orElse(frame), known), true))
-                    : Optional.empty();
+            if (settled) {
+                pending = Pending.SHRINK;
+            }
+            if (!stale) {
+                return Optional.empty();
+            }
+            maximized++;
+            return Optional.of(new Move(WindowPlacement.within(normal.orElse(frame), known), true));
         }
         Bounds next =
                 pending == Pending.FIT ? WindowPlacement.within(frame, known) : WindowPlacement.shrink(frame, known);
-        pending = Pending.NONE;
-        return next.equals(frame) ? Optional.empty() : Optional.of(new Move(next, false));
+        if (!next.equals(frame)) {
+            return Optional.of(new Move(next, false));
+        }
+        // 실제로 화면에 들어온 것을 본 뒤에야 끝낸다
+        if (pending == Pending.SHRINK || settled) {
+            pending = Pending.NONE;
+        }
+        return Optional.empty();
+    }
+
+    /** 구성이 바뀐 지 얼마 안 돼 잠시 뒤 다시 봐야 한다. */
+    boolean settling() {
+        return pending == Pending.FIT && nanoTime.getAsLong() - changedAt < SETTLE.toNanos();
     }
 
     private static boolean fills(Bounds frame, Rect screen) {
