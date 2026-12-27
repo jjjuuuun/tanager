@@ -7,6 +7,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tanager.domain.layout.Rect;
@@ -153,6 +154,25 @@ class WindowRefitTest {
     void waitsForScreens() {
         assertThat(refit.next(List.of(), BIG, Frame.NORMAL, Optional.of(BIG))).isEmpty();
         assertThat(refit.next(LEFT, BIG, Frame.NORMAL, Optional.of(BIG))).contains(new WindowRefit.Move(FITTED, false));
+    }
+
+    @Test
+    @DisplayName("창의 최소 크기가 화면보다 커 끝내 안 맞으면 몇 번 뒤 그만둔다 — 창을 옮길 수 있게")
+    void givesUpWhenWindowCannotFit() {
+        // given
+        List<Rect> tiny = List.of(new Rect(0, 0, 600, 340));
+        Bounds smallest = new Bounds(0, 0, 640, 400);
+        refit.next(tiny, smallest, Frame.NORMAL, Optional.empty());
+        after(WindowRefit.SETTLE);
+
+        // when
+        long moves = Stream.generate(() -> refit.next(tiny, smallest, Frame.NORMAL, Optional.empty()))
+                .limit(10)
+                .filter(Optional::isPresent)
+                .count();
+
+        // then
+        assertThat(moves).isEqualTo(3);
     }
 
     private void after(Duration elapsed) {

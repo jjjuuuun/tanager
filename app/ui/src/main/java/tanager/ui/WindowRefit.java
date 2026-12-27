@@ -20,6 +20,8 @@ final class WindowRefit {
     static final Duration SETTLE = Duration.ofSeconds(3);
     /** 한 번의 구성 변경에 다시 최대화하는 횟수의 상한 — 맞지 않는 화면에서 깜빡임이 이어지지 않게. */
     private static final int MAX_MAXIMIZE = 2;
+    /** 지켜보는 시간이 지난 뒤 옮기는 횟수의 상한 — 최소 크기가 화면보다 큰 창을 끝없이 붙잡지 않게. */
+    private static final int MAX_LATE_MOVES = 3;
 
     /**
      * 창을 옮길 자리.
@@ -46,6 +48,7 @@ final class WindowRefit {
     private Pending pending = Pending.NONE;
     private long changedAt;
     private int maximized;
+    private int lateMoves;
 
     /** @param screens 지금 모니터들의 작업 영역(작업 표시줄 제외), 주 모니터가 먼저 */
     WindowRefit(List<Rect> screens, LongSupplier nanoTime) {
@@ -70,6 +73,7 @@ final class WindowRefit {
             pending = Pending.FIT;
             changedAt = nanoTime.getAsLong();
             maximized = 0;
+            lateMoves = 0;
         }
         if (pending == Pending.NONE || (extendedState & Frame.ICONIFIED) != 0) {
             return Optional.empty();
@@ -92,6 +96,9 @@ final class WindowRefit {
         Bounds next =
                 pending == Pending.FIT ? WindowPlacement.within(frame, known) : WindowPlacement.shrink(frame, known);
         if (!next.equals(frame)) {
+            if (settled && ++lateMoves >= MAX_LATE_MOVES) {
+                pending = Pending.NONE;
+            }
             return Optional.of(new Move(next, false));
         }
         // 실제로 화면에 들어온 것을 본 뒤에야 끝낸다

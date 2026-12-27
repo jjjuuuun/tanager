@@ -200,9 +200,14 @@ final class WindowTracker {
     // 작업 표시줄을 뺀 영역. 겹치는 모니터가 없을 때 쓰도록 주 모니터를 먼저 둔다
     private static List<Rect> workAreas() {
         GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        GraphicsDevice[] devices = environment.getScreenDevices();
+        if (devices.length == 0) {
+            // 구성이 바뀌는 도중이다. 이때 getDefaultScreenDevice 는 AWTError 를 던진다
+            return List.of();
+        }
         GraphicsDevice primary = environment.getDefaultScreenDevice();
         List<Rect> areas = new ArrayList<>();
-        for (GraphicsDevice device : environment.getScreenDevices()) {
+        for (GraphicsDevice device : devices) {
             GraphicsConfiguration screen = device.getDefaultConfiguration();
             Rectangle bounds = screen.getBounds();
             Insets insets = Toolkit.getDefaultToolkit().getScreenInsets(screen);
