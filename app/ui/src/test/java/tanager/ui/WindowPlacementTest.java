@@ -61,4 +61,39 @@ class WindowPlacementTest {
             assertThat(placed).isEmpty();
         }
     }
+
+    static Stream<Arguments> oversized() {
+        return Stream.of(
+                Arguments.of("화면 안", new Bounds(100, 100, 800, 600), List.of(PRIMARY), new Bounds(100, 100, 800, 600)),
+                Arguments.of(
+                        "크기가 맞으면 걸쳐 둔 자리도 그대로",
+                        new Bounds(1500, 100, 800, 600),
+                        List.of(PRIMARY),
+                        new Bounds(1500, 100, 800, 600)),
+                Arguments.of(
+                        "두 모니터에 걸쳐 다 보임",
+                        new Bounds(100, 100, 3000, 900),
+                        List.of(PRIMARY, RIGHT),
+                        new Bounds(100, 100, 3000, 900)),
+                Arguments.of(
+                        "화면보다 넓음", new Bounds(100, 100, 3000, 900), List.of(PRIMARY), new Bounds(0, 100, 1920, 900)),
+                Arguments.of(
+                        "가장 많이 겹치는 모니터에 맞춤",
+                        new Bounds(1800, 200, 2400, 1000),
+                        List.of(PRIMARY, RIGHT),
+                        new Bounds(1920, 80, 1920, 1000)),
+                Arguments.of(
+                        "보이지 않는 테두리 8px 넘침",
+                        new Bounds(-8, 0, 1936, 1088),
+                        List.of(PRIMARY),
+                        new Bounds(-8, 0, 1936, 1088)),
+                Arguments.of("모니터를 모름", new Bounds(0, 0, 3000, 900), List.of(), new Bounds(0, 0, 3000, 900)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("oversized")
+    @DisplayName("저장된 창이 화면보다 크면 화면에 들어오게 줄이고, 아니면 그대로다(#421)")
+    void shrinksOversizedWindow(String name, Bounds saved, List<Rect> screens, Bounds expected) {
+        assertThat(WindowPlacement.shrink(saved, screens)).isEqualTo(expected);
+    }
 }
